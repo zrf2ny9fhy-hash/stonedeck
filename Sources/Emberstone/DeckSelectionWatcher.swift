@@ -35,7 +35,6 @@ final class DeckSelectionWatcher {
         let front = NSWorkspace.shared.frontmostApplication
         let ourOwnFront = NSApp.isActive || front?.processIdentifier == ProcessInfo.processInfo.processIdentifier
         guard HearthstoneApp.isFrontmost || ourOwnFront else { return }
-        guard !model.collectionDecks.isEmpty else { return }
 
         if !CGPreflightScreenCaptureAccess() {
             if model.deckFollowNotice != ScreenAccessCopy.permissionNotice {
@@ -86,8 +85,31 @@ final class DeckSelectionWatcher {
             request.recognitionLanguages = ["zh-Hans", "en-US"]
             try VNImageRequestHandler(cgImage: cropped, options: [:]).perform([request])
             let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+
+            // 顶部标题区：看到「竞技场 / 地下竞技场 / Arena」说明在竞技场菜单，而不是普通选牌页。
+            let topRect = CGRect(x: W * 0.25, y: H * 0.02, width: W * 0.50, height: H * 0.16)
+            guard let topCropped = image.cropping(to: topRect) else { return }
+            let topRequest = VNRecognizeTextRequest()
+            topRequest.recognitionLevel = .accurate
+            topRequest.usesLanguageCorrection = true
+            topRequest.recognitionLanguages = ["zh-Hans", "en-US"]
+            try VNImageRequestHandler(cgImage: topCropped, options: [:]).perform([topRequest])
+            let topLines = (topRequest.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            let normalizedRight = lines.map { DeckSelectionMatch.normalize($0).lowercased() }
+            let normalizedTop = topLines.map { DeckSelectionMatch.normalize($0).lowercased() }
+            let arenaMode = normalizedTop.contains(where: { $0.contains("竞技场") || $0.contains("arena") })
+                || normalizedRight.contains(where: { $0.contains("通票") || $0.contains("最佳奖励") || $0.contains("查看套牌") })
+            let hasStart = normalizedRight.contains(where: { $0.contains("开始") })
+            if arenaMode {
+                // 有开始按钮（套牌已选好）显示最近一次竞技场套牌；选英雄/选牌中或没有套牌就隐藏。
+                model.followArenaFromScreen(active: hasStart)
+                return
+            }
+            model.leaveArenaScreen()
+            guard !model.collectionDecks.isEmpty else { return }
+
             // 必须看到「开始」按钮，避免把收藏/编辑界面或其他菜单误认为选牌页。
-            guard lines.contains(where: { DeckSelectionMatch.normalize($0).contains("开始") }) else { return }
+            guard hasStart else { return }
             let candidates = model.collectionDecks.map(\.name)
             guard let index = DeckSelectionMatch.bestCandidateIndex(ocrLines: lines, candidates: candidates),
                   index < model.collectionDecks.count else { return }

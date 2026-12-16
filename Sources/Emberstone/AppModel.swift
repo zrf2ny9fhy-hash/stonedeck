@@ -290,6 +290,10 @@ final class AppModel: ObservableObject {
     private var postgameTransitionHandled = false
     /// 最近一局实际使用的卡组；对局结束后用来把悬浮窗切回「仅显示自己套牌详情」。
     private var lastGameDeck: Deck?
+    /// 最近一次竞技场开局使用的套牌；在竞技场菜单有可用套牌时用来显示。
+    private var lastArenaDeck: Deck?
+    /// 位于竞技场菜单但还没有可用竞技场套牌时，强制收起悬浮窗。
+    private var arenaScreenSuppression = false
     private var lastStartedKind: DeckStartKind?
     private var gameObservedActive = false
     private var didRecordGame = false
@@ -475,6 +479,10 @@ final class AppModel: ObservableObject {
     /// 点击「开始」进入匹配时炉石会写出本次要使用的整套卡组：
     /// 先把它作为「已选卡组」整副显示出来；进对局后直接用它补全整个牌库。
     private func handleStartedDeck(_ deck: CollectionDeck, kind: DeckStartKind?) {
+        if kind == .arena {
+            lastArenaDeck = deck.asDeck()
+        }
+        arenaScreenSuppression = false
         selectedCollectionDeck = deck
         lastStartedKind = kind
         currentDeckKey = "blizzard:\(deck.id)"
@@ -597,6 +605,7 @@ final class AppModel: ObservableObject {
     func followSelectedDeckFromScreen(_ deck: CollectionDeck, allowWhileGameActive: Bool = false) {
         guard !isDemoRunning else { return }
         guard allowWhileGameActive || snapshot == nil || snapshot?.phase == .ended else { return }
+        arenaScreenSuppression = false
         let unchanged = selectedCollectionDeck?.id == deck.id
             && previewDeck?.name == deck.name
             && showingDeckPreview
@@ -812,6 +821,8 @@ final class AppModel: ObservableObject {
     private func handle(snapshot snap: GameSnapshot) {
         // 预取这一局会在悬浮窗里出现的卡牌配图（后台下载/读缓存，不阻塞解析与界面）
         CardArtStore.shared.prefetch(CardArtStore.cardIDs(in: snap))
+        // 真正进入对局后，竞技场菜单「没有套牌先隐藏」的抑制必须解除。
+        if snap.phase != .ended, arenaScreenSuppression { arenaScreenSuppression = false }
         // 有对局内容后交给正常的对局显隐逻辑（结束后仍按结算条 25 秒后自动收起）。
         if manualOverlayVisible { manualOverlayVisible = false }
         // 真正进入对局后收起「已选卡组」预览，由对局面板接管。
@@ -887,8 +898,41 @@ final class AppModel: ObservableObject {
     }
 
     private func recomputeOverlayVisibility() {
-        let show = overlayEnabled && !overlayDismissedThisGame && (snapshot != nil || isDemoRunning || isShowingDeckPreview || manualOverlayVisible) && !recapHidden
+        let show = overlayEnabled && !overlayDismissedThisGame
+            && (snapshot != nil || isDemoRunning || isShowingDeckPreview || manualOverlayVisible)
+            && !recapHidden && !arenaScreenSuppression
         if overlayShouldShow != show { overlayShouldShow = show }
+    }
+
+    /// 选牌页屏幕识别发现处于竞技场菜单：
+    /// - 有可用竞技场套牌（最近一次竞技场开局）且「开始」可见：显示该套牌；
+    /// - 正在选英雄/选牌、或没有可用竞技场套牌：先隐藏悬浮窗。
+    func followArenaFromScreen(active: Bool) {
+        guard !isDemoRunning else { return }
+        if active, let deck = lastArenaDeck {
+            arenaScreenSuppression = false
+            guard snapshot == nil || snapshot?.phase == .ended else { return }
+            if showingDeckPreview, previewDeckKind == .arena, previewDeck?.id == deck.id { return }
+            previewDeck = deck
+            previewDeckKind = .arena
+            showingDeckPreview = true
+            overlayDismissedThisGame = false
+            recapHidden = false
+            deckTitle = deck.name
+            cancelRecapTimer()
+            cancelPreviewTimer()
+            recomputeOverlayVisibility()
+        } else {
+            arenaScreenSuppression = true
+            if showingDeckPreview { clearDeckPreview() }
+            else { recomputeOverlayVisibility() }
+        }
+    }
+
+    func leaveArenaScreen() {
+        guard arenaScreenSuppression else { return }
+        arenaScreenSuppression = false
+        recomputeOverlayVisibility()
     }
 
     /// 桌面客户端按钮：立即显示 / 隐藏记牌器页面（没有对局时显示“等待对局”的面板）。
