@@ -21,6 +21,7 @@ let checks: [(String, () throws -> Void)] = [
     ("deckSelectionScreenNameMatching", CoreChecks.deckSelectionScreenNameMatching),
     ("discoveryPoolsAndDeckBottomText", CoreChecks.discoveryPoolsAndDeckBottomText),
     ("deckBottomTracking", CoreChecks.deckBottomTracking),
+    ("semanticHoverRelations", CoreChecks.semanticHoverRelations),
     ("postMulliganChoiceDoesNotFlipLocal", CoreChecks.postMulliganChoiceDoesNotFlipLocal),
     ("demoScriptHasNoBuilderWarnings", CoreChecks.demoScriptHasNoBuilderWarnings),
     ("demoGameFullParse", CoreChecks.demoGameFullParse),

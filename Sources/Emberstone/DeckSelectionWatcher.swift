@@ -29,7 +29,8 @@ final class DeckSelectionWatcher {
     private func poll() {
         guard model.followSelectedDeck, !busy else { return }
         guard !model.isDemoRunning else { return }
-        guard model.snapshot == nil || model.snapshot?.phase == .ended else { return }
+        // 即使日志还停在一局未结束的画面，只要屏幕已经回到选牌页，也要允许恢复套牌预览。
+        // 这样 Power.log 达到 10MB 被截断、没读到终局时，"对局结束没退回卡组" 也能自愈。
         guard HearthstoneApp.isRunning else { return }
         let front = NSWorkspace.shared.frontmostApplication
         let ourOwnFront = NSApp.isActive || front?.processIdentifier == ProcessInfo.processInfo.processIdentifier
@@ -92,7 +93,7 @@ final class DeckSelectionWatcher {
             let candidates = model.collectionDecks.map(\.name)
             guard let index = DeckSelectionMatch.bestCandidateIndex(ocrLines: lines, candidates: candidates),
                   index < model.collectionDecks.count else { return }
-            model.followSelectedDeckFromScreen(model.collectionDecks[index])
+            model.followSelectedDeckFromScreen(model.collectionDecks[index], allowWhileGameActive: true)
         } catch {
             // 权限尚未生效或窗口切换时下一次轮询重试，不刷屏。
             if CGPreflightScreenCaptureAccess() {

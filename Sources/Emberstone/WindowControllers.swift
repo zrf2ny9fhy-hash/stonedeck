@@ -23,6 +23,30 @@ enum HearthstoneApp {
     }
 }
 
+/// 系统级桌面概览/调度中心：Dock 会铺满整个屏幕显示「桌面」窗口。
+/// 这时即使炉石仍是前台 App，悬浮面板也应隐藏。
+enum SystemOverlay {
+    static var isDesktopOverview: Bool {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return false }
+        let screenFrame = screen.frame
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else { return false }
+        for window in list {
+            guard let pid = window[kCGWindowOwnerPID as String] as? pid_t,
+                  NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.dock" else { continue }
+            let layer = window[kCGWindowLayer as String] as? Int ?? 0
+            guard layer > 0,
+                  let bounds = window[kCGWindowBounds as String] as? [String: Any],
+                  let width = bounds["Width"] as? CGFloat,
+                  let height = bounds["Height"] as? CGFloat else { continue }
+            if width >= screenFrame.width * 0.9, height >= screenFrame.height * 0.85 {
+                return true
+            }
+        }
+        return false
+    }
+}
+
 // MARK: - Overlay panels
 
 final class TrackerPanel: NSPanel {
@@ -189,6 +213,7 @@ final class OverlayWindowController {
     private var observers: [NSObjectProtocol] = []
     private var workspaceObservers: [NSObjectProtocol] = []
     private var liftTimer: Timer?
+    private var visibilityTimer: Timer?
     private var isShown = false
     private var isPositioned = false
     private var userSizedPanels: Set<TrackerSide> = []
@@ -284,6 +309,13 @@ final class OverlayWindowController {
             })
         }
 
+        // 系统桌面概览/调度中心不会触发 App 激活通知，用轻量轮询保证自动隐藏。
+        let visibilityTimer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshVisibility() }
+        }
+        RunLoop.main.add(visibilityTimer, forMode: .common)
+        self.visibilityTimer = visibilityTimer
+
         refreshVisibility()
     }
 
@@ -291,6 +323,7 @@ final class OverlayWindowController {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         workspaceObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
         liftTimer?.invalidate()
+        visibilityTimer?.invalidate()
     }
 
     private static func makePanel(host: NSView, handle: PanelResizeHandleView, rect: NSRect) -> TrackerPanel {
@@ -322,6 +355,7 @@ final class OverlayWindowController {
     /// - 真实对局：炉石必须正在运行，并且前台是炉石或本应用自己的窗口；
     ///   用户切去浏览器/微信等其它应用时自动收起，回来时自动浮到炉石之上。
     private var shouldBeVisible: Bool {
+        if SystemOverlay.isDesktopOverview { return false }
         guard model.overlayShouldShow else { return false }
         // 桌面客户端里的「显示记牌器页面」按键：即使没有对局也浮在桌面上，方便查看/调整。
         if model.manualOverlayVisible { return true }
@@ -664,9 +698,8 @@ final class DashboardWindowController: NSObject, NSWindowDelegate {
 
     func show() {
         ensureOnScreen()
-        if !window.isVisible {
-            window.makeKeyAndOrderFront(nil)
-        }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -742,6 +775,7 @@ final class GlobalEffectsPanelController {
     private var workspaceObservers: [NSObjectProtocol] = []
     private let resizeHandle: PanelResizeHandleView
     private var liftTimer: Timer?
+    private var visibilityTimer: Timer?
     private var isShown = false
 
     init(model: AppModel) {
@@ -829,6 +863,12 @@ final class GlobalEffectsPanelController {
             })
         }
 
+        let visibilityTimer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshVisibility() }
+        }
+        RunLoop.main.add(visibilityTimer, forMode: .common)
+        self.visibilityTimer = visibilityTimer
+
         refreshVisibility()
     }
 
@@ -836,9 +876,11 @@ final class GlobalEffectsPanelController {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         workspaceObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
         liftTimer?.invalidate()
+        visibilityTimer?.invalidate()
     }
 
     private var shouldBeVisible: Bool {
+        if SystemOverlay.isDesktopOverview { return false }
         guard model.overlayShouldShow, model.showGlobalEffectsPanel else { return false }
         guard model.snapshot != nil, !model.isShowingDeckPreview else { return false }
         if model.manualOverlayVisible { return true }

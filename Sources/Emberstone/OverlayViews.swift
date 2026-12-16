@@ -45,9 +45,17 @@ struct TrackerPanelView: View {
                     TrackerBody(
                         snapshot: snap,
                         side: side,
-                        hoveredCardID: model.hoveredGameCardID,
-                        hoveredCardName: model.hoveredGameCardName,
-                        recentHandIDs: model.recentlyDrawnHandIDs
+                        linkSource: model.activeLinkSource,
+                        recentHandIDs: model.recentlyDrawnHandIDs,
+                        onRowHover: { row, sectionID, inside in
+                            model.setTrackerRowHover(
+                                cardID: row.cardID,
+                                name: row.name,
+                                rowID: row.id,
+                                sectionID: sectionID,
+                                inside: inside
+                            )
+                        }
                     )
                         .padding(.top, 2)
                         .padding(.bottom, 1)
@@ -253,7 +261,7 @@ struct TrackerTitleBar: View {
         guard let snap = model.snapshot else { return "待机" }
         switch snap.phase {
         case .mulligan: return "换牌"
-        case .playing: return "回合 \(snap.turn)"
+        case .playing: return "回合 \(snap.round)"
         case .ended: return "结束"
         }
     }
@@ -796,7 +804,7 @@ struct TrackerResultStrip: View {
                 .font(.system(size: 11.5, weight: .heavy))
                 .foregroundStyle(TrackerTheme.text)
             Spacer(minLength: 2)
-            Text("\(snapshot.turn) 回合 · \(snapshot.local.health) : \(snapshot.opponent.health)")
+            Text("\(snapshot.round) 回合 · \(snapshot.local.health) : \(snapshot.opponent.health)")
                 .font(.system(size: 10, weight: .bold, design: .rounded))
                 .foregroundStyle(TrackerTheme.textDim)
                 .lineLimit(1)

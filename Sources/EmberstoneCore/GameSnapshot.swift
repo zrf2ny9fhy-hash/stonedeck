@@ -302,6 +302,9 @@ public struct GameSnapshot: Equatable, Sendable {
     public var remainingCount: Int { remainingDeck.reduce(0) { $0 + $1.count } }
     public var generatedCount: Int { generatedInDeck.reduce(0) { $0 + $1.count } }
     public var drawnCount: Int { drawnCards.reduce(0) { $0 + $1.count } }
+    /// 玩家对战中双方各行动一次算一个完整回合。日志的 TURN 每换一方加 1，
+    /// 所以第 1、2 个玩家回合都属于第 1 回合，第 3、4 个属于第 2 回合。
+    public var round: Int { max(1, (turn + 1) / 2) }
     public var isLocalTurn: Bool { phase == .playing && local.isCurrent }
     public var isOpponentTurn: Bool { phase == .playing && opponent.isCurrent }
     public var boardCount: Int { localBoard.count + opponentBoard.count }
@@ -711,7 +714,7 @@ public enum GameSnapshotBuilder {
 
     /// 「整场对战」类持续效果：本局对战 / 整局对战 / 整场对战。常见的「在本局对战的剩余时间内」也包含在其中。
     private static func hasWholeGameEffectText(_ text: String) -> Bool {
-        text.contains("本局对战") || text.contains("整局对战") || text.contains("整场对战")
+        CardEffectSemantics.hasWholeGameEffect(text)
     }
 
     /// 是否是可计入手牌/牌库的卡牌（未知的隐藏牌也计入）。

@@ -46,19 +46,18 @@ struct TrackerSectionData: Identifiable {
 struct TrackerBody: View {
     let snapshot: GameSnapshot
     let side: TrackerSide
-    var hoveredCardID: String? = nil
-    var hoveredCardName: String? = nil
+    var linkSource: TrackerLinkSource? = nil
     var recentHandIDs: Set<Int> = []
+    var onRowHover: ((TrackerRowModel, String, Bool) -> Void)? = nil
 
     var body: some View {
         let sections = TrackerRows.sections(
             snapshot: snapshot,
             side: side,
-            hoveredCardID: hoveredCardID,
-            hoveredCardName: hoveredCardName,
+            linkSource: linkSource,
             recentHandIDs: recentHandIDs
         )
-        TrackerSectionsBody(sections: sections, mode: snapshot.mode)
+        TrackerSectionsBody(sections: sections, mode: snapshot.mode, onRowHover: onRowHover)
     }
 }
 
@@ -68,6 +67,7 @@ struct TrackerSectionsBody: View {
     var mode: PlayMode = .unknown
     /// 选牌页的整套牌预览不需要「牌库中 (30)」这行分节标题，直接展示卡牌。
     var showsSectionHeaders: Bool = true
+    var onRowHover: ((TrackerRowModel, String, Bool) -> Void)? = nil
     @State private var collapsed: Set<String> = []
 
     var body: some View {
@@ -78,10 +78,20 @@ struct TrackerSectionsBody: View {
                         section: section,
                         mode: mode,
                         expanded: !collapsed.contains(section.id),
-                        toggle: { toggle(section.id) }
+                        toggle: { toggle(section.id) },
+                        onRowHover: onRowHover == nil ? nil : { row, inside in
+                            onRowHover?(row, section.id, inside)
+                        }
                     )
                 } else {
-                    TrackerRowsListView(rows: section.rows, mode: mode)
+                    TrackerRowsListView(
+                        rows: section.rows,
+                        mode: mode,
+                        sectionID: section.id,
+                        onRowHover: onRowHover == nil ? nil : { row, inside in
+                            onRowHover?(row, section.id, inside)
+                        }
+                    )
                 }
             }
         }
@@ -99,6 +109,7 @@ struct TrackerSectionView: View {
     var mode: PlayMode = .unknown
     let expanded: Bool
     let toggle: () -> Void
+    var onRowHover: ((TrackerRowModel, Bool) -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -132,7 +143,7 @@ struct TrackerSectionView: View {
     }
 
     private var rowsView: some View {
-        TrackerRowsListView(rows: section.rows, mode: mode)
+        TrackerRowsListView(rows: section.rows, mode: mode, sectionID: section.id, onRowHover: onRowHover)
     }
 }
 
@@ -140,11 +151,17 @@ struct TrackerSectionView: View {
 struct TrackerRowsListView: View {
     let rows: [TrackerRowModel]
     var mode: PlayMode = .unknown
+    var sectionID: String = ""
+    var onRowHover: ((TrackerRowModel, Bool) -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                TrackerRowView(row: row, mode: mode)
+                TrackerRowView(
+                    row: row,
+                    mode: mode,
+                    onRowHover: onRowHover == nil ? nil : { inside in onRowHover?(row, inside) }
+                )
                 if index < rows.count - 1 {
                     Rectangle().fill(TrackerTheme.rowLine).frame(height: 1)
                 }
@@ -160,6 +177,7 @@ struct TrackerRowView: View {
     var mode: PlayMode = .unknown
     /// 卡组详情页的卡牌行用点击查看详情，不需要局内那种悬浮浮窗。
     var enableHover: Bool = true
+    var onRowHover: ((Bool) -> Void)? = nil
     @State private var highlightPulse = false
     @State private var freshRevealed = false
 
@@ -285,7 +303,7 @@ struct TrackerRowView: View {
         }
         .background {
             if enableHover {
-                CardHoverArea(cardID: hoverCardID, mode: mode)
+                CardHoverArea(cardID: hoverCardID, mode: mode, onRowHover: onRowHover)
             }
         }
         .help(row.tooltip ?? row.name)
@@ -413,28 +431,52 @@ enum TrackerRows {
     static func sections(
         snapshot: GameSnapshot,
         side: TrackerSide,
-        hoveredCardID: String? = nil,
-        hoveredCardName: String? = nil,
+        linkSource: TrackerLinkSource? = nil,
         recentHandIDs: Set<Int> = []
     ) -> [TrackerSectionData] {
         let base = side == .local ? localSections(snapshot, recentHandIDs: recentHandIDs) : opponentSections(snapshot)
-        guard let hoveredCardID, !hoveredCardID.isEmpty else { return base }
-        return decorate(base, hoveredCardID: hoveredCardID, hoveredCardName: hoveredCardName)
+        guard let linkSource, !linkSource.cardID.isEmpty else { return base }
+        return decorate(base, source: linkSource)
     }
 
-    private static func decorate(
-        _ sections: [TrackerSectionData],
-        hoveredCardID: String,
-        hoveredCardName: String?
-    ) -> [TrackerSectionData] {
-        let normalizedHoverName = hoveredCardName.map { DeckSelectionMatch.normalize($0) } ?? ""
+    /// 记牌器联动分两类：
+    /// 1) 来源牌的文本是“所有/你的<类别>牌的法力值消耗增加/减少”这类费用光环：单向高亮牌库中对应的牌；
+    /// 2) 共享 token 词条（如“淤泥桶”）的牌：双向互相高亮，任意区域都有效。
+    private static func decorate(_ sections: [TrackerSectionData], source: TrackerLinkSource) -> [TrackerSectionData] {
+        let db = CardDB.shared
+        let sourceName = source.name.map { DeckSelectionMatch.normalize($0) } ?? ""
+        let sourceCard = db.card(id: source.cardID)
+        let groupIDs = db.linkGroup(for: source.cardID)
+        let groupNames = Set(groupIDs.compactMap { db.card(id: $0)?.name }.map { DeckSelectionMatch.normalize($0) })
+        let oneWayLinks = source.isActiveEffectSource
+            ? CardEffectSemantics.costModifierLinks(from: sourceCard?.plainText ?? "")
+            : []
+
         return sections.map { section in
+            let sectionSide: TrackerSide = section.id.hasPrefix("opp-") ? .opponent : .local
+            let isDeckSection = ["deck", "deck-bottom", "opp-deck", "opp-deck-bottom"].contains(section.id)
             let rows = section.rows.map { row -> TrackerRowModel in
                 var copy = row
-                let idMatch = row.cardID == hoveredCardID
-                let nameMatch = !normalizedHoverName.isEmpty
-                    && DeckSelectionMatch.normalize(row.name) == normalizedHoverName
-                if idMatch || nameMatch {
+                let rowName = DeckSelectionMatch.normalize(row.name)
+                let sameCard = row.cardID == source.cardID
+                    || (!sourceName.isEmpty && rowName == sourceName)
+                let sharedKeyword = (row.cardID.map { groupIDs.contains($0) } ?? false)
+                    || groupNames.contains(rowName)
+                var oneWay = false
+                if !sameCard, !sharedKeyword, isDeckSection,
+                   let rowCard = row.cardID.flatMap({ db.card(id: $0) }) {
+                    oneWay = oneWayLinks.contains { link in
+                        let sideMatches: Bool
+                        switch link.side {
+                        case .both: sideMatches = true
+                        case .sourceOwner: sideMatches = sectionSide == source.side
+                        case .opponent: sideMatches = sectionSide != source.side
+                        }
+                        return sideMatches
+                            && CardEffectSemantics.matches(rowCard, query: link.query, sourceClasses: [])
+                    }
+                }
+                if sameCard || sharedKeyword || oneWay {
                     copy.highlighted = true
                 } else {
                     copy.dimmed = true

@@ -457,6 +457,27 @@ public final class CardDB: @unchecked Sendable {
         return RelatedPoolResult(cards: cards, hidden: hidden)
     }
 
+    /// 共享 token 词条的联动组：例如所有提到/就是“淤泥桶”的牌。
+    /// 组内任意一张悬浮时，其余成员都双向联动；也包含该 token 的生成来源。
+    public func linkGroup(for cardID: String) -> Set<String> {
+        let (relations, byID) = lock.withLock { (storage.relations, storage.byID) }
+        guard let card = byID[cardID] else { return [] }
+        var tokens = Set<String>()
+        if card.collectible != true, CardRelations.isTokenCandidate(card) {
+            tokens.insert(cardID)
+        }
+        for tokenID in relations.derivedIDs(of: cardID) {
+            tokens.insert(tokenID)
+        }
+        var group = tokens
+        for tokenID in tokens {
+            group.formUnion(relations.generatorIDs(of: tokenID))
+            group.insert(relations.canonicalID(for: tokenID))
+        }
+        group.insert(cardID)
+        return group
+    }
+
     private func poolRepresentativeScore(_ card: CardInfo) -> Int {
         let setRank: Int
         switch (card.set ?? "").uppercased() {

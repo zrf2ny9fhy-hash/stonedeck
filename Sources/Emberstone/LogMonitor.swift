@@ -48,6 +48,9 @@ final class LogMonitor {
     private var currentURL: URL?
     private var offset: UInt64 = 0
     private var remainder = Data()
+    /// 文件开头内容指纹：炉石 Power.log 达到 10MB 会在原路径截断重写，
+    /// 只看 size < offset 可能错过，用头部变化兜底识别。
+    private var headerFingerprint: Data?
     private var hasGameContent = false
     private var lastReportedStatus: LogStatus?
     private var lastReportedPath: String?
@@ -82,6 +85,7 @@ final class LogMonitor {
             self.currentURL = nil          // 强制下一次 tick 重新解析并触发 onReset
             self.offset = 0
             self.remainder = Data()
+            self.headerFingerprint = nil
             self.hasGameContent = false
             self.tick()
         }
@@ -93,6 +97,7 @@ final class LogMonitor {
             self.currentURL = nil
             self.offset = 0
             self.remainder = Data()
+            self.headerFingerprint = nil
             self.hasGameContent = false
             self.tick()
         }
@@ -116,6 +121,7 @@ final class LogMonitor {
             currentURL = url
             offset = 0
             remainder = Data()
+            headerFingerprint = nil
             hasGameContent = false
             DispatchQueue.main.async { [weak self] in self?.onReset?() }
         }
@@ -137,8 +143,30 @@ final class LogMonitor {
             // 文件被截断或重写（例如炉石重启、演示重播）
             offset = 0
             remainder = Data()
+            headerFingerprint = nil
             hasGameContent = false
             DispatchQueue.main.async { [weak self] in self?.onReset?() }
+        }
+
+        // 头部内容变化说明同一个路径被截断后重新写入；即使下次轮询时文件又变大了也要重置。
+        if size > 0, let probe = try? FileHandle(forReadingFrom: url) {
+            defer { try? probe.close() }
+            let header = (try? probe.read(upToCount: 1024)) ?? Data()
+            if !header.isEmpty {
+                if let previous = headerFingerprint {
+                    if header.starts(with: previous) {
+                        if header.count > previous.count { headerFingerprint = header }
+                    } else {
+                        offset = 0
+                        remainder = Data()
+                        hasGameContent = false
+                        headerFingerprint = header
+                        DispatchQueue.main.async { [weak self] in self?.onReset?() }
+                    }
+                } else {
+                    headerFingerprint = header
+                }
+            }
         }
 
         if size > offset {
@@ -194,10 +222,14 @@ final class LogMonitor {
             remainder.removeAll(keepingCapacity: true)
         }
         if !lines.isEmpty {
+            let truncated = lines.contains { $0.contains("Truncating log, which has reached the size limit") }
             if !hasGameContent, lines.contains(where: { $0.contains("CREATE_GAME") }) {
                 hasGameContent = true
             }
-            DispatchQueue.main.async { [weak self] in self?.onLines?(lines) }
+            DispatchQueue.main.async { [weak self] in
+                self?.onLines?(lines)
+                if truncated { self?.onReset?() }
+            }
         }
     }
 

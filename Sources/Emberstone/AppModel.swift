@@ -24,6 +24,8 @@ struct MatchRecord: Codable, Identifiable, Equatable {
     var heroClass: HeroClass { HeroClass(rawValue: heroClassRaw) ?? .neutral }
     var opponentClass: HeroClass { HeroClass(rawValue: opponentClassRaw) ?? .neutral }
     var result: MatchResult { MatchResult(rawValue: resultRaw) ?? .unknown }
+    /// 历史记录里的 turns 仍保存玩家回合数；展示时换算为完整回合（双方各行动一次）。
+    var roundCount: Int { max(1, (turns + 1) / 2) }
     var playMode: PlayMode? {
         guard let modeRaw, let m = PlayMode(rawValue: modeRaw), m != .unknown else { return nil }
         return m
@@ -192,6 +194,12 @@ final class AppModel: ObservableObject {
     /// 当前鼠标悬停的炉石手牌/场面卡牌（由屏幕识别联动设置）。
     @Published var hoveredGameCardID: String?
     @Published var hoveredGameCardName: String?
+    /// 记牌器某一行被鼠标悬停时的来源（可与游戏内悬停同时存在，优先取这一行）。
+    @Published var hoveredTrackerCardID: String?
+    @Published var hoveredTrackerCardName: String?
+    @Published var hoveredTrackerSide: TrackerSide?
+    @Published var hoveredTrackerZone: TrackerZone?
+    private var hoveredTrackerKey: String?
     /// 刚抽到/刚进手牌的实体 ID，用于记牌器里的渐显效果。
     @Published var recentlyDrawnHandIDs: Set<Int> = []
     @Published var overlayShouldShow: Bool = false
@@ -378,9 +386,14 @@ final class AppModel: ObservableObject {
         .auto(logsDirectory: logsDirectory)
     }
 
-    private func resetSession() {
+    private func resetSession(showLastDeckPreview: Bool = true) {
+        // 炉石 Power.log 达到 10MB 可能在原路径截断重写，日志监听会触发重置。
+        // 这时通常已经回到选牌页/结束画面；保留最后一副卡组，避免停留在上一局结束画面。
+        let fallbackDeck = previewDeck ?? lastGameDeck ?? selectedCollectionDeck?.asDeck()
+        let fallbackKind = previewDeckKind ?? lastStartedKind
         parser.reset()
         clearHoveredGameCard()
+        clearTrackerRowHover()
         clearRecentlyDrawnHandIDs()
         lastGameDeck = nil
         lastStartedKind = nil
@@ -398,6 +411,12 @@ final class AppModel: ObservableObject {
         if usingCollectionDeck { usingCollectionDeck = false }
         if currentDeckKey != nil { currentDeckKey = nil }
         if !isDemoRunning, overlayDismissedThisGame { overlayDismissedThisGame = false }
+        if showLastDeckPreview, !isDemoRunning, let fallbackDeck {
+            previewDeck = fallbackDeck
+            previewDeckKind = fallbackKind
+            showingDeckPreview = true
+            deckTitle = fallbackDeck.name
+        }
         recomputeOverlayVisibility()
     }
 
@@ -523,11 +542,61 @@ final class AppModel: ObservableObject {
         recomputeOverlayVisibility()
     }
 
+    /// 当前用于卡牌联动高亮的来源：优先记牌器行悬停，其次游戏内手牌/场面悬停。
+    var activeLinkSource: TrackerLinkSource? {
+        if let id = hoveredTrackerCardID, let zone = hoveredTrackerZone, let side = hoveredTrackerSide {
+            return TrackerLinkSource(cardID: id, name: hoveredTrackerCardName, side: side, zone: zone)
+        }
+        if let id = hoveredGameCardID {
+            // 屏幕识别只覆盖我方手牌/场面，属于生效中的来源。
+            return TrackerLinkSource(cardID: id, name: hoveredGameCardName, side: .local, zone: .hand)
+        }
+        return nil
+    }
+
+    /// 记牌器某行进入/离开悬停。用行 key 防止在相邻行之间切换时旧行退出把新行状态清掉。
+    func setTrackerRowHover(cardID: String?, name: String?, rowID: String, sectionID: String, inside: Bool) {
+        let key = "\(sectionID)|\(rowID)"
+        if inside {
+            guard let cardID, !cardID.isEmpty else { return }
+            guard let location = Self.trackerLocation(sectionID: sectionID) else { return }
+            hoveredTrackerKey = key
+            if hoveredTrackerCardID != cardID { hoveredTrackerCardID = cardID }
+            if hoveredTrackerCardName != name { hoveredTrackerCardName = name }
+            if hoveredTrackerSide != location.side { hoveredTrackerSide = location.side }
+            if hoveredTrackerZone != location.zone { hoveredTrackerZone = location.zone }
+        } else if hoveredTrackerKey == key {
+            clearTrackerRowHover()
+        }
+    }
+
+    private func clearTrackerRowHover() {
+        hoveredTrackerKey = nil
+        if hoveredTrackerCardID != nil { hoveredTrackerCardID = nil }
+        if hoveredTrackerCardName != nil { hoveredTrackerCardName = nil }
+        if hoveredTrackerSide != nil { hoveredTrackerSide = nil }
+        if hoveredTrackerZone != nil { hoveredTrackerZone = nil }
+    }
+
+    private static func trackerLocation(sectionID: String) -> (side: TrackerSide, zone: TrackerZone)? {
+        switch sectionID {
+        case "deck", "deck-bottom": return (.local, .deck)
+        case "opp-deck", "opp-deck-bottom": return (.opponent, .deck)
+        case "hand": return (.local, .hand)
+        case "opp-hand": return (.opponent, .hand)
+        case "board": return (.local, .board)
+        case "opp-board": return (.opponent, .board)
+        case "other": return (.local, .other)
+        case "opp-other": return (.opponent, .other)
+        default: return nil
+        }
+    }
+
     /// 选牌页 OCR 跟随：在套牌选择页点选任意卡组后，悬浮窗右侧同步显示该套牌，
     /// 控制台「炉石卡组」里的「已选」标记也同步移动。
-    func followSelectedDeckFromScreen(_ deck: CollectionDeck) {
+    func followSelectedDeckFromScreen(_ deck: CollectionDeck, allowWhileGameActive: Bool = false) {
         guard !isDemoRunning else { return }
-        guard snapshot == nil || snapshot?.phase == .ended else { return }
+        guard allowWhileGameActive || snapshot == nil || snapshot?.phase == .ended else { return }
         let unchanged = selectedCollectionDeck?.id == deck.id
             && previewDeck?.name == deck.name
             && showingDeckPreview
@@ -1356,6 +1425,7 @@ final class AppModel: ObservableObject {
         isDemoRunning = true
         parser.reset()
         clearHoveredGameCard()
+        clearTrackerRowHover()
         clearRecentlyDrawnHandIDs()
         cancelRecapTimer()
         postgameTransitionHandled = false
@@ -1389,7 +1459,7 @@ final class AppModel: ObservableObject {
         demoDeckName = nil
         isDemoRunning = false
         logStatus = .waitingForLog
-        resetSession()
+        resetSession(showLastDeckPreview: false)
         monitor.setSource(currentSource())
         refreshLogConfig()
     }
@@ -1403,6 +1473,7 @@ final class AppModel: ObservableObject {
 
     func setPreviewState(snapshot: GameSnapshot?, deckTitle: String, decks: [Deck], history: [MatchRecord], logStatus: LogStatus, logConfigEnabled: Bool, isDemo: Bool, overlayEnabled: Bool = true) {
         clearHoveredGameCard()
+        clearTrackerRowHover()
         clearRecentlyDrawnHandIDs()
         self.rawSnapshot = snapshot
         self.snapshot = snapshot

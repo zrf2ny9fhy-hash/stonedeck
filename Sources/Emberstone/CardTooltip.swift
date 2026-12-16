@@ -10,6 +10,7 @@ final class HoverTrackingView: NSView {
     var cardID: String?
     var mode: PlayMode = .unknown
     var onHover: ((String, Bool, NSRect, PlayMode) -> Void)?
+    var onRowHover: ((Bool) -> Void)?
     private var hovering = false
 
     override func updateTrackingAreas() {
@@ -28,18 +29,21 @@ final class HoverTrackingView: NSView {
         let rect: NSRect
         if let window { rect = window.convertToScreen(convert(bounds, to: nil)) } else { rect = .zero }
         onHover?(cardID, true, rect, mode)
+        onRowHover?(true)
     }
 
     override func mouseExited(with event: NSEvent) {
         guard let cardID, hovering else { return }
         hovering = false
         onHover?(cardID, false, .zero, mode)
+        onRowHover?(false)
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil, hovering, let cardID {
             hovering = false
             onHover?(cardID, false, .zero, mode)
+            onRowHover?(false)
         }
         super.viewWillMove(toWindow: newWindow)
     }
@@ -49,11 +53,13 @@ final class HoverTrackingView: NSView {
 struct CardHoverArea: NSViewRepresentable {
     let cardID: String?
     var mode: PlayMode = .unknown
+    var onRowHover: ((Bool) -> Void)? = nil
 
     func makeNSView(context: Context) -> HoverTrackingView {
         let v = HoverTrackingView()
         v.cardID = cardID
         v.mode = mode
+        v.onRowHover = onRowHover
         v.onHover = { [weak v] id, entering, rect, mode in
             // 离开事件可能来自已经过期的旧视图：只在仍是当前 cardID 时处理
             guard v?.cardID == id else { return }
@@ -63,6 +69,7 @@ struct CardHoverArea: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: HoverTrackingView, context: Context) {
+        nsView.onRowHover = onRowHover
         if nsView.cardID != cardID || nsView.mode != mode {
             nsView.cardID = cardID
             nsView.mode = mode

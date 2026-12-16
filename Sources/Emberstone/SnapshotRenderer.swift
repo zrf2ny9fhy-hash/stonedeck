@@ -146,6 +146,16 @@ enum SnapshotRenderer {
             render(localView, size: CGSize(width: width, height: height), name: "overlay_hover_draw", dir: dir)
         }
 
+        // 语义单向联动预览：喉魔异教徒（所有法术法力值消耗+1）→ 牌库中的法术牌高亮，随从/武器压暗。
+        if let snap = snaps[14] {
+            show(snap, title: previewTitle)
+            overlayModel.hoveredGameCardID = "BE_729"
+            overlayModel.hoveredGameCardName = "喉魔异教徒"
+            let localView = TrackerPanelView(model: overlayModel, side: .local)
+            let height = fittingHeight(localView, width: width)
+            render(localView, size: CGSize(width: width, height: height), name: "overlay_semantic_oneway", dir: dir)
+        }
+
         // 卡牌详情（悬停浮窗）预览：完整卡牌大图 + 衍生牌 / 生成来源，按模式筛选
         CardArtStore.shared.prefetchRendersAndWait(["CORE_GVG_061", "CS2_101t", "TIME_020", "EDR_270"])
         for (cardID, mode, name) in [

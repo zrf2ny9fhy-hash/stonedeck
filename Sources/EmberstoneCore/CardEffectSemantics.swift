@@ -33,6 +33,24 @@ public struct CardDiscoveryQuery: Equatable, Sendable {
     }
 }
 
+/// 单向卡牌影响：这张牌会影响某一类牌（例如“所有法术的法力值消耗增加”）。
+/// 目标是单向的：只从来源牌指向目标牌，不反过来。
+public struct CardLinkOneWay: Sendable, Equatable {
+    public let query: CardDiscoveryQuery
+    public let side: CardLinkSideRule
+
+    public init(query: CardDiscoveryQuery, side: CardLinkSideRule) {
+        self.query = query
+        self.side = side
+    }
+}
+
+public enum CardLinkSideRule: String, Sendable, Hashable {
+    case both
+    case sourceOwner
+    case opponent
+}
+
 public enum CardEffectSemantics {
     private static let triggers = ["随机获得", "随机获取", "随机将", "随机施放", "发现", "获取", "抽"]
 
@@ -115,7 +133,19 @@ public enum CardEffectSemantics {
     /// 是否影响整场对战。
     public static func hasWholeGameEffect(_ rawText: String) -> Bool {
         let text = CardText.stripMarkup(rawText)
-        return text.contains("本局对战") || text.contains("整局对战") || text.contains("整场对战")
+        if text.contains("本局对战") || text.contains("整局对战") || text.contains("整场对战") {
+            return true
+        }
+        // 永久替换/强化英雄技能（如“灵魂献祭”：你的英雄技能变为坍缩之星）也影响整局。
+        let replacesHeroPower = text.contains("英雄技能变为")
+            || text.contains("英雄技能改为")
+            || text.contains("英雄技能替换为")
+        if replacesHeroPower,
+           !text.contains("本回合"), !text.contains("本回合中"),
+           !text.contains("直到回合结束"), !text.contains("直到你的下个回合") {
+            return true
+        }
+        return false
     }
 
     // MARK: - Query parsing
@@ -172,6 +202,49 @@ public enum CardEffectSemantics {
 
     private static func stripWhitespace(_ text: String) -> String {
         text.components(separatedBy: .whitespacesAndNewlines).joined()
+    }
+
+    /// 解析“所有/你的/对手的法术/随从/武器...的法力值消耗增加/减少”这类整场费用光环。
+    /// 只识别全局费用修改；把“发现一张自然法术牌，其法力值消耗减少（2）点”这种单卡减费排除掉。
+    public static func costModifierLinks(from rawText: String) -> [CardLinkOneWay] {
+        let text = stripWhitespace(CardText.stripMarkup(rawText))
+        let sentences = text.split(whereSeparator: { "。；;".contains($0) }).map(String.init)
+        var result: [CardLinkOneWay] = []
+        for sentence in sentences {
+            guard sentence.contains("法力值消耗增加") || sentence.contains("法力值消耗减少") else { continue }
+            guard let costRange = sentence.range(of: "法力值消耗") else { continue }
+            var prefix = String(sentence[..<costRange.lowerBound])
+            guard !prefix.contains("下一张"), !prefix.contains("下一个"),
+                  !prefix.contains("其"), !prefix.contains("该牌"), !prefix.contains("本牌") else { continue }
+            let side: CardLinkSideRule
+            if prefix.contains("所有") {
+                side = .both
+            } else if prefix.contains("对手") || prefix.contains("敌方") {
+                side = .opponent
+            } else if prefix.contains("你的") {
+                side = .sourceOwner
+            } else {
+                continue
+            }
+            for token in ["所有", "你的", "对手的", "敌方的", "对手", "敌方"] {
+                prefix = prefix.replacingOccurrences(of: token, with: "")
+            }
+            if prefix.hasSuffix("的") { prefix.removeLast() }
+            if let colon = prefix.lastIndex(of: "："), colon < prefix.endIndex {
+                prefix = String(prefix[prefix.index(after: colon)...])
+            }
+            guard let query = categoryQuery(from: prefix), !query.isEmpty else { continue }
+            result.append(CardLinkOneWay(query: query, side: side))
+        }
+        var seen = Set<String>()
+        return result.filter { seen.insert("\($0.side.rawValue)|\($0.query.signature)").inserted }
+    }
+
+    /// 仅解析卡牌类别（类型/法术派系/种族/机制/职业/费用/稀有度），不要求出现“发现/获取”等触发词。
+    public static func categoryQuery(from rawText: String) -> CardDiscoveryQuery? {
+        let text = stripWhitespace(CardText.stripMarkup(rawText))
+        guard let query = parseQuery(from: text), !query.isEmpty else { return nil }
+        return query
     }
 
     // MARK: - Candidate matching

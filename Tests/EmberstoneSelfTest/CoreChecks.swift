@@ -567,6 +567,12 @@ enum CoreChecks {
             line("    tag=CARDTYPE value=MINION"),
             line("TAG_CHANGE Entity=203 tag=ZONE value=PLAY"),
             line("TAG_CHANGE Entity=203 tag=ZONE value=GRAVEYARD"),
+            line("FULL_ENTITY - Creating ID=204 CardID=JAIL_EVENT_101"),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=SPELL"),
+            line("TAG_CHANGE Entity=204 tag=ZONE value=PLAY"),
+            line("TAG_CHANGE Entity=204 tag=ZONE value=GRAVEYARD"),
             line("TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY"),
         ])
         guard let snap = parser.snapshot() else { fail("应生成快照"); return }
@@ -583,6 +589,7 @@ enum CoreChecks {
         expect(snap.globalEffects.contains { $0.cardID == "TIME_064" && $0.kind == .aura })
         expect(snap.globalEffects.contains { $0.cardID == "BE_EVENT_108" && $0.kind == .persistent })
         expect(snap.globalEffects.contains { $0.cardID == "RLK_706" && $0.kind == .persistent }, "莫格莱尼的整局持续效果应被记录")
+        expect(snap.globalEffects.contains { $0.cardID == "JAIL_EVENT_101" && $0.kind == .persistent }, "灵魂献祭的永久英雄技能替换应记录到全局效果")
         expect(!snap.globalEffects.contains { $0.cardID == "BE_017" }, "恩佐斯的自身减费不应被误判为全局效果")
     }
 
@@ -706,6 +713,33 @@ enum CoreChecks {
         parser.feed([line("SHUFFLE_DECK PlayerID=1")])
         guard let shuffled = parser.snapshot() else { fail("洗牌后仍应生成快照"); return }
         expect(shuffled.localDeckBottom.isEmpty, "洗牌后不应继续显示牌库底")
+    }
+
+    /// 语义悬停联动：费用光环是单向（喉魔异教徒→所有法术），共享“淤泥桶”词条是双向组。
+    static func semanticHoverRelations() throws {
+        let db = CardDB.shared
+        guard let mograine = db.card(id: "BE_729"),
+              let sludgeAura = db.card(id: "WW_091"),
+              let natureDiscover = db.card(id: "EDR_270") else {
+            fail("语义测试卡牌缺失")
+            return
+        }
+        let jeer = CardEffectSemantics.costModifierLinks(from: mograine.plainText)
+        expect(jeer.count == 1)
+        expect(jeer.first?.side == .both)
+        expect(jeer.first?.query.types == Set(["SPELL"]))
+        expect(jeer.first?.query.schools.isEmpty == true)
+
+        let fel = CardEffectSemantics.costModifierLinks(from: sludgeAura.plainText)
+        expect(fel.contains { $0.side == .sourceOwner && $0.query.types == Set(["SPELL"]) && $0.query.schools == Set(["FEL"]) })
+        expect(CardEffectSemantics.costModifierLinks(from: natureDiscover.plainText).isEmpty, "只减发现牌自身费用的修饰语不应当成全局光环")
+
+        let group = db.linkGroup(for: "WW_041")
+        expect(group.contains("WW_043"))
+        expect(group.contains("WW_044"))
+        expect(group.contains("WW_044t"))
+        expect(group.contains("WW_091"))
+        expect(db.linkGroup(for: "WW_044t").contains("WW_041"), "共享词条联动应双向")
     }
 
     /// 正式回合后的本地抉择可能选中对手的随从，不能再据此把本地玩家认成对手。
@@ -859,6 +893,7 @@ enum CoreChecks {
         guard let afterT7 = parser.snapshot() else { fail("T7 快照为空"); return }
         print("AFTER T7: turn=\(afterT7.turn) secrets=\(afterT7.opponentSecrets.map { "\($0.name):\($0.isActive)" }) localHP=\(afterT7.local.health) drawn=\(afterT7.drawnCards.map { "\($0.name):\($0.status)" }) played=\(afterT7.opponentPlayed.map { $0.name }) boardL=\(afterT7.localBoard.map { "\($0.name) \($0.attack)/\($0.health)" }) boardO=\(afterT7.opponentBoard.map { "\($0.name) \($0.attack)/\($0.health)" })")
         expect(afterT7.turn == 8)
+        expect(afterT7.round == 4, "双方各行动一次才算一回合")
         expect(afterT7.opponentSecrets.count == 1)
         expect(afterT7.opponentSecrets.first?.isActive == false)
         expect(afterT7.local.health == 27)
@@ -873,6 +908,7 @@ enum CoreChecks {
         guard let afterT12 = parser.snapshot() else { fail("T12 快照为空"); return }
         print("AFTER T12: turn=\(afterT12.turn) localHP=\(afterT12.local.health) hand=\(afterT12.hand.map { $0.name }) secrets=\(afterT12.opponentSecrets.map { "\($0.name):\($0.isActive)" })")
         expect(afterT12.turn == 13)
+        expect(afterT12.round == 7)
         expect(afterT12.local.health == 24)
         expect(afterT12.hand.count == 1)
         expect(afterT12.hand.contains { $0.cardID == "CORE_EX1_382" })

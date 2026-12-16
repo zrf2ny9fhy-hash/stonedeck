@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var deckSelectionWatcher: DeckSelectionWatcher?
     private var cardHoverWatcher: CardHoverWatcher?
     private var dashboardController: DashboardWindowController?
+    private var quitKeyMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -22,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         effectsController = GlobalEffectsPanelController(model: model)
         dashboardController = DashboardWindowController(model: model)
         setupStatusItem()
+        setupMainMenu()
+        installQuitKeyMonitor()
 
         let args = CommandLine.arguments
         let env = ProcessInfo.processInfo.environment
@@ -97,7 +100,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if let quitKeyMonitor {
+            NSEvent.removeMonitor(quitKeyMonitor)
+        }
         model.stopDemoForTermination()
+    }
+
+    /// 用户关闭图控制台后，App 仍作为菜单栏工具常驻；再次点击 Finder/Dock 里的图标时，
+    /// 必须把主界面重新叫出来，否则看起来像“打不开”。
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        dashboardController?.show()
+        return true
     }
 
     // MARK: - Status item
@@ -114,6 +127,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         item.menu = menu
         statusItem = item
+    }
+
+    /// 菜单栏 accessory App 没有系统默认的“应用”菜单时，Cmd+Q 不会退出。
+    /// 补上应用菜单并加本地键盘监听，主界面或弹窗有焦点时按 Cmd+Q 会直接退出 stonedeck。
+    private func setupMainMenu() {
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem()
+        mainMenu.addItem(appItem)
+        let appMenu = NSMenu()
+        let quit = NSMenuItem(title: "退出 stonedeck", action: #selector(quitApp), keyEquivalent: "q")
+        quit.target = self
+        appMenu.addItem(quit)
+        appItem.submenu = appMenu
+        NSApp.mainMenu = mainMenu
+    }
+
+    private func installQuitKeyMonitor() {
+        quitKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if flags.contains(.command),
+               !flags.contains(.option), !flags.contains(.control), !flags.contains(.shift),
+               event.charactersIgnoringModifiers?.lowercased() == "q" {
+                self?.quitApp()
+                return nil
+            }
+            return event
+        }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {

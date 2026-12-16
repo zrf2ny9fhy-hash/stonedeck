@@ -841,7 +841,7 @@ struct HistoryRow: View {
                 .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(tint.opacity(0.16)))
                 .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(tint.opacity(0.34), lineWidth: 1))
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(record.heroClass.displayName) 对阵 \(record.opponentClass.displayName) · \(record.turns) 回合")
+                Text("\(record.heroClass.displayName) 对阵 \(record.opponentClass.displayName) · \(record.roundCount) 回合")
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(Palette.textPrimary)
                     .lineLimit(1)
