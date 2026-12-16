@@ -188,7 +188,6 @@ final class OverlayWindowController {
     private var cancellables = Set<AnyCancellable>()
     private var observers: [NSObjectProtocol] = []
     private var workspaceObservers: [NSObjectProtocol] = []
-    private var liftTimer: Timer?
     private var visibilityTimer: Timer?
     private var isShown = false
     private var isPositioned = false
@@ -285,7 +284,7 @@ final class OverlayWindowController {
             })
         }
 
-        // 系统桌面概览/调度中心不会触发 App 激活通知，用轻量轮询保证自动隐藏。
+        // 只刷新显隐，不重复置顶；避免与其它悬浮面板重叠时反复抢层级闪烁。
         let visibilityTimer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshVisibility() }
         }
@@ -298,7 +297,6 @@ final class OverlayWindowController {
     deinit {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         workspaceObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
-        liftTimer?.invalidate()
         visibilityTimer?.invalidate()
     }
 
@@ -360,58 +358,18 @@ final class OverlayWindowController {
             if visiblePanels.contains(panel) {
                 if !isShown || !panel.isVisible {
                     panel.orderFrontRegardless()
-                } else if HearthstoneApp.isFrontmost {
-                    // 确保始终压在炉石窗口之上
-                    panel.orderFrontRegardless()
                 }
             } else if panel.isVisible {
                 panel.orderOut(nil)
             }
         }
         isShown = true
-        startLiftTimer()
     }
 
     private func hide() {
-        stopLiftTimer()
         CardTooltipController.shared.dismissAll()
         for panel in panels where panel.isVisible { panel.orderOut(nil) }
         isShown = false
-    }
-
-    private func startLiftTimer() {
-        guard liftTimer == nil else { return }
-        let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.reassertOnTop() }
-        }
-        RunLoop.main.add(t, forMode: .common)
-        liftTimer = t
-    }
-
-    private func stopLiftTimer() {
-        liftTimer?.invalidate()
-        liftTimer = nil
-    }
-
-    /// 炉石在切分辨率、全屏、加载动画后可能重新把窗口置前，周期性把两块悬浮窗再抬回最上层。
-    private func reassertOnTop() {
-        if shouldBeVisible {
-            updatePanelSizes()
-            if !isShown {
-                ensureOnScreen()
-                isShown = true
-            }
-            for panel in panels {
-                if visiblePanels.contains(panel) {
-                    if !panel.isVisible { ensureOnScreen() }
-                    panel.orderFrontRegardless()
-                } else if panel.isVisible {
-                    panel.orderOut(nil)
-                }
-            }
-        } else {
-            hide()
-        }
     }
 
     // MARK: - Content-sized layout
@@ -750,9 +708,8 @@ final class GlobalEffectsPanelController {
     private var observers: [NSObjectProtocol] = []
     private var workspaceObservers: [NSObjectProtocol] = []
     private let resizeHandle: PanelResizeHandleView
-    private var liftTimer: Timer?
-    private var visibilityTimer: Timer?
     private var isShown = false
+    private var visibilityTimer: Timer?
 
     init(model: AppModel) {
         self.model = model
@@ -851,7 +808,6 @@ final class GlobalEffectsPanelController {
     deinit {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         workspaceObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
-        liftTimer?.invalidate()
         visibilityTimer?.invalidate()
     }
 
@@ -876,38 +832,15 @@ final class GlobalEffectsPanelController {
 
     private func show() {
         ensureOnScreen()
-        if !panel.isVisible || HearthstoneApp.isFrontmost {
+        if !panel.isVisible || !isShown {
             panel.orderFrontRegardless()
         }
         isShown = true
-        startLiftTimer()
     }
 
     private func hide() {
-        stopLiftTimer()
         if panel.isVisible { panel.orderOut(nil) }
         isShown = false
-    }
-
-    private func startLiftTimer() {
-        guard liftTimer == nil else { return }
-        let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                if self.shouldBeVisible {
-                    if !self.panel.isVisible { self.panel.orderFrontRegardless() }
-                } else {
-                    self.hide()
-                }
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        liftTimer = timer
-    }
-
-    private func stopLiftTimer() {
-        liftTimer?.invalidate()
-        liftTimer = nil
     }
 
     // MARK: - Position

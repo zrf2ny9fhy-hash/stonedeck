@@ -14,7 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var quitKeyMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        // 常规 App 策略：在 Dock 显示 stonedeck 图标，菜单栏状态项仍保留。
+        NSApp.setActivationPolicy(.regular)
         // 单实例保护：用户可能复制了多个 Emberstone.app（例如「Emberstone 2.app」）。
         // 多个副本会各自创建悬浮窗，看起来像是「进入新局不停弹出好几个插件」。
         // 新启动的实例接管：结束其它同 bundle id 的旧实例，再由当前实例独占日志与悬浮窗。
@@ -110,6 +111,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.stopDemoForTermination()
     }
 
+    /// 右键 Dock 图标的菜单：退出动作统一合并成一个「强制退出」。
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        let open = NSMenuItem(title: "打开主界面", action: #selector(openDashboard), keyEquivalent: "")
+        open.target = self
+        menu.addItem(open)
+        menu.addItem(.separator())
+        let force = NSMenuItem(title: "强制退出", action: #selector(forceQuitApp), keyEquivalent: "")
+        force.target = self
+        menu.addItem(force)
+        return menu
+    }
+
     /// 用户关闭图控制台后，App 仍作为菜单栏工具常驻；再次点击 Finder/Dock 里的图标时，
     /// 必须把主界面重新叫出来，否则看起来像“打不开”。
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -140,7 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let appItem = NSMenuItem()
         mainMenu.addItem(appItem)
         let appMenu = NSMenu()
-        let quit = NSMenuItem(title: "退出 stonedeck", action: #selector(quitApp), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "强制退出", action: #selector(forceQuitApp), keyEquivalent: "q")
         quit.target = self
         appMenu.addItem(quit)
         appItem.submenu = appMenu
@@ -153,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if flags.contains(.command),
                !flags.contains(.option), !flags.contains(.control), !flags.contains(.shift),
                event.charactersIgnoringModifiers?.lowercased() == "q" {
-                self?.quitApp()
+                self?.forceQuitApp()
                 return nil
             }
             return event
@@ -211,7 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(.separator())
 
-        let quit = NSMenuItem(title: "退出 stonedeck", action: #selector(quitApp), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "强制退出", action: #selector(forceQuitApp), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
     }
@@ -239,6 +253,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func quitApp() {
         NSApp.terminate(nil)
+    }
+
+    @objc private func forceQuitApp() {
+        model.stopDemoForTermination()
+        exit(0)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
