@@ -41,6 +41,11 @@ public final class Entity {
     public var drawnAtTurn: Int?
     public var everSecret = false
     public var secretTurn: Int?
+    /// 这张牌被“置于/置入牌库底”时，触发它的来源实体 / 来源卡牌 / 来源 DBF ID。
+    /// 日志不会给出牌库位置，只能根据效果文本和来源关系推断。
+    public var deckBottomSourceEntityIDs: Set<Int> = []
+    public var deckBottomSourceCardIDs: Set<String> = []
+    public var deckBottomSourceDBIDs: Set<Int> = []
 
     public init(id: Int) {
         self.id = id
@@ -389,6 +394,10 @@ public final class PowerLogParser {
         }
         if payload.hasPrefix("RESET_GAME") {
             // 重置当前对局的实体，但保留已识别出的东西
+            return
+        }
+        if payload.hasPrefix("SHUFFLE_DECK") {
+            handleShuffleDeck(payload)
             return
         }
         if payload.hasPrefix("GameType=") {
@@ -772,6 +781,11 @@ public final class PowerLogParser {
             let oldZone = e.zone
             if oldZone != newZone {
                 e.tags["ZONE"] = newZone.rawValue
+                if newZone == .deck {
+                    recordDeckBottomSources(for: e)
+                } else if oldZone == .deck {
+                    clearDeckBottomSources(for: e)
+                }
                 if newZone == .secret {
                     e.everSecret = true
                     if e.secretTurn == nil { e.secretTurn = game.currentTurn }
@@ -784,6 +798,11 @@ public final class PowerLogParser {
         }
         if tag == "CONTROLLER", let raw = Int(value) {
             e.tags["CONTROLLER"] = String(raw)
+            return
+        }
+        if tag == "CREATOR" || tag == "CREATOR_DBID" {
+            e.tags[tag] = value
+            if e.zone == .deck { recordDeckBottomSources(for: e) }
             return
         }
         if tag == "HERO_ENTITY" || tag == "CURRENT_PLAYER" || tag == "TURN" {
@@ -810,6 +829,59 @@ public final class PowerLogParser {
             if let ctrl = e.controllerRaw, let player = game.playerEntity(forControllerRaw: ctrl) {
                 game.playEvents.append(PlayEvent(entityID: e.id, playerEntityID: player.id, turn: game.currentTurn))
             }
+        }
+    }
+
+    /// 牌库位置在日志里恒为 0（防作弊设计），所以“牌库底”只能靠效果文本与触发来源推断：
+    /// 记录触发块的来源实体、CREATOR/CREATOR_DBID 链；快照层再确认来源牌文本是否真的写有
+    /// “置于/置入/移至…牌库底”，避免把普通的洗牌或牌库顶移动误判成牌库底。
+    private func recordDeckBottomSources(for e: Entity) {
+        guard e.zone == .deck else { return }
+        for frame in blockStack {
+            if let sourceID = frame.triggerEntityID {
+                addDeckBottomSource(entityID: sourceID, to: e)
+            }
+        }
+        if let creator = e.tagInt("CREATOR") {
+            addDeckBottomSource(entityID: creator, to: e)
+        }
+        if let dbf = e.tagInt("CREATOR_DBID") {
+            e.deckBottomSourceDBIDs.insert(dbf)
+        }
+    }
+
+    private func addDeckBottomSource(entityID: Int, to target: Entity, depth: Int = 0) {
+        guard depth < 4, entityID != target.id, let source = game.entities[entityID] else { return }
+        target.deckBottomSourceEntityIDs.insert(entityID)
+        if let cid = game.effectiveCardID(for: source) {
+            target.deckBottomSourceCardIDs.insert(cid)
+        }
+        if let dbf = source.tagInt("CREATOR_DBID") {
+            target.deckBottomSourceDBIDs.insert(dbf)
+        }
+        if let creator = source.tagInt("CREATOR") {
+            addDeckBottomSource(entityID: creator, to: target, depth: depth + 1)
+        }
+    }
+
+    private func clearDeckBottomSources(for e: Entity) {
+        e.deckBottomSourceEntityIDs.removeAll()
+        e.deckBottomSourceCardIDs.removeAll()
+        e.deckBottomSourceDBIDs.removeAll()
+    }
+
+    private func handleShuffleDeck(_ payload: String) {
+        guard let range = payload.range(of: "PlayerID=") else { return }
+        var digits = ""
+        for ch in payload[range.upperBound...] {
+            if ch.isNumber { digits.append(ch) } else { break }
+        }
+        guard let playerID = Int(digits), let player = game.playerEntity(forControllerRaw: playerID) else { return }
+        // 洗牌会随机打乱牌库，之前记录的任何“牌库底”位置都不再可靠。
+        for e in game.entities.values where e.zone == .deck {
+            guard let ctrl = e.controllerRaw,
+                  game.playerEntity(forControllerRaw: ctrl)?.id == player.id else { continue }
+            clearDeckBottomSources(for: e)
         }
     }
 

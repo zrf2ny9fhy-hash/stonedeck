@@ -272,6 +272,9 @@ public struct GameSnapshot: Equatable, Sendable {
     public let opponent: PlayerSnapshot
     public let remainingDeck: [CardStack]
     public let generatedInDeck: [CardStack]
+    /// 已确认被放到牌库底的牌（独立于牌库中列表展示）。
+    public let localDeckBottom: [CardStack]
+    public let opponentDeckBottom: [CardStack]
     public let drawnCards: [DrawnCardGroup]
     public let initialDeckCount: Int
     /// 旧式日志里尚未揭示卡牌 ID 的牌库卡位数量（现代日志恒为 0）
@@ -364,6 +367,24 @@ public enum GameSnapshotBuilder {
 
         let remainingDeck = buildStacks(remainingStacks, db: cardDB, generated: false)
         let generatedInDeck = buildStacks(generatedStacks, db: cardDB, generated: true)
+        var localBottom: [String: (cardID: String, cost: Int, count: Int)] = [:]
+        var opponentBottom: [String: (cardID: String, cost: Int, count: Int)] = [:]
+        for e in state.entities.values where e.zone == .deck {
+            guard let owner = ownerEntityID(of: e, state: state), owner == localID || owner == oppID else { continue }
+            guard hasBottomDeckSource(e, state: state, cardDB: cardDB) else { continue }
+            guard let cid = state.effectiveCardID(for: e), !cid.isEmpty, isPlayableCard(e) else { continue }
+            let cost = e.tagInt("COST") ?? cardDB.card(id: cid)?.cost ?? 0
+            let key = "\(cid)|\(cost)"
+            if owner == localID {
+                let cur = localBottom[key]
+                localBottom[key] = (cid, cost, (cur?.count ?? 0) + 1)
+            } else {
+                let cur = opponentBottom[key]
+                opponentBottom[key] = (cid, cost, (cur?.count ?? 0) + 1)
+            }
+        }
+        let localDeckBottom = buildStacks(localBottom, db: cardDB, generated: false)
+        let opponentDeckBottom = buildStacks(opponentBottom, db: cardDB, generated: false)
         let drawnCards: [DrawnCardGroup] = drawnGroups.map { key, v in
             let info = cardDB.card(id: v.cardID)
             return DrawnCardGroup(id: key, cardID: v.cardID, name: cardDB.displayName(for: v.cardID), cost: v.cost, count: v.count, status: v.status, rarity: info?.rarity, text: info?.text)
@@ -508,14 +529,14 @@ public enum GameSnapshotBuilder {
             let isAura = (info.mechanics ?? []).contains("AURA")
             // 「本牌/本随从」是牌自身的减费/成长，不是全局影响（例如恩佐斯的自我减费）。
             let isSelfOnlyText = info.plainText.contains("本牌") || info.plainText.contains("本随从")
-            let hasPersistentText = info.plainText.contains("本局对战") && !isSelfOnlyText
+            let hasPersistentText = hasWholeGameEffectText(info.plainText) && !isSelfOnlyText
             guard isAura || hasPersistentText else { continue }
             mergeGlobal(cardID: cid, ownerIsLocal: owner == localID, kind: isAura ? .aura : .persistent, turn: state.currentTurn)
         }
         for ev in state.playEvents {
             guard let e = state.entities[ev.entityID], let cid = state.effectiveCardID(for: e), let info = cardDB.card(id: cid) else { continue }
             let isSelfOnlyText = info.plainText.contains("本牌") || info.plainText.contains("本随从")
-            guard info.plainText.contains("本局对战"), !isSelfOnlyText else { continue }
+            guard hasWholeGameEffectText(info.plainText), !isSelfOnlyText else { continue }
             let ownerIsLocal = ev.playerEntityID == localID
             let key = "\(GlobalEffectInfo.Kind.persistent.rawValue)|\(cid)|\(ownerIsLocal)"
             if globalByKey[key] == nil {
@@ -603,6 +624,8 @@ public enum GameSnapshotBuilder {
             opponent: oppSnap,
             remainingDeck: remainingDeck,
             generatedInDeck: generatedInDeck,
+            localDeckBottom: localDeckBottom,
+            opponentDeckBottom: opponentDeckBottom,
             drawnCards: drawnCards,
             initialDeckCount: state.initialLocalDeckIDs.count,
             unknownDeckCount: unknownDeck,
@@ -662,6 +685,33 @@ public enum GameSnapshotBuilder {
     private static func ownerEntityID(of e: Entity, state: GameLogState) -> Int? {
         guard let ctrl = e.controllerRaw else { return nil }
         return state.playerEntity(forControllerRaw: ctrl)?.id
+    }
+
+    /// 来源牌文本是否确实把牌放到牌库底。日志的 ZONE_POSITION 对牌库恒为 0，
+    /// 只能结合触发来源 / CREATOR 链和效果文本判断，避免把牌库顶移动或普通洗牌算进来。
+    private static func hasBottomDeckSource(_ e: Entity, state: GameLogState, cardDB: CardDB) -> Bool {
+        for cid in e.deckBottomSourceCardIDs {
+            if let info = cardDB.card(id: cid), CardEffectSemantics.isBottomDeckPlacement(info.plainText) {
+                return true
+            }
+        }
+        for sid in e.deckBottomSourceEntityIDs {
+            guard let source = state.entities[sid],
+                  let cid = state.effectiveCardID(for: source),
+                  let info = cardDB.card(id: cid) else { continue }
+            if CardEffectSemantics.isBottomDeckPlacement(info.plainText) { return true }
+        }
+        for dbf in e.deckBottomSourceDBIDs {
+            if let info = cardDB.card(dbfId: dbf), CardEffectSemantics.isBottomDeckPlacement(info.plainText) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// 「整场对战」类持续效果：本局对战 / 整局对战 / 整场对战。常见的「在本局对战的剩余时间内」也包含在其中。
+    private static func hasWholeGameEffectText(_ text: String) -> Bool {
+        text.contains("本局对战") || text.contains("整局对战") || text.contains("整场对战")
     }
 
     /// 是否是可计入手牌/牌库的卡牌（未知的隐藏牌也计入）。

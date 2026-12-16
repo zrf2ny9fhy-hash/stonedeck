@@ -135,12 +135,24 @@ enum SnapshotRenderer {
             render(stage, size: CGSize(width: 1200, height: compHeight), name: "overlay_demo_duo", dir: dir)
         }
 
+        // 悬停高亮 + 抽牌渐显预览：高亮当前手牌，其他牌压暗，刚抽到的牌渐显。
+        if let snap = snaps[14], let hand = snap.hand.first {
+            show(snap, title: previewTitle)
+            overlayModel.hoveredGameCardID = hand.cardID
+            overlayModel.hoveredGameCardName = hand.name
+            overlayModel.recentlyDrawnHandIDs = [hand.id]
+            let localView = TrackerPanelView(model: overlayModel, side: .local)
+            let height = fittingHeight(localView, width: width)
+            render(localView, size: CGSize(width: width, height: height), name: "overlay_hover_draw", dir: dir)
+        }
+
         // 卡牌详情（悬停浮窗）预览：完整卡牌大图 + 衍生牌 / 生成来源，按模式筛选
-        CardArtStore.shared.prefetchRendersAndWait(["CORE_GVG_061", "CS2_101t", "TIME_020"])
+        CardArtStore.shared.prefetchRendersAndWait(["CORE_GVG_061", "CS2_101t", "TIME_020", "EDR_270"])
         for (cardID, mode, name) in [
             ("CORE_GVG_061", PlayMode.standard, "tooltip_derived_standard"),
             ("TIME_020", PlayMode.wild, "tooltip_derived_wild"),
             ("CS2_101t", PlayMode.wild, "tooltip_sources_wild"),
+            ("EDR_270", PlayMode.standard, "tooltip_related_nature"),
         ] {
             guard let content = CardTooltipContent.build(cardID: cardID, mode: mode) else {
                 print("tooltip 预览缺少卡牌：\(cardID)")
@@ -148,7 +160,7 @@ enum SnapshotRenderer {
             }
             let view = CardTooltipBody(content: content)
             let height = fittingHeight(view, width: CardTooltipController.panelWidth)
-            print("TOOLTIP PREVIEW \(name): \(Int(height))pt derived=\(content.derived.map(\.name)) hidden=\(content.hiddenDerived) gens=\(content.generators.count)")
+            print("TOOLTIP PREVIEW \(name): \(Int(height))pt derived=\(content.derived.map(\.name)) related=\(content.relatedPool.count) hiddenRelated=\(content.hiddenRelatedPool) gens=\(content.generators.count)")
             render(view, size: CGSize(width: CardTooltipController.panelWidth, height: max(120, height)), name: name, dir: dir)
         }
 
@@ -232,6 +244,23 @@ enum SnapshotRenderer {
         )
         render(DashboardView(model: setupModel), size: CGSize(width: 960, height: 700), name: "dashboard_firstrun", dir: dir)
 
+        // 牌库底分区预览：艾萨拉的卷轴把“沉没的卷轴”置于牌库底。
+        if let bottomSnap = makeDeckBottomPreviewSnapshot() {
+            let bottomModel = AppModel(preview: true)
+            bottomModel.setPreviewState(
+                snapshot: bottomSnap,
+                deckTitle: "自定义 潜行者",
+                decks: [],
+                history: [],
+                logStatus: .tracking,
+                logConfigEnabled: true,
+                isDemo: false
+            )
+            let view = TrackerPanelView(model: bottomModel, side: .local)
+            let height = fittingHeight(view, width: TrackerTheme.width)
+            render(view, size: CGSize(width: TrackerTheme.width, height: height), name: "overlay_deck_bottom", dir: dir)
+        }
+
         print("渲染完成：\(dir.path)")
     }
 
@@ -294,6 +323,49 @@ enum SnapshotRenderer {
             line("    tag=CARDTYPE value=SPELL"),
             line("TAG_CHANGE Entity=202 tag=ZONE value=PLAY"),
             line("TAG_CHANGE Entity=202 tag=ZONE value=GRAVEYARD"),
+            line("TAG_CHANGE Entity=2 tag=FATIGUE value=3"),
+            line("TAG_CHANGE Entity=3 tag=FATIGUE value=1"),
+            line("TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY"),
+        ])
+        return parser.snapshot()
+    }
+
+    /// 最小牌库底快照：TSC_772（艾萨拉的卷轴）在触发块里创建 TSC_772t（沉没的卷轴）并放入我方牌库。
+    private static func makeDeckBottomPreviewSnapshot() -> GameSnapshot? {
+        func line(_ payload: String) -> String {
+            "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)"
+        }
+        let parser = PowerLogParser()
+        parser.setPreferredLocalAccount(hi: 1, lo: 20)
+        parser.feed([
+            line("CREATE_GAME"),
+            line("    GameEntity EntityID=1"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=20]"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=10]"),
+            line("FULL_ENTITY - Creating ID=4 CardID=HERO_08"),
+            line("    tag=ZONE value=PLAY"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=HERO"),
+            line("    tag=HEALTH value=30"),
+            line("FULL_ENTITY - Creating ID=5 CardID=HERO_08"),
+            line("    tag=ZONE value=PLAY"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=HERO"),
+            line("    tag=HEALTH value=30"),
+            line("FULL_ENTITY - Creating ID=100 CardID=TSC_772"),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=SPELL"),
+            line("    tag=COST value=2"),
+            line("TAG_CHANGE Entity=100 tag=ZONE value=PLAY"),
+            line("BLOCK_START BlockType=PLAY Entity=[entityName=艾萨拉的卷轴 id=100 zone=PLAY zonePos=0 cardId=TSC_772 player=1]"),
+            line("FULL_ENTITY - Creating ID=101 CardID=TSC_772t"),
+            line("    tag=ZONE value=DECK"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("    tag=COST value=1"),
+            line("BLOCK_END"),
+            line("TAG_CHANGE Entity=100 tag=ZONE value=GRAVEYARD"),
             line("TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY"),
         ])
         return parser.snapshot()

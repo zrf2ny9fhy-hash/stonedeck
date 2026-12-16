@@ -27,6 +27,11 @@ struct TrackerRowModel: Identifiable {
     /// 覆盖左侧方块的内容（场面随从显示攻击力，而不是费用）
     var tileText: String? = nil
     var tileColors: [Color]? = nil
+    /// 刚抽到/进入手牌的牌：做短时间渐显。
+    var isFresh: Bool = false
+    /// 当前鼠标悬停在游戏里的卡牌：匹配行高亮，其余行压暗。
+    var highlighted: Bool = false
+    var dimmed: Bool = false
 }
 
 struct TrackerSectionData: Identifiable {
@@ -41,9 +46,18 @@ struct TrackerSectionData: Identifiable {
 struct TrackerBody: View {
     let snapshot: GameSnapshot
     let side: TrackerSide
+    var hoveredCardID: String? = nil
+    var hoveredCardName: String? = nil
+    var recentHandIDs: Set<Int> = []
 
     var body: some View {
-        let sections = TrackerRows.sections(snapshot: snapshot, side: side)
+        let sections = TrackerRows.sections(
+            snapshot: snapshot,
+            side: side,
+            hoveredCardID: hoveredCardID,
+            hoveredCardName: hoveredCardName,
+            recentHandIDs: recentHandIDs
+        )
         TrackerSectionsBody(sections: sections, mode: snapshot.mode)
     }
 }
@@ -146,6 +160,8 @@ struct TrackerRowView: View {
     var mode: PlayMode = .unknown
     /// 卡组详情页的卡牌行用点击查看详情，不需要局内那种悬浮浮窗。
     var enableHover: Bool = true
+    @State private var highlightPulse = false
+    @State private var freshRevealed = false
 
     /// 悬停时展示完整卡牌 + 衍生牌的卡牌 ID（未知卡牌 / 占位行没有）
     private var hoverCardID: String? {
@@ -243,13 +259,66 @@ struct TrackerRowView: View {
         }
         .frame(height: TrackerTheme.rowHeight)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .opacity(row.dimmed ? 0.42 : (row.isFresh && !freshRevealed ? 0.35 : 1))
         .background(background)
+        .overlay {
+            if row.highlighted {
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(Palette.gold.opacity(highlightPulse ? 0.03 : 0.14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .strokeBorder(Palette.gold.opacity(highlightPulse ? 0.30 : 0.95), lineWidth: 1.2)
+                    )
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay {
+            if row.isFresh {
+                LinearGradient(
+                    colors: [Palette.accent.opacity(0.38), Palette.accent.opacity(0.0)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                .opacity(freshRevealed ? 0 : 1)
+                .allowsHitTesting(false)
+            }
+        }
         .background {
             if enableHover {
                 CardHoverArea(cardID: hoverCardID, mode: mode)
             }
         }
         .help(row.tooltip ?? row.name)
+        .onAppear {
+            if row.isFresh { startFreshReveal() }
+            if row.highlighted { startHighlightPulse() }
+        }
+        .onChange(of: row.highlighted) { _, on in
+            if on {
+                startHighlightPulse()
+            } else {
+                highlightPulse = false
+            }
+        }
+        .onChange(of: row.isFresh) { _, fresh in
+            if fresh { startFreshReveal() }
+        }
+    }
+
+    private func startHighlightPulse() {
+        highlightPulse = false
+        withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) {
+            highlightPulse = true
+        }
+    }
+
+    private func startFreshReveal() {
+        freshRevealed = false
+        DispatchQueue.main.async {
+            withAnimation(.easeOut(duration: 0.75)) {
+                freshRevealed = true
+            }
+        }
     }
 }
 
@@ -341,8 +410,39 @@ struct TrackerCountBadge: View {
 
 enum TrackerRows {
 
-    static func sections(snapshot: GameSnapshot, side: TrackerSide) -> [TrackerSectionData] {
-        side == .local ? localSections(snapshot) : opponentSections(snapshot)
+    static func sections(
+        snapshot: GameSnapshot,
+        side: TrackerSide,
+        hoveredCardID: String? = nil,
+        hoveredCardName: String? = nil,
+        recentHandIDs: Set<Int> = []
+    ) -> [TrackerSectionData] {
+        let base = side == .local ? localSections(snapshot, recentHandIDs: recentHandIDs) : opponentSections(snapshot)
+        guard let hoveredCardID, !hoveredCardID.isEmpty else { return base }
+        return decorate(base, hoveredCardID: hoveredCardID, hoveredCardName: hoveredCardName)
+    }
+
+    private static func decorate(
+        _ sections: [TrackerSectionData],
+        hoveredCardID: String,
+        hoveredCardName: String?
+    ) -> [TrackerSectionData] {
+        let normalizedHoverName = hoveredCardName.map { DeckSelectionMatch.normalize($0) } ?? ""
+        return sections.map { section in
+            let rows = section.rows.map { row -> TrackerRowModel in
+                var copy = row
+                let idMatch = row.cardID == hoveredCardID
+                let nameMatch = !normalizedHoverName.isEmpty
+                    && DeckSelectionMatch.normalize(row.name) == normalizedHoverName
+                if idMatch || nameMatch {
+                    copy.highlighted = true
+                } else {
+                    copy.dimmed = true
+                }
+                return copy
+            }
+            return TrackerSectionData(id: section.id, title: section.title, count: section.count, rows: rows)
+        }
     }
 
     /// 开局前预览：把整套卡组按费用排序放进「牌库中」分节。
@@ -376,31 +476,43 @@ enum TrackerRows {
 
     // MARK: Local (right panel)
 
-    private static func localSections(_ snap: GameSnapshot) -> [TrackerSectionData] {
+    private static func localSections(_ snap: GameSnapshot, recentHandIDs: Set<Int> = []) -> [TrackerSectionData] {
         let db = CardDB.shared
 
         // 牌库中：剩余牌（含按卡组补全的牌）→ 洗入/生成 → 尚未揭示的卡位
+        let bottomTotal = snap.localDeckBottom.reduce(0) { $0 + $1.count }
+        var bottomLeft = bottomDeckCounts(snap.localDeckBottom)
         var deckRows: [TrackerRowModel] = []
         for (i, stack) in snap.remainingDeck.enumerated() {
+            let key = "\(stack.cardID)|\(stack.cost)"
+            let taken = min(stack.count, bottomLeft[key] ?? 0)
+            if taken > 0 { bottomLeft[key] = (bottomLeft[key] ?? 0) - taken }
+            let displayCount = stack.count - taken
+            guard displayCount > 0 else { continue }
             let info = db.card(id: stack.cardID)
             deckRows.append(TrackerRowModel(
                 id: "deck-\(stack.id)-\(i)",
                 cost: stack.cost,
                 cardID: stack.cardID,
                 name: stack.name,
-                count: stack.count,
+                count: displayCount,
                 tooltip: cardTooltip(name: stack.name, cost: stack.cost, rarity: stack.rarity ?? info?.rarity, text: stack.text ?? info?.text),
                 artTint: rarityArtTint(stack.rarity ?? info?.rarity)
             ))
         }
         for (i, stack) in snap.generatedInDeck.enumerated() {
+            let key = "\(stack.cardID)|\(stack.cost)"
+            let taken = min(stack.count, bottomLeft[key] ?? 0)
+            if taken > 0 { bottomLeft[key] = (bottomLeft[key] ?? 0) - taken }
+            let displayCount = stack.count - taken
+            guard displayCount > 0 else { continue }
             let info = db.card(id: stack.cardID)
             deckRows.append(TrackerRowModel(
                 id: "gen-\(stack.id)-\(i)",
                 cost: stack.cost,
                 cardID: stack.cardID,
                 name: stack.name,
-                count: stack.count,
+                count: displayCount,
                 flag: "生成",
                 flagTint: Palette.accentSoft,
                 tooltip: cardTooltip(name: stack.name, cost: stack.cost, rarity: stack.rarity ?? info?.rarity, text: stack.text ?? info?.text),
@@ -417,12 +529,19 @@ enum TrackerRows {
                 showCount: true
             ))
         }
-        if deckRows.isEmpty {
+        if deckRows.isEmpty && bottomTotal == 0 {
             deckRows.append(TrackerRowModel(
                 id: "deck-empty",
                 kind: .empty,
                 name: "牌库已空 · 下抽疲劳 +\(snap.local.fatigue + 1)",
                 tooltip: "牌库已经抽空，之后每次抽牌都会受到递增的疲劳伤害。"
+            ))
+        } else if deckRows.isEmpty {
+            deckRows.append(TrackerRowModel(
+                id: "deck-only-bottom",
+                kind: .empty,
+                name: "其余牌均在牌库底",
+                tooltip: "牌库中剩余的可显示牌都已在「牌库底」分区。"
             ))
         }
 
@@ -437,7 +556,8 @@ enum TrackerRows {
                 flag: item.isCoin ? "后手" : nil,
                 flagTint: Palette.gold,
                 tooltip: cardTooltip(name: item.name, cost: item.cost, rarity: item.rarity ?? info?.rarity, text: item.text ?? info?.text),
-                artTint: rarityArtTint(item.rarity ?? info?.rarity)
+                artTint: rarityArtTint(item.rarity ?? info?.rarity),
+                isFresh: recentHandIDs.contains(item.id)
             )
         }
 
@@ -459,12 +579,20 @@ enum TrackerRows {
         }
         let otherCount = others.reduce(0) { $0 + $1.count }
 
-        return [
-            TrackerSectionData(id: "deck", title: "牌库中", count: snap.local.deckCount, rows: deckRows),
-            TrackerSectionData(id: "hand", title: "手牌中", count: snap.hand.count, rows: handRows),
-            TrackerSectionData(id: "board", title: "场面", count: snap.localBoard.count, rows: boardRows(snap.localBoard, idPrefix: "local-board")),
-            TrackerSectionData(id: "other", title: "其他", count: otherCount, rows: otherRows),
-        ]
+        var sections: [TrackerSectionData] = []
+        sections.append(TrackerSectionData(id: "deck", title: "牌库中", count: max(0, snap.local.deckCount - bottomTotal), rows: deckRows))
+        if !snap.localDeckBottom.isEmpty {
+            sections.append(TrackerSectionData(
+                id: "deck-bottom",
+                title: "牌库底",
+                count: bottomTotal,
+                rows: bottomDeckRows(snap.localDeckBottom, idPrefix: "local-bottom", note: "这张牌已被效果置于你的牌库底。")
+            ))
+        }
+        sections.append(TrackerSectionData(id: "hand", title: "手牌中", count: snap.hand.count, rows: handRows))
+        sections.append(TrackerSectionData(id: "board", title: "场面", count: snap.localBoard.count, rows: boardRows(snap.localBoard, idPrefix: "local-board")))
+        sections.append(TrackerSectionData(id: "other", title: "其他", count: otherCount, rows: otherRows))
+        return sections
     }
 
     /// 场面随从：左侧方块显示攻击力、右侧显示生命（受伤时为 当前/最大），关键词以徽章显示。
@@ -500,21 +628,60 @@ enum TrackerRows {
         }
     }
 
+    private static func bottomDeckCounts(_ stacks: [CardStack]) -> [String: Int] {
+        var out: [String: Int] = [:]
+        for stack in stacks {
+            out["\(stack.cardID)|\(stack.cost)", default: 0] += stack.count
+        }
+        return out
+    }
+
+    private static func bottomDeckRows(_ stacks: [CardStack], idPrefix: String, note: String) -> [TrackerRowModel] {
+        let db = CardDB.shared
+        return stacks.enumerated().map { index, stack in
+            let info = db.card(id: stack.cardID)
+            return TrackerRowModel(
+                id: "\(idPrefix)-\(stack.id)-\(index)",
+                cost: stack.cost,
+                cardID: stack.cardID,
+                name: stack.name,
+                count: stack.count,
+                flag: "牌库底",
+                flagTint: Palette.gold,
+                tooltip: cardTooltip(
+                    name: stack.name,
+                    cost: stack.cost,
+                    rarity: stack.rarity ?? info?.rarity,
+                    text: stack.text ?? info?.text
+                ) + "\n\n" + note,
+                artTint: rarityArtTint(stack.rarity ?? info?.rarity)
+            )
+        }
+    }
+
     // MARK: Opponent (left panel)
 
     private static func opponentSections(_ snap: GameSnapshot) -> [TrackerSectionData] {
         let db = CardDB.shared
 
         // 牌库中：公开/已知的牌（例如对战开始时藏进对手牌库的莱恩国王） + 其余未知卡牌数量
+        let bottomTotal = snap.opponentDeckBottom.reduce(0) { $0 + $1.count }
+        var bottomLeft = bottomDeckCounts(snap.opponentDeckBottom)
+        let knownDeckCount = snap.opponentKnownDeck.reduce(0) { $0 + $1.count }
         var deckRows: [TrackerRowModel] = []
         for (i, stack) in snap.opponentKnownDeck.enumerated() {
+            let key = "\(stack.cardID)|\(stack.cost)"
+            let taken = min(stack.count, bottomLeft[key] ?? 0)
+            if taken > 0 { bottomLeft[key] = (bottomLeft[key] ?? 0) - taken }
+            let displayCount = stack.count - taken
+            guard displayCount > 0 else { continue }
             let info = db.card(id: stack.cardID)
             deckRows.append(TrackerRowModel(
                 id: "opp-deck-known-\(stack.id)-\(i)",
                 cost: stack.cost,
                 cardID: stack.cardID,
                 name: stack.name,
-                count: stack.count,
+                count: displayCount,
                 flag: "已知",
                 flagTint: Palette.blue,
                 tooltip: cardTooltip(
@@ -526,7 +693,6 @@ enum TrackerRows {
                 artTint: rarityArtTint(stack.rarity ?? info?.rarity)
             ))
         }
-        let knownDeckCount = snap.opponentKnownDeck.reduce(0) { $0 + $1.count }
         let unknownDeckCount = max(0, snap.opponent.deckCount - knownDeckCount)
         if unknownDeckCount > 0 {
             deckRows.append(TrackerRowModel(
@@ -538,6 +704,14 @@ enum TrackerRows {
                     ? "这些牌仍未公开；上方列出的已知牌已从数量里扣除。"
                     : "对手牌库里剩下的牌：日志不会公开，只能知道数量。",
                 showCount: true
+            ))
+        }
+        if deckRows.isEmpty && bottomTotal > 0 {
+            deckRows.append(TrackerRowModel(
+                id: "opp-deck-only-bottom",
+                kind: .empty,
+                name: "其余牌均在牌库底",
+                tooltip: "对手牌库中剩余的可显示牌都已在「牌库底」分区。"
             ))
         }
 
@@ -612,12 +786,20 @@ enum TrackerRows {
             ))
         }
 
-        return [
-            TrackerSectionData(id: "opp-deck", title: "牌库中", count: snap.opponent.deckCount, rows: deckRows),
-            TrackerSectionData(id: "opp-hand", title: "手牌中", count: snap.opponent.handCount, rows: handRows),
-            TrackerSectionData(id: "opp-board", title: "场面", count: snap.opponentBoard.count, rows: boardRows(snap.opponentBoard, idPrefix: "opp-board")),
-            TrackerSectionData(id: "opp-other", title: "其他", count: snap.opponentPlayed.count + snap.opponentSecrets.count, rows: otherRows),
-        ]
+        var sections: [TrackerSectionData] = []
+        sections.append(TrackerSectionData(id: "opp-deck", title: "牌库中", count: max(0, snap.opponent.deckCount - bottomTotal), rows: deckRows))
+        if !snap.opponentDeckBottom.isEmpty {
+            sections.append(TrackerSectionData(
+                id: "opp-deck-bottom",
+                title: "牌库底",
+                count: bottomTotal,
+                rows: bottomDeckRows(snap.opponentDeckBottom, idPrefix: "opp-bottom", note: "这张牌因效果被置于对手牌库底。")
+            ))
+        }
+        sections.append(TrackerSectionData(id: "opp-hand", title: "手牌中", count: snap.opponent.handCount, rows: handRows))
+        sections.append(TrackerSectionData(id: "opp-board", title: "场面", count: snap.opponentBoard.count, rows: boardRows(snap.opponentBoard, idPrefix: "opp-board")))
+        sections.append(TrackerSectionData(id: "opp-other", title: "其他", count: snap.opponentPlayed.count + snap.opponentSecrets.count, rows: otherRows))
+        return sections
     }
 
     private static func statusTint(_ status: String) -> Color {

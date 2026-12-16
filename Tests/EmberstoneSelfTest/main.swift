@@ -19,6 +19,8 @@ let checks: [(String, () throws -> Void)] = [
     ("copiedCardRevealsSource", CoreChecks.copiedCardRevealsSource),
     ("snapshotTracksEffectsAndKnownDeck", CoreChecks.snapshotTracksEffectsAndKnownDeck),
     ("deckSelectionScreenNameMatching", CoreChecks.deckSelectionScreenNameMatching),
+    ("discoveryPoolsAndDeckBottomText", CoreChecks.discoveryPoolsAndDeckBottomText),
+    ("deckBottomTracking", CoreChecks.deckBottomTracking),
     ("postMulliganChoiceDoesNotFlipLocal", CoreChecks.postMulliganChoiceDoesNotFlipLocal),
     ("demoScriptHasNoBuilderWarnings", CoreChecks.demoScriptHasNoBuilderWarnings),
     ("demoGameFullParse", CoreChecks.demoGameFullParse),

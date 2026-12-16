@@ -76,7 +76,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>stonedeck 只在套牌选择页识别当前选中的卡组名称，用于同步客户端和悬浮窗的套牌预览；不保存或上传截图。</string>
+	<string>stonedeck 只在套牌选择页识别当前选中的卡组，并在对局中识别鼠标悬停的手牌/场面卡牌；截图仅在内存中处理，不保存、不上传，也不采集麦克风或系统音频。</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSHumanReadableCopyright</key>

@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import AppKit
+import CoreGraphics
 import EmberstoneCore
 
 struct MatchRecord: Codable, Identifiable, Equatable {
@@ -174,11 +175,25 @@ final class AppModel: ObservableObject {
         didSet {
             guard oldValue != followSelectedDeck else { return }
             if !isPreview { UserDefaults.standard.set(followSelectedDeck, forKey: "followSelectedDeck") }
-            if !followSelectedDeck { deckFollowNotice = nil }
+            if !followSelectedDeck && !highlightHoveredCard { deckFollowNotice = nil }
         }
     }
     /// 选牌跟随的提示（例如需要屏幕录制权限）。
     @Published var deckFollowNotice: String?
+    /// 鼠标指向手牌/场面卡牌时，在记牌器里高亮同一张牌（与选牌跟随共用屏幕录制权限）。
+    @Published var highlightHoveredCard: Bool = (UserDefaults.standard.object(forKey: "highlightHoveredCard") as? Bool) ?? true {
+        didSet {
+            guard oldValue != highlightHoveredCard else { return }
+            if !isPreview { UserDefaults.standard.set(highlightHoveredCard, forKey: "highlightHoveredCard") }
+            if !highlightHoveredCard { clearHoveredGameCard() }
+            if !highlightHoveredCard && !followSelectedDeck { deckFollowNotice = nil }
+        }
+    }
+    /// 当前鼠标悬停的炉石手牌/场面卡牌（由屏幕识别联动设置）。
+    @Published var hoveredGameCardID: String?
+    @Published var hoveredGameCardName: String?
+    /// 刚抽到/刚进手牌的实体 ID，用于记牌器里的渐显效果。
+    @Published var recentlyDrawnHandIDs: Set<Int> = []
     @Published var overlayShouldShow: Bool = false
     /// 桌面客户端里的「显示记牌器页面」按钮：不依赖当前是否有对局，手动把悬浮窗叫出来。
     @Published var manualOverlayVisible: Bool = false
@@ -262,6 +277,7 @@ final class AppModel: ObservableObject {
     private var configTimer: Timer?
     private var recapWorkItem: DispatchWorkItem?
     private var previewWorkItem: DispatchWorkItem?
+    private var recentlyDrawnClearWork: DispatchWorkItem?
     /// 当前这一局结束后的 25 秒回落是否已经安排；避免启动回放时旧对局被当成「新结束」反复重置。
     private var postgameTransitionHandled = false
     /// 最近一局实际使用的卡组；对局结束后用来把悬浮窗切回「仅显示自己套牌详情」。
@@ -318,12 +334,17 @@ final class AppModel: ObservableObject {
             RunLoop.main.add(t, forMode: .common)
             configTimer = t
         }
+        // 启动时不弹系统权限框，只在控制台显示明确按钮；用户点击后才请求屏幕录制。
+        if !preview, followSelectedDeck || highlightHoveredCard, !CGPreflightScreenCaptureAccess() {
+            deckFollowNotice = ScreenAccessCopy.permissionNotice
+        }
     }
 
     deinit {
         configTimer?.invalidate()
         recapWorkItem?.cancel()
         previewWorkItem?.cancel()
+        recentlyDrawnClearWork?.cancel()
         monitor.stop()
         decksMonitor.stop()
     }
@@ -359,6 +380,8 @@ final class AppModel: ObservableObject {
 
     private func resetSession() {
         parser.reset()
+        clearHoveredGameCard()
+        clearRecentlyDrawnHandIDs()
         lastGameDeck = nil
         lastStartedKind = nil
         postgameTransitionHandled = false
@@ -520,6 +543,47 @@ final class AppModel: ObservableObject {
         cancelRecapTimer()
         cancelPreviewTimer()
         recomputeOverlayVisibility()
+    }
+
+    /// 屏幕悬浮识别回调：只记录当前悬停的卡牌身份，行视图据此做明暗高亮。
+    func setHoveredGameCard(cardID: String?, name: String?) {
+        guard hoveredGameCardID != cardID || hoveredGameCardName != name else { return }
+        hoveredGameCardID = cardID
+        hoveredGameCardName = name
+    }
+
+    func clearHoveredGameCard() {
+        guard hoveredGameCardID != nil || hoveredGameCardName != nil else { return }
+        hoveredGameCardID = nil
+        hoveredGameCardName = nil
+    }
+
+    /// 新抽到 / 新进入手牌的实体 ID：在记牌器里做短时间的渐显高亮。
+    private func markRecentlyDrawnHandIDs(_ ids: Set<Int>) {
+        guard !ids.isEmpty else { return }
+        recentlyDrawnHandIDs.formUnion(ids)
+        recentlyDrawnClearWork?.cancel()
+        let batch = recentlyDrawnHandIDs
+        let work = DispatchWorkItem { [weak self] in
+            self?.recentlyDrawnHandIDs.subtract(batch)
+        }
+        recentlyDrawnClearWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8, execute: work)
+    }
+
+    private func clearRecentlyDrawnHandIDs() {
+        recentlyDrawnClearWork?.cancel()
+        recentlyDrawnClearWork = nil
+        if !recentlyDrawnHandIDs.isEmpty { recentlyDrawnHandIDs.removeAll() }
+    }
+
+    /// 仅在用户点击控制台按钮时才会请求屏幕录制权限，避免每次启动都自动弹系统授权窗。
+    func requestScreenCaptureAuthorization() {
+        if CGRequestScreenCaptureAccess() {
+            deckFollowNotice = nil
+        } else {
+            deckFollowNotice = ScreenAccessCopy.permissionNotice
+        }
     }
 
     /// 用当前卡组补全「牌库里还没揭示的牌」，并把结果发布给界面。
@@ -686,6 +750,20 @@ final class AppModel: ObservableObject {
             clearDeckPreview()
         }
         let previous = snapshot
+        if let previous, previous.phase != .ended, snap.phase != .ended {
+            let oldHand = Set(previous.hand.map(\.id))
+            let newHand = Set(snap.hand.map(\.id)).subtracting(oldHand)
+            markRecentlyDrawnHandIDs(newHand)
+        } else if previous == nil || previous?.phase == .ended || snap.phase == .ended {
+            clearRecentlyDrawnHandIDs()
+        }
+        if snap.phase != .playing {
+            clearHoveredGameCard()
+        } else if let hovered = hoveredGameCardID,
+                  !snap.hand.contains(where: { $0.cardID == hovered }),
+                  !snap.localBoard.contains(where: { $0.cardID == hovered }) {
+            clearHoveredGameCard()
+        }
         if snap.phase != .ended {
             postgameTransitionHandled = false
             if previous == nil || previous?.phase == .ended {
@@ -1277,6 +1355,8 @@ final class AppModel: ObservableObject {
         demoDeckName = script.deckName.components(separatedBy: " · ").first ?? script.deckName
         isDemoRunning = true
         parser.reset()
+        clearHoveredGameCard()
+        clearRecentlyDrawnHandIDs()
         cancelRecapTimer()
         postgameTransitionHandled = false
         gameObservedActive = false
@@ -1322,6 +1402,8 @@ final class AppModel: ObservableObject {
     // MARK: - Preview support (SnapshotRenderer / tests)
 
     func setPreviewState(snapshot: GameSnapshot?, deckTitle: String, decks: [Deck], history: [MatchRecord], logStatus: LogStatus, logConfigEnabled: Bool, isDemo: Bool, overlayEnabled: Bool = true) {
+        clearHoveredGameCard()
+        clearRecentlyDrawnHandIDs()
         self.rawSnapshot = snapshot
         self.snapshot = snapshot
         self.deckTitle = deckTitle

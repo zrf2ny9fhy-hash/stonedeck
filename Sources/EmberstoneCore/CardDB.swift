@@ -191,6 +191,11 @@ public enum CardText {
 
 /// 卡牌数据库：按 CardID / dbfId / 名称查询卡牌，并把 Power.log 中的 CardID 映射为中文名称与费用。
 /// 支持运行时热更新：`shared` 是一层稳定外壳，内部存储可整体替换（`reloadFromDisk()` / `replace(with:)`）。
+public struct RelatedPoolResult: Sendable {
+    public let cards: [CardInfo]
+    public let hidden: Int
+}
+
 public final class CardDB: @unchecked Sendable {
     public enum Source: String, Sendable {
         case bundled      // 随包内置
@@ -410,6 +415,57 @@ public final class CardDB: @unchecked Sendable {
         }
         var seen = Set<String>()
         return picked.filter { seen.insert(CardDB.normalizeName($0.name)).inserted }
+    }
+
+    /// 由卡牌文本推断的“发现 / 随机获取 / 抽取”候选池（例如“发现一张自然法术牌”→ 所有自然法术）。
+    /// 只收录可收藏、可打出类型、非冒险/战棋专属的卡牌，并按卡名去重。
+    /// `standardOnly = true` 时只返回标准合法牌，`hidden` 为被筛掉的狂野专属牌名数量。
+    public func relatedPool(of cardID: String, standardOnly: Bool = false) -> RelatedPoolResult {
+        let (byID, sets) = lock.withLock { (storage.byID, storage.standardSets) }
+        guard let source = byID[cardID] else { return RelatedPoolResult(cards: [], hidden: 0) }
+        let queries = CardEffectSemantics.discoveryQueries(from: source.plainText)
+        guard !queries.isEmpty else { return RelatedPoolResult(cards: [], hidden: 0) }
+        let sourceClasses = Set(source.classNames.map { $0.uppercased() })
+
+        var wildNames = Set<String>()
+        var standardNames = Set<String>()
+        var chosen: [String: CardInfo] = [:]
+
+        for card in byID.values {
+            guard card.collectible == true, card.id != cardID, CardRelations.isParentCandidate(card) else { continue }
+            guard queries.contains(where: {
+                CardEffectSemantics.matches(card, query: $0, sourceClasses: sourceClasses)
+            }) else { continue }
+            let key = CardDB.normalizeName(card.name)
+            guard !key.isEmpty else { continue }
+            let isStandard = StandardRotation.isStandard(set: card.set, in: sets)
+            wildNames.insert(key)
+            if isStandard { standardNames.insert(key) }
+            if standardOnly && !isStandard { continue }
+            if let old = chosen[key] {
+                if poolRepresentativeScore(card) > poolRepresentativeScore(old) { chosen[key] = card }
+            } else {
+                chosen[key] = card
+            }
+        }
+
+        let cards = chosen.values.sorted { lhs, rhs in
+            if (lhs.cost ?? 0) != (rhs.cost ?? 0) { return (lhs.cost ?? 0) < (rhs.cost ?? 0) }
+            return lhs.name < rhs.name
+        }
+        let hidden = standardOnly ? max(0, wildNames.count - standardNames.count) : 0
+        return RelatedPoolResult(cards: cards, hidden: hidden)
+    }
+
+    private func poolRepresentativeScore(_ card: CardInfo) -> Int {
+        let setRank: Int
+        switch (card.set ?? "").uppercased() {
+        case "CORE": setRank = 3
+        case "EVENT": setRank = 2
+        case "VANILLA", "LEGACY", "EXPERT1": setRank = 1
+        default: setRank = 0
+        }
+        return setRank * 1000 + (100 - (card.cost ?? 99))
     }
 
     /// 能生成 / 召唤 / 变形出这张卡的卡牌（令牌反查；同名衍生牌会归并到正规卡牌）。

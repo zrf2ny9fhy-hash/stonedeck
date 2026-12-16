@@ -151,8 +151,10 @@ struct CardTooltipContent: Equatable {
     let mode: PlayMode
     let card: CardInfo
     let derived: [CardInfo]
+    let relatedPool: [CardInfo]
     let generators: [CardInfo]
     let hiddenDerived: Int
+    let hiddenRelatedPool: Int
     let hiddenGenerators: Int
     let standardOnly: Bool
 
@@ -160,13 +162,16 @@ struct CardTooltipContent: Equatable {
         let db = CardDB.shared
         guard let card = db.card(id: cardID) else { return nil }
         let standardOnly = mode.filtersDerivedByStandard
+        let related = db.relatedPool(of: cardID, standardOnly: standardOnly)
         return CardTooltipContent(
             cardID: cardID,
             mode: mode,
             card: card,
             derived: db.derivedCards(of: cardID, standardOnly: standardOnly),
+            relatedPool: related.cards,
             generators: db.generatorCards(of: cardID, standardOnly: standardOnly),
             hiddenDerived: db.hiddenDerivedCount(of: cardID, standardOnly: standardOnly),
+            hiddenRelatedPool: related.hidden,
             hiddenGenerators: db.hiddenGeneratorCount(of: cardID, standardOnly: standardOnly),
             standardOnly: standardOnly
         )
@@ -602,13 +607,24 @@ struct CardTooltipBody: View {
                 VStack(alignment: .leading, spacing: 0) {
                     cardImage
                     infoBlock
-                    if !content.derived.isEmpty || content.hiddenDerived > 0 || content.generators.isEmpty {
+                    let hasDerived = !content.derived.isEmpty || content.hiddenDerived > 0
+                    let hasRelatedPool = !content.relatedPool.isEmpty || content.hiddenRelatedPool > 0
+                    if hasDerived || (!hasRelatedPool && content.generators.isEmpty) {
                         relatedSection(
                             title: "衍生牌",
                             count: content.derived.count,
                             cards: content.derived,
                             hidden: content.hiddenDerived,
-                            emptyText: "没有收录到这张牌的固定衍生牌（发现 / 随机获取池不在此列）"
+                            emptyText: "没有收录到这张牌的固定衍生牌或相关卡牌"
+                        )
+                    }
+                    if hasRelatedPool {
+                        relatedSection(
+                            title: "相关卡牌",
+                            count: content.relatedPool.count,
+                            cards: content.relatedPool,
+                            hidden: content.hiddenRelatedPool,
+                            emptyText: "没有匹配到可发现或获取的相关卡牌"
                         )
                     }
                     if !content.generators.isEmpty || content.hiddenGenerators > 0 {
@@ -665,7 +681,7 @@ struct CardTooltipBody: View {
                 .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill((content.mode.filtersDerivedByStandard ? Color(hex: 0x3A86FF) : Color(hex: 0xF7C55A)).opacity(0.16)))
                 .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder((content.mode.filtersDerivedByStandard ? Color(hex: 0x3A86FF) : Color(hex: 0xF7C55A)).opacity(0.35), lineWidth: 0.8))
             }
-            Text("\(content.standardOnly ? "衍生牌按标准筛选" : "显示全部衍生牌")")
+            Text("\(content.standardOnly ? "相关牌按标准筛选" : "显示全部相关牌")")
                 .font(.system(size: 8.5, weight: .semibold))
                 .foregroundStyle(TooltipTheme.faint)
                 .lineLimit(1)
@@ -803,9 +819,9 @@ struct CardTooltipBody: View {
                 Image(systemName: "info.circle.fill")
                     .font(.system(size: 8.5, weight: .bold))
                     .foregroundStyle(Color(hex: 0x7CC4FF))
-                Text(content.hiddenDerived + content.hiddenGenerators > 0
-                     ? "当前是标准模式：已隐藏 \(content.hiddenDerived + content.hiddenGenerators) 张狂野专属卡牌；切到狂野/竞技场/乱斗可见全部。"
-                     : "当前是标准模式：只显示标准系列合法的衍生牌与来源。")
+                Text(content.hiddenDerived + content.hiddenRelatedPool + content.hiddenGenerators > 0
+                     ? "当前是标准模式：已隐藏 \(content.hiddenDerived + content.hiddenRelatedPool + content.hiddenGenerators) 张狂野专属卡牌；切到狂野/竞技场/乱斗可见全部。"
+                     : "当前是标准模式：只显示标准系列合法的衍生牌、相关牌与来源。")
                     .font(.system(size: 8.5, weight: .medium))
                     .foregroundStyle(TooltipTheme.faint)
                     .fixedSize(horizontal: false, vertical: true)

@@ -108,6 +108,8 @@ extension GameSnapshot {
             opponent: opponent,
             remainingDeck: merged,
             generatedInDeck: generatedInDeck,
+            localDeckBottom: localDeckBottom,
+            opponentDeckBottom: opponentDeckBottom,
             drawnCards: drawnCards,
             initialDeckCount: initialDeckCount,
             unknownDeckCount: unknownDeckCount - fillTotal,

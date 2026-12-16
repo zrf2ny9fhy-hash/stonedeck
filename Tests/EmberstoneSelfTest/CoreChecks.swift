@@ -561,6 +561,12 @@ enum CoreChecks {
             line("    tag=CARDTYPE value=SPELL"),
             line("TAG_CHANGE Entity=202 tag=ZONE value=PLAY"),
             line("TAG_CHANGE Entity=202 tag=ZONE value=GRAVEYARD"),
+            line("FULL_ENTITY - Creating ID=203 CardID=RLK_706"),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("TAG_CHANGE Entity=203 tag=ZONE value=PLAY"),
+            line("TAG_CHANGE Entity=203 tag=ZONE value=GRAVEYARD"),
             line("TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY"),
         ])
         guard let snap = parser.snapshot() else { fail("应生成快照"); return }
@@ -576,6 +582,7 @@ enum CoreChecks {
         expect(snap.copyEvents.allSatisfy { !$0.sourceOwnerIsLocal && $0.destinationOwnerIsLocal })
         expect(snap.globalEffects.contains { $0.cardID == "TIME_064" && $0.kind == .aura })
         expect(snap.globalEffects.contains { $0.cardID == "BE_EVENT_108" && $0.kind == .persistent })
+        expect(snap.globalEffects.contains { $0.cardID == "RLK_706" && $0.kind == .persistent }, "莫格莱尼的整局持续效果应被记录")
         expect(!snap.globalEffects.contains { $0.cardID == "BE_017" }, "恩佐斯的自身减费不应被误判为全局效果")
     }
 
@@ -599,6 +606,106 @@ enum CoreChecks {
             candidates: candidates
         ) == nil)
         expect(DeckSelectionMatch.normalize("自定义 潜行者") == "自定义潜行者")
+    }
+
+    /// 发现/获取/抽取池：按类型、法术派系、种族、费用、机制、职业筛选。
+    static func discoveryPoolsAndDeckBottomText() throws {
+        let json = """
+        [
+          {"id":"TEST_A","name":"发现自然","type":"SPELL","text":"发现一张自然法术牌，其法力值消耗减少（2）点。","collectible":true,"spellSchool":"NATURE","set":"CORE","cardClass":"SHAMAN","cost":1},
+          {"id":"TEST_B","name":"自然法术一","type":"SPELL","collectible":true,"spellSchool":"NATURE","set":"CORE","cardClass":"DRUID","cost":2},
+          {"id":"TEST_C","name":"火焰法术一","type":"SPELL","collectible":true,"spellSchool":"FIRE","set":"CORE","cost":1},
+          {"id":"TEST_D","name":"自然随从","type":"MINION","collectible":true,"race":"UNDEAD","set":"CORE","cost":2},
+          {"id":"TEST_E","name":"不可收藏自然","type":"SPELL","collectible":false,"spellSchool":"NATURE","set":"CORE","cost":1},
+          {"id":"TEST_F","name":"旧自然","type":"SPELL","collectible":true,"spellSchool":"NATURE","set":"THE_GRAND_TOURNAMENT","cost":3},
+          {"id":"TEST_G","name":"自然法术一","type":"SPELL","collectible":true,"spellSchool":"NATURE","set":"THE_GRAND_TOURNAMENT","cost":2},
+          {"id":"TEST_H","name":"发现二费随从","type":"SPELL","text":"发现一张法力值消耗为（2）的随从牌。","collectible":true,"set":"CORE","cardClass":"SHAMAN","cost":1},
+          {"id":"TEST_I","name":"二费随从","type":"MINION","collectible":true,"set":"CORE","cost":2,"cardClass":"SHAMAN"},
+          {"id":"TEST_J","name":"三费随从","type":"MINION","collectible":true,"set":"CORE","cost":3,"cardClass":"SHAMAN"},
+          {"id":"TEST_K","name":"战吼随从","type":"MINION","collectible":true,"set":"CORE","cost":2,"cardClass":"SHAMAN","mechanics":["BATTLECRY"]},
+          {"id":"TEST_L","name":"发现战吼","type":"SPELL","text":"发现一张战吼随从牌。","collectible":true,"set":"CORE","cardClass":"SHAMAN","cost":1},
+          {"id":"TEST_M","name":"流放随从","type":"MINION","collectible":true,"set":"CORE","cardClass":"DEMONHUNTER","mechanics":["OUTCAST"],"cost":2},
+          {"id":"TEST_N","name":"发现流放","type":"SPELL","text":"发现一张流放牌。","collectible":true,"set":"CORE","cardClass":"DEMONHUNTER","cost":1},
+          {"id":"TEST_O","name":"发现另一职业机械","type":"SPELL","text":"发现一张另一职业的机械牌。","collectible":true,"set":"CORE","cardClass":"ROGUE","cost":1},
+          {"id":"TEST_P","name":"盗贼机械","type":"MINION","collectible":true,"set":"CORE","cardClass":"ROGUE","race":"MECHANICAL","cost":2},
+          {"id":"TEST_Q","name":"法师机械","type":"MINION","collectible":true,"set":"CORE","cardClass":"MAGE","race":"MECHANICAL","cost":2},
+          {"id":"TEST_R","name":"中立机械","type":"MINION","collectible":true,"set":"CORE","cardClass":"NEUTRAL","race":"MECHANICAL","cost":2}
+        ]
+        """
+        let cards = try JSONDecoder().decode([CardInfo].self, from: Data(json.utf8))
+        let db = CardDB(cards: cards)
+
+        let natureQueries = CardEffectSemantics.discoveryQueries(from: "发现一张自然法术牌，其法力值消耗减少（2）点。")
+        expect(natureQueries.count == 1)
+        expect(natureQueries.first?.types == Set(["SPELL"]))
+        expect(natureQueries.first?.schools == Set(["NATURE"]))
+        expect(natureQueries.first?.cost == nil, "减费修饰语不应被当成发现池的费用限制")
+
+        let natureWild = db.relatedPool(of: "TEST_A", standardOnly: false)
+        expect(Set(natureWild.cards.map(\.id)) == Set(["TEST_B", "TEST_F"]))
+        expect(natureWild.hidden == 0)
+        let natureStandard = db.relatedPool(of: "TEST_A", standardOnly: true)
+        expect(natureStandard.cards.map(\.id) == ["TEST_B"])
+        expect(natureStandard.hidden == 1)
+
+        let costPool = db.relatedPool(of: "TEST_H", standardOnly: false)
+        expect(costPool.cards.contains { $0.id == "TEST_I" })
+        expect(costPool.cards.contains { $0.id == "TEST_K" })
+        expect(!costPool.cards.contains { $0.id == "TEST_J" }, "三费随从不应进入二费发现池")
+
+        let battlecryPool = db.relatedPool(of: "TEST_L", standardOnly: false)
+        expect(battlecryPool.cards.contains { $0.id == "TEST_K" })
+        expect(!battlecryPool.cards.contains { $0.id == "TEST_I" })
+
+        let outcastPool = db.relatedPool(of: "TEST_N", standardOnly: false)
+        expect(outcastPool.cards.contains { $0.id == "TEST_M" })
+
+        let otherClassPool = db.relatedPool(of: "TEST_O", standardOnly: false)
+        expect(otherClassPool.cards.contains { $0.id == "TEST_Q" })
+        expect(!otherClassPool.cards.contains { $0.id == "TEST_P" })
+        expect(!otherClassPool.cards.contains { $0.id == "TEST_R" }, "另一职业不应包含中立机械")
+
+        expect(CardEffectSemantics.isBottomDeckPlacement("将一张沉没的卷轴置于你的牌库底。"))
+        expect(!CardEffectSemantics.isBottomDeckPlacement("将你牌库中的所有法术牌移至牌库顶。每回合你可以选择从牌库顶或牌库底抽牌。"))
+        expect(!CardEffectSemantics.isBottomDeckPlacement("摧毁你牌库底的6张牌。"))
+    }
+
+    /// 牌库底跟踪：触发块里创建的“沉没的卷轴”进入我方牌库时，应记录到 localDeckBottom；
+    /// 洗牌后位置随机化，牌库底记录应清空。
+    static func deckBottomTracking() throws {
+        func line(_ payload: String) -> String {
+            "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)"
+        }
+        let parser = PowerLogParser()
+        parser.setPreferredLocalAccount(hi: 1, lo: 20)
+        parser.feed([
+            line("CREATE_GAME"),
+            line("    GameEntity EntityID=1"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=20]"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=10]"),
+            line("FULL_ENTITY - Creating ID=100 CardID=TSC_772"),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=SPELL"),
+            line("    tag=COST value=2"),
+            line("TAG_CHANGE Entity=100 tag=ZONE value=PLAY"),
+            line("BLOCK_START BlockType=PLAY Entity=[entityName=艾萨拉的卷轴 id=100 zone=PLAY zonePos=0 cardId=TSC_772 player=1]"),
+            line("FULL_ENTITY - Creating ID=101 CardID=TSC_772t"),
+            line("    tag=ZONE value=DECK"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("    tag=COST value=1"),
+            line("BLOCK_END"),
+            line("TAG_CHANGE Entity=100 tag=ZONE value=GRAVEYARD"),
+            line("TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY"),
+        ])
+        guard let snap = parser.snapshot() else { fail("应生成牌库底快照"); return }
+        expect(snap.localDeckBottom.contains { $0.cardID == "TSC_772t" }, "沉没的卷轴应记录为我方牌库底")
+        expect(snap.localDeckBottom.first?.count == 1)
+
+        parser.feed([line("SHUFFLE_DECK PlayerID=1")])
+        guard let shuffled = parser.snapshot() else { fail("洗牌后仍应生成快照"); return }
+        expect(shuffled.localDeckBottom.isEmpty, "洗牌后不应继续显示牌库底")
     }
 
     /// 正式回合后的本地抉择可能选中对手的随从，不能再据此把本地玩家认成对手。

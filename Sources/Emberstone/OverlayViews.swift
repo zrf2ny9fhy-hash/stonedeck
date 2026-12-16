@@ -42,7 +42,13 @@ struct TrackerPanelView: View {
                 let limit = bodyViewportLimit(snapshot: snap)
                 let overflows = bodyContentHeight > limit + 1
                 ScrollView(.vertical, showsIndicators: false) {
-                    TrackerBody(snapshot: snap, side: side)
+                    TrackerBody(
+                        snapshot: snap,
+                        side: side,
+                        hoveredCardID: model.hoveredGameCardID,
+                        hoveredCardName: model.hoveredGameCardName,
+                        recentHandIDs: model.recentlyDrawnHandIDs
+                    )
                         .padding(.top, 2)
                         .padding(.bottom, 1)
                         .background(

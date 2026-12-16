@@ -18,12 +18,21 @@ struct GlobalEffectsPanelView: View {
         (snapshot?.startOfGameEffects ?? []).filter { $0.targetIsLocalDeck || $0.targetIsOpponentDeck }
     }
 
+    /// 只有至少一方真正进入疲劳（FATIGUE 标签 > 0）时才显示这一节。
+    private var fatiguedPlayers: [(label: String, value: Int)] {
+        guard let snap = snapshot else { return [] }
+        var rows: [(String, Int)] = []
+        if snap.local.fatigue > 0 { rows.append(("我方", snap.local.fatigue)) }
+        if snap.opponent.fatigue > 0 { rows.append(("对手", snap.opponent.fatigue)) }
+        return rows
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
             if let snap = snapshot {
                 if snap.startOfGameEffects.isEmpty && snap.globalEffects.isEmpty
-                    && snap.copyEvents.isEmpty && deckTargetEffects.isEmpty {
+                    && snap.copyEvents.isEmpty && deckTargetEffects.isEmpty && fatiguedPlayers.isEmpty {
                     emptyState(
                         title: "本局暂无全局影响",
                         detail: "对战开始时效果、场上光环、本局持续效果，以及牌库/复制变动会出现在这里。"
@@ -36,6 +45,9 @@ struct GlobalEffectsPanelView: View {
                             }
                             if !snap.globalEffects.isEmpty {
                                 globalSection(snap)
+                            }
+                            if !fatiguedPlayers.isEmpty {
+                                fatigueSection()
                             }
                             if !deckTargetEffects.isEmpty || !snap.copyEvents.isEmpty {
                                 changeSection(snap)
@@ -166,6 +178,21 @@ struct GlobalEffectsPanelView: View {
                     badge: effect.kind == .aura ? "场上光环" : "本局持续",
                     target: nil,
                     tint: effect.kind == .aura ? Palette.accentSoft : Palette.blue
+                )
+            }
+        }
+    }
+
+    private func fatigueSection() -> some View {
+        let rows = fatiguedPlayers
+        return VStack(alignment: .leading, spacing: 3) {
+            sectionTitle("疲劳", count: rows.count, icon: "bolt.fill")
+            ForEach(rows, id: \.label) { player in
+                EffectChangeRow(
+                    icon: "person.fill",
+                    tint: player.label == "我方" ? Palette.accentSoft : Color(hex: 0xFFA08C),
+                    title: "\(player.label) 疲劳值 \(player.value)",
+                    detail: "下一抽将受到 \(player.value + 1) 点疲劳伤害"
                 )
             }
         }

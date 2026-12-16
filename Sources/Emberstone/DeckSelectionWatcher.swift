@@ -13,11 +13,6 @@ final class DeckSelectionWatcher {
     private let model: AppModel
     private var timer: Timer?
     private var busy = false
-    private var permissionRequested = false
-
-    private static let permissionNotice = "自动跟随选牌需要屏幕录制权限：请在 系统设置 → 隐私与安全性 → 屏幕录制 中允许 stonedeck，然后重新打开 App。"
-    private static let captureFailedNotice = "屏幕录制权限尚未生效：请重新打开 stonedeck，或先在系统设置里授权。"
-
     init(model: AppModel) {
         self.model = model
         let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -42,15 +37,12 @@ final class DeckSelectionWatcher {
         guard !model.collectionDecks.isEmpty else { return }
 
         if !CGPreflightScreenCaptureAccess() {
-            if !permissionRequested {
-                permissionRequested = true
-                _ = CGRequestScreenCaptureAccess()
-                model.deckFollowNotice = Self.permissionNotice
+            if model.deckFollowNotice != ScreenAccessCopy.permissionNotice {
+                model.deckFollowNotice = ScreenAccessCopy.permissionNotice
             }
             return
         }
-        if model.deckFollowNotice?.hasPrefix("自动跟随选牌") == true
-            || model.deckFollowNotice?.hasPrefix("屏幕录制") == true {
+        if model.deckFollowNotice?.contains("屏幕录制") == true {
             model.deckFollowNotice = nil
         }
 
@@ -77,6 +69,11 @@ final class DeckSelectionWatcher {
             cfg.width = Int(window.frame.width)
             cfg.height = Int(window.frame.height)
             cfg.showsCursor = false
+            // 只截取窗口画面；明确关闭系统音频/麦克风采集，避免弹出“录屏和录音”权限。
+            cfg.capturesAudio = false
+            if #available(macOS 15.0, *) {
+                cfg.captureMicrophone = false
+            }
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
 
             // 右侧当前套牌名称 + 开始按钮区域（OCR 坐标原点在左上角）
@@ -99,7 +96,7 @@ final class DeckSelectionWatcher {
         } catch {
             // 权限尚未生效或窗口切换时下一次轮询重试，不刷屏。
             if CGPreflightScreenCaptureAccess() {
-                model.deckFollowNotice = Self.captureFailedNotice
+                model.deckFollowNotice = ScreenAccessCopy.captureFailedNotice
             }
         }
     }

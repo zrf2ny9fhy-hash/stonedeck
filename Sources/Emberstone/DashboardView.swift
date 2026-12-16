@@ -664,18 +664,41 @@ struct OverlayControlCard: View {
                         Text("自动跟随炉石选牌")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(Palette.textPrimary)
-                        Text("屏幕识别选牌页右侧的当前套牌，客户端和悬浮窗同步（首次需要屏幕录制权限）")
+                        Text("屏幕识别选牌页右侧的当前套牌，客户端和悬浮窗同步（与悬停联动共用屏幕录制权限）")
                             .font(.system(size: 11))
                             .foregroundStyle(Palette.textSecondary)
                     }
                     Spacer(minLength: 4)
                     AccentSwitch(isOn: $model.followSelectedDeck)
                 }
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("鼠标悬停卡牌联动")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Palette.textPrimary)
+                        Text("指向手牌或场面卡牌时，在记牌器里高亮同一张牌；抽牌时渐显（共用屏幕录制权限）")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Palette.textSecondary)
+                    }
+                    Spacer(minLength: 4)
+                    AccentSwitch(isOn: $model.highlightHoveredCard)
+                }
                 if let notice = model.deckFollowNotice {
-                    Text(notice)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(Palette.gold)
-                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(notice)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(Palette.gold)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 4)
+                        Button("授权屏幕录制") { model.requestScreenCaptureAuthorization() }
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Palette.accentSoft)
+                            .padding(.horizontal, 6)
+                            .frame(height: 20)
+                            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.accent.opacity(0.14)))
+                            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Palette.accent.opacity(0.30), lineWidth: 0.8))
+                            .buttonStyle(.plain)
+                    }
                 }
                 HStack(spacing: 10) {
                     Button(model.overlayShouldShow ? "隐藏记牌器页面" : "显示记牌器页面") {
