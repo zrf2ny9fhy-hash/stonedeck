@@ -1,0 +1,938 @@
+import SwiftUI
+import EmberstoneCore
+
+/// 悬浮窗分栏：左侧记录对手，右侧记录自己（仿 Firestone 局内双栏记牌器）。
+enum TrackerSide {
+    case opponent
+    case local
+}
+
+extension TrackerSide {
+    var key: String { self == .local ? "local" : "opponent" }
+}
+
+struct TrackerPanelView: View {
+    @ObservedObject var model: AppModel
+    let side: TrackerSide
+    /// 分节区内容实际高度（用于判断是否需要显示「滚动查看全部」提示）
+    @State private var bodyContentHeight: CGFloat = 0
+
+    static let panelWidth = TrackerTheme.width
+    private var userSize: CGSize? { model.overlayPanelSizes[side.key] }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TrackerTitleBar(model: model, side: side)
+            if model.isShowingDeckPreview, let preview = model.previewDeck {
+                TrackerDeckPreviewContent(model: model, deck: preview)
+            } else if let snap = model.snapshot {
+                TrackerHeroHeader(model: model, snapshot: snap, side: side)
+                if side == .local {
+                    // Firestone 风格战绩统计表：套牌胜率 + 对阵各职业（固定在我方面板顶部）
+                    TrackerStatsBlock(stats: model.winStats())
+                }
+                if side == .local && snap.phase == .ended {
+                    TrackerResultStrip(snapshot: snap)
+                }
+                if snap.phase == .mulligan {
+                    TrackerNotice(icon: "arrow.2.squarepath", tint: Palette.gold, text: "换牌阶段 · 留牌 / 换牌会实时同步")
+                }
+                // 分节列表放进滚动视口：内容少时与内容等高，内容多（牌库/手牌/其他很长）时高度封顶、在面板内滚动，
+                // 保证整块面板始终完整落在屏幕可见区域内（窗口控制器按同样公式限制面板高度）。
+                let limit = bodyViewportLimit(snapshot: snap)
+                let overflows = bodyContentHeight > limit + 1
+                ScrollView(.vertical, showsIndicators: false) {
+                    TrackerBody(snapshot: snap, side: side)
+                        .padding(.top, 2)
+                        .padding(.bottom, 1)
+                        .background(
+                            GeometryReader { proxy in
+                                Color.clear.preference(key: TrackerBodyHeightKey.self, value: proxy.size.height)
+                            }
+                        )
+                }
+                .frame(maxHeight: overflows ? max(80, limit - 21) : limit)
+                .scrollBounceBehavior(.basedOnSize)
+                if overflows {
+                    HStack(spacing: 3) {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 7.5, weight: .heavy))
+                        Text("下方还有内容 · 滚动查看全部")
+                            .font(.system(size: 9, weight: .bold))
+                    }
+                    .foregroundStyle(TrackerTheme.textDim)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 21)
+                    .background(TrackerTheme.panelBottom.opacity(0.92))
+                    .overlay(alignment: .top) {
+                        Rectangle().fill(TrackerTheme.rowLine).frame(height: 1)
+                    }
+                    .allowsHitTesting(false)
+                }
+            } else {
+                TrackerWaiting(side: side)
+            }
+        }
+        .frame(width: userSize?.width ?? TrackerTheme.width, height: userSize?.height, alignment: .top)
+        .onPreferenceChange(TrackerBodyHeightKey.self) { height in
+            if abs(height - bodyContentHeight) > 0.5 { bodyContentHeight = height }
+        }
+        .background(TrackerPanelBackground())
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.20), Color.white.opacity(0.05), Color.white.opacity(0.10)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1
+                )
+        )
+        .environment(\.colorScheme, .dark)
+    }
+
+    /// 可滚动分节区的最大高度 = 屏幕可见高度 − 上下留白（56）− 固定头部（标题栏 24 + 英雄头 60 + 我方统计表 + 结算条/换牌提示）。
+    private func bodyViewportLimit(snapshot snap: GameSnapshot) -> CGFloat {
+        let visible = NSScreen.main?.visibleFrame.height ?? 886
+        let panelMax = userSize?.height ?? max(240, visible - 56)
+        // 英雄头：对手去掉 ID 行后 60；我方面板还有自己的 BattleTag/ID 行与法力水晶栏 → 89
+        var fixed: CGFloat = 24 + (side == .local ? 89 : 60)
+        if side == .local { fixed += TrackerStatsBlock.height(rowCount: model.winStats().rowCount) }
+        if side == .local && snap.phase == .ended { fixed += 24 }
+        if snap.phase == .mulligan { fixed += 22 }
+        return max(120, panelMax - fixed)
+    }
+}
+
+struct TrackerBodyHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+/// 开局前的整副卡组预览（来自炉石 `Decks.log` 的「开始匹配」卡组）。
+struct TrackerDeckPreviewContent: View {
+    @ObservedObject var model: AppModel
+    let deck: Deck
+    @State private var bodyContentHeight: CGFloat = 0
+
+    var body: some View {
+        let limit = bodyViewportLimit()
+        let overflows = bodyContentHeight > limit + 1
+        VStack(spacing: 0) {
+            TrackerDeckPreviewHeader(model: model, deck: deck)
+            TrackerNotice(
+                icon: "checkmark.circle.fill",
+                tint: Palette.green,
+                text: "已从炉石读取整套卡组 · 开局后牌库实时更新"
+            )
+            ScrollView(.vertical, showsIndicators: false) {
+                TrackerSectionsBody(
+                    sections: TrackerRows.previewSections(deck: deck),
+                    mode: .unknown,
+                    showsSectionHeaders: false
+                )
+                    .padding(.top, 2)
+                    .padding(.bottom, 1)
+                    .background(
+                        GeometryReader { proxy in
+                            Color.clear.preference(key: TrackerBodyHeightKey.self, value: proxy.size.height)
+                        }
+                    )
+            }
+            .frame(maxHeight: overflows ? max(80, limit - 21) : limit)
+            .scrollBounceBehavior(.basedOnSize)
+            if overflows {
+                HStack(spacing: 3) {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 7.5, weight: .heavy))
+                    Text("下方还有内容 · 滚动查看全部")
+                        .font(.system(size: 9, weight: .bold))
+                }
+                .foregroundStyle(TrackerTheme.textDim)
+                .frame(maxWidth: .infinity)
+                .frame(height: 21)
+                .background(TrackerTheme.panelBottom.opacity(0.92))
+                .overlay(alignment: .top) {
+                    Rectangle().fill(TrackerTheme.rowLine).frame(height: 1)
+                }
+                .allowsHitTesting(false)
+            }
+        }
+        .onPreferenceChange(TrackerBodyHeightKey.self) { height in
+            if abs(height - bodyContentHeight) > 0.5 { bodyContentHeight = height }
+        }
+    }
+
+    private func bodyViewportLimit() -> CGFloat {
+        let visible = NSScreen.main?.visibleFrame.height ?? 886
+        let panelMax = model.overlayPanelSizes[TrackerSide.local.key]?.height ?? max(240, visible - 56)
+        let fixed: CGFloat = 24 + 60 + 22
+        return max(120, panelMax - fixed)
+    }
+}
+
+struct TrackerDeckPreviewHeader: View {
+    @ObservedObject var model: AppModel
+    let deck: Deck
+
+    private var subtitle: String {
+        var parts: [String] = []
+        if let hc = deck.heroClass, hc != .neutral { parts.append(hc.displayName) }
+        parts.append("\(deck.totalCards) 张")
+        if let fmt = deck.format, !fmt.isEmpty { parts.append(fmt) }
+        return parts.joined(separator: " · ")
+    }
+
+    private var badgeText: String {
+        model.previewDeckKind == .arena ? "竞技场" : "已选卡组"
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 6) {
+            ClassBadge(heroClass: deck.heroClass ?? .neutral, size: 26)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 4) {
+                    Text(deck.name)
+                        .font(.system(size: 12, weight: .heavy))
+                        .foregroundStyle(TrackerTheme.text)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                        .layoutPriority(1)
+                    Text(badgeText)
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(Palette.green)
+                        .padding(.horizontal, 4)
+                        .frame(height: 13)
+                        .fixedSize()
+                        .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.green.opacity(0.16)))
+                        .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.green.opacity(0.34), lineWidth: 0.8))
+                }
+                Text(subtitle)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(TrackerTheme.textFaint)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 2)
+        }
+        .padding(.horizontal, 7)
+        .frame(height: 60)
+        .background(TrackerTheme.heroBar)
+    }
+}
+
+struct TrackerPanelBackground: View {
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [TrackerTheme.panelTop, TrackerTheme.panelBottom], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [Color.black.opacity(0.0), Color.black.opacity(0.24)], startPoint: .top, endPoint: .bottom)
+        }
+    }
+}
+
+// MARK: - Title bar
+
+struct TrackerTitleBar: View {
+    @ObservedObject var model: AppModel
+    let side: TrackerSide
+    @State private var closeHovering = false
+
+    private var phaseText: String {
+        if model.isShowingDeckPreview {
+            return model.previewDeckKind == .arena ? "竞技场" : "已选"
+        }
+        guard let snap = model.snapshot else { return "待机" }
+        switch snap.phase {
+        case .mulligan: return "换牌"
+        case .playing: return "回合 \(snap.turn)"
+        case .ended: return "结束"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            // 左上角关闭键：收起左右两块悬浮面板（本局有效，下一局自动恢复）
+            Button(action: { model.dismissOverlay() }) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .fill(closeHovering ? Color(hex: 0xC0453F) : Color(hex: 0x24304A))
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .strokeBorder(closeHovering ? Color(hex: 0xFF8C82).opacity(0.9) : Color(hex: 0x46587A).opacity(0.9), lineWidth: 0.7)
+                    Image(systemName: "xmark")
+                        .font(.system(size: 7.5, weight: .heavy))
+                        .foregroundStyle(closeHovering ? .white : TrackerTheme.textDim)
+                }
+                .frame(width: 14, height: 14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { closeHovering = $0 }
+            .help("关闭记牌器悬浮窗（下一局自动恢复，也可从菜单栏重新显示）")
+            ZStack {
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(LinearGradient(colors: [Palette.accentSoft, Palette.accentDeep], startPoint: .top, endPoint: .bottom))
+                    .frame(width: 14, height: 14)
+                Image(systemName: "flame.fill")
+                    .font(.system(size: 7, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+            Text("stonedeck")
+                .font(.system(size: 10.5, weight: .heavy))
+                .foregroundStyle(TrackerTheme.text)
+                .help("stonedeck v1.0")
+            Rectangle()
+                .fill(Color.white.opacity(0.16))
+                .frame(width: 1, height: 10)
+            Text(side == .opponent ? "对手" : "我方")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(side == .opponent ? Color(hex: 0xFFA08C) : Palette.accentSoft)
+            Spacer(minLength: 2)
+            if model.isDemoRunning {
+                Text("演示")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(Palette.accentSoft)
+                    .padding(.horizontal, 4)
+                    .frame(height: 14)
+                    .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.accent.opacity(0.20)))
+            }
+            if !model.isShowingDeckPreview, let mode = model.snapshot?.mode, !mode.shortName.isEmpty {
+                ModeBadge(mode: mode)
+            }
+            Text(phaseText)
+                .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                .foregroundStyle(TrackerTheme.textDim)
+        }
+        .padding(.horizontal, 7)
+        .frame(height: 24)
+        .frame(maxWidth: .infinity)
+        .background(LinearGradient(colors: [TrackerTheme.titleBarTop, TrackerTheme.titleBarBottom], startPoint: .top, endPoint: .bottom))
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(TrackerTheme.rowLine).frame(height: 1)
+        }
+    }
+}
+
+// MARK: - Mode badge
+
+/// 标题栏里的对局模式小徽章：标准（蓝）/ 狂野（金）/ 竞技场（紫）/ 乱斗（橙）…
+struct ModeBadge: View {
+    let mode: PlayMode
+
+    private var tint: Color {
+        switch mode {
+        case .standard: return Color(hex: 0x62B8FF)
+        case .wild: return Color(hex: 0xF7C55A)
+        case .arena: return Color(hex: 0xC08CFF)
+        case .tavernBrawl: return Color(hex: 0xFF9A5C)
+        case .classic, .twist: return Color(hex: 0x7CE0C3)
+        default: return TrackerTheme.textDim
+        }
+    }
+
+    var body: some View {
+        Text(mode.shortName)
+            .font(.system(size: 8.5, weight: .heavy))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 4)
+            .frame(height: 14)
+            .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(tint.opacity(0.16)))
+            .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(tint.opacity(0.36), lineWidth: 0.7))
+            .fixedSize()
+            .help("当前对局模式：\(mode.displayName)")
+    }
+}
+
+// MARK: - Hero header
+
+struct TrackerStatItem: Identifiable {
+    let id: String
+    let icon: String
+    let text: String
+    let iconTint: Color
+}
+
+struct TrackerHeroHeader: View {
+    @ObservedObject var model: AppModel
+    let snapshot: GameSnapshot
+    let side: TrackerSide
+
+    private var player: PlayerSnapshot {
+        side == .local ? snapshot.local : snapshot.opponent
+    }
+
+    private var title: String {
+        if side == .local { return model.deckTitle }
+        return player.heroClass == .neutral ? "对手" : player.heroClass.displayName
+    }
+
+    private var stateText: String {
+        switch snapshot.phase {
+        case .mulligan: return "换牌阶段"
+        case .playing:
+            if side == .local {
+                if snapshot.isLocalTurn { return "你的回合" }
+                if snapshot.isOpponentTurn { return "对手回合" }
+                return "等待行动"
+            }
+            // 对手面板以「我方 / 对手」的视角描述当前轮到谁，避免和左侧的对手信息混淆
+            if snapshot.isLocalTurn { return "我方回合" }
+            if snapshot.isOpponentTurn { return "对手回合" }
+            return "等待行动"
+        case .ended:
+            // 每块面板显示各自一方的结果：我方胜 → 对手面板显示「失败」，反之亦然
+            let isOpponent = side == .opponent
+            switch snapshot.result {
+            case .win: return isOpponent ? "失败" : "胜利"
+            case .loss: return isOpponent ? "胜利" : "失败"
+            case .tie: return "平局"
+            case .unknown: return "对局结束"
+            }
+        }
+    }
+
+    private var subtitle: String {
+        if side == .local {
+            if player.heroClass == .neutral { return stateText }
+            return "\(player.heroClass.displayName) · \(stateText)"
+        }
+        let who = (player.name.isEmpty || player.name == "对手") ? "对手" : player.name
+        return "\(who) · \(stateText)"
+    }
+
+    /// 我方面板底部显示自己的 BattleTag 与账号 ID（对手面板不再显示 ID 行，ID 仍记录在对局历史里）。
+    private var idLine: String {
+        let role = side == .local ? "我方" : "对方"
+        let id = player.accountID ?? "—"
+        if side == .local, let name = player.realName {
+            return "\(role) \(name) · ID \(id)"
+        }
+        return "\(role) ID \(id)"
+    }
+
+    private var stats: [TrackerStatItem] {
+        if side == .local {
+            let attack = snapshot.localBoard.reduce(0) { $0 + $1.attack }
+            return [
+                TrackerStatItem(id: "hand", icon: "hand.raised.fill", text: "手牌 \(player.handCount)", iconTint: TrackerTheme.textFaint),
+                TrackerStatItem(id: "deck", icon: "square.stack.3d.up.fill", text: "牌库 \(player.deckCount)", iconTint: TrackerTheme.textFaint),
+                TrackerStatItem(id: "atk", icon: "flame.fill", text: "场攻 \(attack)", iconTint: Palette.accentSoft),
+            ]
+        }
+        let attack = snapshot.opponentBoard.reduce(0) { $0 + $1.attack }
+        let activeSecrets = snapshot.opponentSecrets.filter { $0.isActive }.count
+        return [
+            TrackerStatItem(id: "hand", icon: "hand.raised.fill", text: "手牌 \(player.handCount)", iconTint: TrackerTheme.textFaint),
+            TrackerStatItem(id: "deck", icon: "square.stack.3d.up.fill", text: "牌库 \(player.deckCount)", iconTint: TrackerTheme.textFaint),
+            TrackerStatItem(id: "secrets", icon: "eye.fill", text: "奥秘 \(activeSecrets)", iconTint: Palette.gold),
+            TrackerStatItem(id: "atk", icon: "flame.fill", text: "场攻 \(attack)", iconTint: Color(hex: 0xFF8B7A)),
+        ]
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: 6) {
+                ClassBadge(heroClass: player.heroClass, size: 26)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 4) {
+                        Text(title)
+                            .font(.system(size: 12, weight: .heavy))
+                            .foregroundStyle(TrackerTheme.text)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.72)
+                            .layoutPriority(1)
+                        if side == .local && model.isAutoDetectedDeck {
+                            Text(model.usingCollectionDeck ? "来自炉石" : "自动识别")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(Palette.green)
+                                .padding(.horizontal, 4)
+                                .frame(height: 13)
+                                .fixedSize()
+                                .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.green.opacity(0.16)))
+                                .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.green.opacity(0.34), lineWidth: 0.8))
+                        }
+                    }
+                    Text(subtitle)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(TrackerTheme.textFaint)
+                        .lineLimit(1)
+                    if side == .local {
+                        Text(idLine)
+                            .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(TrackerTheme.textFaint.opacity(0.9))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.68)
+                    }
+                }
+                Spacer(minLength: 2)
+                TrackerHealthBadge(player: player)
+            }
+            .padding(.horizontal, 7)
+            .padding(.top, 6)
+            .padding(.bottom, 5)
+
+            // 我方：炉石传说同款法力水晶（1~10 颗，可用亮蓝、已用暗色、过载灰紫）
+            if side == .local {
+                TrackerManaCrystals(player: player)
+            }
+
+            TrackerStatStrip(stats: stats)
+        }
+        .background(TrackerTheme.heroBar)
+    }
+}
+
+// MARK: - Mana crystals（炉石 / Firestone 同款）
+
+/// 炉石传说游戏内同款法力水晶：平顶六边形（上下为平边、左右为尖角），
+/// 内部由中心向 6 个顶点辐射出 6 个三角切面（宝石俯视效果）。
+struct ManaCrystalShape: Shape {
+    var inset: CGFloat = 0
+
+    func path(in rect: CGRect) -> Path {
+        let pts = Self.vertices(in: rect.insetBy(dx: inset, dy: inset))
+        var p = Path()
+        p.move(to: pts[0])
+        for pt in pts.dropFirst() { p.addLine(to: pt) }
+        p.closeSubpath()
+        return p
+    }
+
+    /// 顺时针：左上 → 右上 → 右尖 → 右下 → 左下 → 左尖
+    static func vertices(in rect: CGRect) -> [CGPoint] {
+        let w = rect.width, h = rect.height
+        let x = rect.minX, y = rect.minY
+        return [
+            CGPoint(x: x + w * 0.37, y: y + h * 0.02),
+            CGPoint(x: x + w * 0.63, y: y + h * 0.02),
+            CGPoint(x: x + w * 0.99, y: y + h * 0.50),
+            CGPoint(x: x + w * 0.63, y: y + h * 0.98),
+            CGPoint(x: x + w * 0.37, y: y + h * 0.98),
+            CGPoint(x: x + w * 0.01, y: y + h * 0.50),
+        ]
+    }
+}
+
+struct ManaCrystal: View {
+    enum State { case ready, spent, overloaded }
+    let state: State
+
+    var body: some View {
+        GeometryReader { geo in
+            let rect = CGRect(origin: .zero, size: geo.size)
+            let pts = ManaCrystalShape.vertices(in: rect)
+            let center = CGPoint(x: rect.midX, y: rect.midY)
+            ZStack {
+                // 已填充水晶的蓝色外发光
+                if state == .ready {
+                    ManaCrystalShape()
+                        .fill(Color(hex: 0x2F9BFF).opacity(0.55))
+                        .blur(radius: 2.2)
+                        .scaleEffect(1.22)
+                }
+
+                // 6 个由中心辐射到相邻顶点的三角切面（炉石宝石俯视效果）
+                ForEach(0..<6, id: \.self) { i in
+                    facet(center: center, a: pts[i], b: pts[(i + 1) % 6])
+                        .fill(facetColors[i])
+                }
+
+                // 中心到右上的一整块亮白高光面（官方图里最显眼的镜面反射）
+                facet(center: center, a: pts[1], b: pts[2])
+                    .fill(
+                        LinearGradient(
+                            colors: highlightColors,
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+
+                // 切面之间的细棱线
+                ForEach(0..<6, id: \.self) { i in
+                    Path { p in
+                        p.move(to: center)
+                        p.addLine(to: pts[i])
+                    }
+                    .stroke(seamColor, lineWidth: 0.45)
+                }
+
+                // 已填充水晶左下的亮蓝内发光
+                if state == .ready {
+                    Ellipse()
+                        .fill(
+                            RadialGradient(
+                                colors: [Color(hex: 0x53D8FF).opacity(0.95), Color(hex: 0x1E7BFF).opacity(0.0)],
+                                center: .center, startRadius: 0, endRadius: rect.width * 0.34
+                            )
+                        )
+                        .frame(width: rect.width * 0.55, height: rect.height * 0.42)
+                        .position(x: rect.width * 0.34, y: rect.height * 0.66)
+                        .blur(radius: 1.1)
+                }
+
+                ManaCrystalShape().stroke(strokeColor, lineWidth: 0.9)
+                ManaCrystalShape(inset: 0.9)
+                    .stroke(innerRim, lineWidth: 0.5)
+
+                // 过载：仿游戏内的灰色挂锁
+                if state == .overloaded {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: min(7, rect.width * 0.52), weight: .bold))
+                        .foregroundStyle(Color(hex: 0xB9B3CE).opacity(0.9))
+                        .position(center)
+                }
+            }
+        }
+    }
+
+    private func facet(center: CGPoint, a: CGPoint, b: CGPoint) -> Path {
+        var p = Path()
+        p.move(to: center)
+        p.addLine(to: a)
+        p.addLine(to: b)
+        p.closeSubpath()
+        return p
+    }
+
+    /// 顺时针 6 个切面的底色：上/右上/右下/下/左下/左上
+    private var facetColors: [Color] {
+        switch state {
+        case .ready:
+            return [
+                Color(hex: 0x1B3576), Color(hex: 0x2E63C8), Color(hex: 0x2C86E8),
+                Color(hex: 0x14419B), Color(hex: 0x2B9CF0), Color(hex: 0x1D4EA8),
+            ]
+        case .spent:
+            return [
+                Color(hex: 0x0E1526), Color(hex: 0x1B2740), Color(hex: 0x16223A),
+                Color(hex: 0x0B1220), Color(hex: 0x182641), Color(hex: 0x111B2E),
+            ]
+        case .overloaded:
+            return [
+                Color(hex: 0x211C33), Color(hex: 0x3A3255), Color(hex: 0x2E2745),
+                Color(hex: 0x1A1629), Color(hex: 0x342B4E), Color(hex: 0x251F39),
+            ]
+        }
+    }
+
+    private var highlightColors: [Color] {
+        switch state {
+        case .ready: return [Color.white.opacity(0.96), Color(hex: 0xC9EAFF).opacity(0.92), Color(hex: 0x8FC8FF).opacity(0.72)]
+        case .spent: return [Color(hex: 0x8DA0BC).opacity(0.42), Color(hex: 0x6B7D9A).opacity(0.30), Color.clear.opacity(0.18)]
+        case .overloaded: return [Color(hex: 0xA29BBE).opacity(0.5), Color(hex: 0x857CA6).opacity(0.36), Color.clear.opacity(0.2)]
+        }
+    }
+
+    private var seamColor: Color {
+        switch state {
+        case .ready: return Color(hex: 0x9ED8FF).opacity(0.55)
+        case .spent: return Color(hex: 0x35476A).opacity(0.6)
+        case .overloaded: return Color(hex: 0x6A5F92).opacity(0.6)
+        }
+    }
+
+    private var strokeColor: Color {
+        switch state {
+        case .ready: return Color(hex: 0xBFE7FF).opacity(0.9)
+        case .spent: return Color(hex: 0x2C3B57).opacity(0.95)
+        case .overloaded: return Color(hex: 0x5D5480).opacity(0.95)
+        }
+    }
+
+    private var innerRim: Color {
+        switch state {
+        case .ready: return Color(hex: 0x0C2470).opacity(0.85)
+        case .spent: return Color(hex: 0x070C16).opacity(0.8)
+        case .overloaded: return Color(hex: 0x141021).opacity(0.8)
+        }
+    }
+}
+
+/// 法力水晶栏：最多显示 10 颗水晶 + 右侧「可用/上限」数字
+struct TrackerManaCrystals: View {
+    let player: PlayerSnapshot
+
+    private var maxMana: Int { max(0, player.maxMana) }
+    private var available: Int { max(0, min(player.mana, maxMana)) }
+    private var crystals: Int { min(10, maxMana) }
+    private var overloaded: Int { max(0, min(player.overloaded, crystals - min(available, crystals))) }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            HStack(spacing: 1.2) {
+                if crystals == 0 {
+                        ManaCrystal(state: .spent)
+                            .frame(width: 14, height: 15)
+                } else {
+                    ForEach(0..<crystals, id: \.self) { index in
+                        ManaCrystal(state: state(at: index))
+                            .frame(width: 14, height: 15)
+                    }
+                }
+            }
+            Spacer(minLength: 2)
+            Text("\(available)/\(maxMana)")
+                .font(.system(size: 9.5, weight: .heavy, design: .rounded))
+                .foregroundStyle(maxMana > 0 && available == 0 ? TrackerTheme.textFaint : Color(hex: 0x8FD4FF))
+                .contentTransition(.numericText())
+        }
+        .padding(.horizontal, 7)
+        .frame(height: 17)
+        .background(
+            LinearGradient(colors: [Color(hex: 0x0D1524).opacity(0.85), Color(hex: 0x0B111D).opacity(0.85)], startPoint: .top, endPoint: .bottom)
+        )
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(TrackerTheme.rowLine).frame(height: 1)
+        }
+        .help(overloaded > 0 ? "法力水晶 \(available)/\(maxMana)（过载 \(player.overloaded)）" : "法力水晶 \(available)/\(maxMana)")
+    }
+
+    private func state(at index: Int) -> ManaCrystal.State {
+        if index < min(available, crystals) { return .ready }
+        if index < min(available, crystals) + overloaded { return .overloaded }
+        return .spent
+    }
+}
+
+struct TrackerHealthBadge: View {
+    let player: PlayerSnapshot
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "heart.fill")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(Palette.red)
+            Text("\(player.health)")
+                .font(.system(size: 17, weight: .heavy, design: .rounded))
+                .foregroundStyle(player.health <= 10 ? Palette.red : TrackerTheme.text)
+                .contentTransition(.numericText())
+            if player.armor > 0 {
+                Image(systemName: "shield.fill")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Color(hex: 0xA9C2EA))
+                    .padding(.leading, 1)
+                Text("\(player.armor)")
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color(hex: 0xA9C2EA))
+            }
+        }
+    }
+}
+
+struct TrackerStatStrip: View {
+    let stats: [TrackerStatItem]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(stats.enumerated()), id: \.element.id) { index, stat in
+                if index > 0 {
+                    Rectangle().fill(Color.white.opacity(0.07)).frame(width: 1, height: 11)
+                }
+                HStack(spacing: 3) {
+                    Image(systemName: stat.icon)
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(stat.iconTint)
+                    Text(stat.text)
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .foregroundStyle(TrackerTheme.text.opacity(0.88))
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .frame(height: 21)
+        .background(TrackerTheme.statBar)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(TrackerTheme.rowLine).frame(height: 1)
+        }
+    }
+}
+
+// MARK: - Status strips
+
+struct TrackerResultStrip: View {
+    let snapshot: GameSnapshot
+
+    private var title: String {
+        switch snapshot.result {
+        case .win: return "胜利"
+        case .loss: return "失败"
+        case .tie: return "平局"
+        case .unknown: return "对局结束"
+        }
+    }
+
+    private var tint: Color {
+        switch snapshot.result {
+        case .win: return Palette.gold
+        case .loss: return Palette.blue
+        case .tie, .unknown: return TrackerTheme.textDim
+        }
+    }
+
+    private var icon: String {
+        switch snapshot.result {
+        case .win: return "trophy.fill"
+        case .loss: return "flag.fill"
+        case .tie: return "equal.circle.fill"
+        case .unknown: return "flag.checkered"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(tint)
+            Text(title)
+                .font(.system(size: 11.5, weight: .heavy))
+                .foregroundStyle(TrackerTheme.text)
+            Spacer(minLength: 2)
+            Text("\(snapshot.turn) 回合 · \(snapshot.local.health) : \(snapshot.opponent.health)")
+                .font(.system(size: 10, weight: .bold, design: .rounded))
+                .foregroundStyle(TrackerTheme.textDim)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 7)
+        .frame(height: 24)
+        .background(
+            LinearGradient(colors: [tint.opacity(0.30), tint.opacity(0.08)], startPoint: .leading, endPoint: .trailing)
+        )
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(TrackerTheme.rowLine).frame(height: 1)
+        }
+    }
+}
+
+struct TrackerNotice: View {
+    let icon: String
+    let tint: Color
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(tint)
+            Text(text)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(TrackerTheme.textDim)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 7)
+        .frame(height: 22)
+        .background(tint.opacity(0.11))
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(TrackerTheme.rowLine).frame(height: 1)
+        }
+    }
+}
+
+struct TrackerWaiting: View {
+    let side: TrackerSide
+
+    var body: some View {
+        VStack(spacing: 7) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Palette.accent.opacity(0.16))
+                    .frame(width: 34, height: 34)
+                Image(systemName: "flame.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Palette.accentSoft)
+            }
+            Text(side == .local ? "等待对局开始" : "等待对手出现")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(TrackerTheme.textDim)
+            Text("同步 Power.log 后这里会实时刷新")
+                .font(.system(size: 10))
+                .foregroundStyle(TrackerTheme.textFaint)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 22)
+    }
+}
+
+// MARK: - Shared small components (also used by dashboard)
+
+struct ClassBadge: View {
+    let heroClass: HeroClass
+    var size: CGFloat = 24
+
+    private var glyphColor: Color {
+        switch heroClass {
+        case .warrior, .rogue, .warlock, .demonHunter:
+            return .white
+        default:
+            return Color(hex: 0x11141C)
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(
+                    LinearGradient(
+                        colors: [heroClass.color.opacity(0.98), heroClass.color.opacity(0.62)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+            Text(heroClass.glyph)
+                .font(.system(size: size * 0.5, weight: .heavy))
+                .foregroundStyle(glyphColor)
+        }
+        .frame(width: size, height: size)
+        .overlay(Circle().strokeBorder(Color.white.opacity(0.24), lineWidth: 0.8))
+    }
+}
+
+struct MiniChip: View {
+    let text: String
+    let tint: Color
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 9.5, weight: .bold))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 5)
+            .frame(height: 16)
+            .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(tint.opacity(0.16)))
+            .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(tint.opacity(0.32), lineWidth: 0.8))
+    }
+}
+
+func rarityLabel(_ rarity: String?) -> String {
+    switch (rarity ?? "").uppercased() {
+    case "RARE": return "稀有"
+    case "EPIC": return "史诗"
+    case "LEGENDARY": return "传说"
+    case "COMMON", "FREE": return "普通"
+    default: return "卡牌"
+    }
+}
+
+func rarityArtTint(_ rarity: String?) -> Color {
+    switch (rarity ?? "").uppercased() {
+    case "RARE": return Color(hex: 0x3F7FE8)
+    case "EPIC": return Color(hex: 0x8D55E0)
+    case "LEGENDARY": return Color(hex: 0xF08A2C)
+    case "COMMON", "FREE": return Color(hex: 0x707C94)
+    default: return Color(hex: 0x5A667E)
+    }
+}
+
+func cardTooltip(name: String, cost: Int? = nil, rarity: String? = nil, text: String? = nil) -> String {
+    var lines: [String] = [name]
+    var meta: [String] = []
+    if let cost { meta.append("\(cost) 费") }
+    if let rarity { meta.append(rarityLabel(rarity)) }
+    if !meta.isEmpty { lines.append(meta.joined(separator: " · ")) }
+    if let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        lines.append(text)
+    }
+    return lines.joined(separator: "\n")
+}

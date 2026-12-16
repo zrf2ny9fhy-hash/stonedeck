@@ -1,0 +1,1349 @@
+import Foundation
+import Combine
+import AppKit
+import EmberstoneCore
+
+struct MatchRecord: Codable, Identifiable, Equatable {
+    var id: UUID = UUID()
+    var date: Date = Date()
+    var deckName: String
+    var heroClassRaw: String
+    var opponentClassRaw: String
+    var resultRaw: String
+    var turns: Int
+    /// 对局模式（PlayMode.rawValue；旧记录没有该字段时为 nil）
+    var modeRaw: String? = nil
+    /// 卡组身份（炉石卡组 ID / 导入卡组的 UUID）；旧记录为 nil。
+    var deckKey: String? = nil
+    /// 对手的真实 BattleTag（日志里通常是 UNKNOWN HUMAN PLAYER，所以可能为 nil）
+    var opponentName: String? = nil
+    /// 对手的炉石 GameAccountId 低位（稳定账号数字 ID）
+    var opponentAccountID: String? = nil
+
+    var heroClass: HeroClass { HeroClass(rawValue: heroClassRaw) ?? .neutral }
+    var opponentClass: HeroClass { HeroClass(rawValue: opponentClassRaw) ?? .neutral }
+    var result: MatchResult { MatchResult(rawValue: resultRaw) ?? .unknown }
+    var playMode: PlayMode? {
+        guard let modeRaw, let m = PlayMode(rawValue: modeRaw), m != .unknown else { return nil }
+        return m
+    }
+
+    var resultText: String {
+        switch result {
+        case .win: return "胜"
+        case .loss: return "负"
+        case .tie: return "平"
+        case .unknown: return "—"
+        }
+    }
+
+    /// 对局记录里显示的对手 ID：有真实 BattleTag 就带上，否则显示账号数字 ID。
+    var opponentIDText: String? {
+        let name = (opponentName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let account = (opponentAccountID ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty, !account.isEmpty { return "\(name) · ID \(account)" }
+        if !name.isEmpty { return name }
+        if !account.isEmpty { return "ID \(account)" }
+        return nil
+    }
+}
+
+struct ImportFeedback: Equatable {
+    let ok: Bool
+    let isWarning: Bool
+    let message: String
+}
+
+enum AppPaths {
+    static let supportDir: URL = {
+        let fm = FileManager.default
+        let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+        let dir = base.appendingPathComponent("Emberstone", isDirectory: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+
+    static var decksURL: URL { supportDir.appendingPathComponent("decks.json") }
+    static var collectionDecksURL: URL { supportDir.appendingPathComponent("collection_decks.json") }
+    static var historyURL: URL { supportDir.appendingPathComponent("history.json") }
+    static var learnedDecksURL: URL { supportDir.appendingPathComponent("learned_decks.json") }
+    static var demoDir: URL { supportDir.appendingPathComponent("Demo", isDirectory: true) }
+    static var demoLogURL: URL { demoDir.appendingPathComponent("Power.log") }
+}
+
+/// 卡牌库更新失败（数据不完整等）
+struct CardDBUpdateError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+/// 演示模式：把 DemoScript 的日志按时间顺序写入一个临时 Power.log，让整个解析/展示链路按真实方式工作。
+@MainActor
+final class DemoRunner {
+    private let fileURL: URL
+    private let script: DemoScript
+    private let timeScale: Double
+    private var index = 0
+    private var timer: Timer?
+
+    init(fileURL: URL, script: DemoScript, timeScale: Double = 1.0) {
+        self.fileURL = fileURL
+        self.script = script
+        self.timeScale = timeScale
+    }
+
+    func start() {
+        restartLog()
+        if script.steps.count > 1 {
+            scheduleNext(after: script.steps[1].delay)
+        }
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    private func restartLog() {
+        index = 0
+        let first = script.steps[0].lines.joined(separator: "\n") + "\n"
+        try? Data(first.utf8).write(to: fileURL, options: .atomic)
+    }
+
+    private func scheduleNext(after delay: TimeInterval) {
+        timer?.invalidate()
+        let t = Timer(timeInterval: max(0.03, delay * timeScale), repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.advance() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    private func advance() {
+        index += 1
+        guard index < script.steps.count else {
+            // 一轮播完，稍后从头重播
+            restartLog()
+            if script.steps.count > 1 { scheduleNext(after: script.steps[1].delay) }
+            return
+        }
+        append(script.steps[index].lines)
+        if index + 1 < script.steps.count {
+            scheduleNext(after: script.steps[index + 1].delay)
+        } else {
+            scheduleNext(after: 7.0)
+        }
+    }
+
+    private func append(_ lines: [String]) {
+        guard !lines.isEmpty, let data = (lines.joined(separator: "\n") + "\n").data(using: .utf8) else { return }
+        if let handle = try? FileHandle(forWritingTo: fileURL) {
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: data)
+        }
+    }
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+
+    // MARK: - Published state
+
+    @Published var snapshot: GameSnapshot?
+    @Published var overlayEnabled: Bool {
+        didSet {
+            guard oldValue != overlayEnabled else { return }
+            if !isPreview { UserDefaults.standard.set(overlayEnabled, forKey: "overlayEnabled") }
+            // 主控制台/菜单栏把开关重新打开时，视作用户要求恢复显示
+            if overlayEnabled, overlayDismissedThisGame { overlayDismissedThisGame = false }
+            recomputeOverlayVisibility()
+        }
+    }
+    /// 仿 Firestone 的「显示全局效果」：独立的小浮窗，列出对战开始时效果、光环/本局持续效果、
+    /// 牌库变化与跨玩家复制。默认开启。
+    @Published var showGlobalEffectsPanel: Bool = (UserDefaults.standard.object(forKey: "showGlobalEffectsPanel") as? Bool) ?? true {
+        didSet {
+            guard oldValue != showGlobalEffectsPanel else { return }
+            if !isPreview { UserDefaults.standard.set(showGlobalEffectsPanel, forKey: "showGlobalEffectsPanel") }
+        }
+    }
+    /// 通过屏幕 OCR 跟随炉石选牌页当前选中的卡组（代理日志不记录点选牌，需要屏幕录制权限）。
+    @Published var followSelectedDeck: Bool = (UserDefaults.standard.object(forKey: "followSelectedDeck") as? Bool) ?? true {
+        didSet {
+            guard oldValue != followSelectedDeck else { return }
+            if !isPreview { UserDefaults.standard.set(followSelectedDeck, forKey: "followSelectedDeck") }
+            if !followSelectedDeck { deckFollowNotice = nil }
+        }
+    }
+    /// 选牌跟随的提示（例如需要屏幕录制权限）。
+    @Published var deckFollowNotice: String?
+    @Published var overlayShouldShow: Bool = false
+    /// 桌面客户端里的「显示记牌器页面」按钮：不依赖当前是否有对局，手动把悬浮窗叫出来。
+    @Published var manualOverlayVisible: Bool = false
+    /// 用户拖动面板边缘手动调整后的尺寸（key: local / opponent）。为空时保持自适应尺寸。
+    @Published var overlayPanelSizes: [String: CGSize] = [:]
+    /// 用户点了悬浮窗左上角的关闭键 → 本局收起两块面板；下一局自动恢复，也可从菜单栏立即重新显示
+    @Published private(set) var overlayDismissedThisGame: Bool = false
+    @Published var logStatus: LogStatus = .waitingForLog
+    @Published var currentLogPath: String?
+    @Published var logConfigEnabled: Bool = false
+    @Published var logNotice: String?
+    @Published var isDemoRunning: Bool = false
+    @Published var decks: [Deck] = []
+    @Published var activeDeckID: UUID? {
+        didSet {
+            guard oldValue != activeDeckID else { return }
+            if !isPreview { UserDefaults.standard.set(activeDeckID?.uuidString, forKey: "activeDeckID") }
+            if rawSnapshot != nil { applyDisplaySnapshot() }
+        }
+    }
+    @Published var history: [MatchRecord] = []
+    @Published var deckTitle: String = "等待对局"
+    @Published var logsDirectory: URL?
+    /// 本局自动检测到的卡组（按日志里已揭示的牌逐步匹配）
+    @Published var autoDetectedDeckID: UUID?
+    @Published var autoDetectedMatchedCount: Int = 0
+    @Published var autoDetectedEvidenceCount: Int = 0
+    /// 炉石是否正在运行（用于提示「log.config 已写入但本次启动没生效，需要重启炉石」）
+    @Published var hearthstoneRunning: Bool = false
+    /// 当前运行的炉石是在 log.config 写入之前启动的 → 它还没读取日志配置，必须重启炉石才会写 Power.log
+    @Published var hearthstoneNeedsRestart: Bool = false
+    /// 未导入卡组时自动学习出来的卡组（跨对局累计）
+    @Published var learnedDecks: [LearnedDeck] = []
+    /// 当前对局正用于补全牌库的自动学习卡组（若用了的话）
+    @Published private(set) var usingLearnedDeckID: UUID?
+    /// 从炉石 `Decks.log` 自动读取的收藏卡组（无需手动导入卡组代码）
+    @Published var collectionDecks: [CollectionDeck] = []
+    /// 最近一次点击「开始」时炉石日志写出的卡组（本次要使用的整套卡组）
+    @Published private(set) var selectedCollectionDeck: CollectionDeck?
+    /// 进入对局前在悬浮窗里展示的整套卡组
+    @Published private(set) var previewDeck: Deck?
+    @Published private(set) var previewDeckKind: DeckStartKind?
+    @Published private(set) var showingDeckPreview: Bool = false
+    /// 当前对局补全牌库用的卡组来自炉石收藏/开始匹配日志（而不是手动导入）
+    @Published private(set) var usingCollectionDeck: Bool = false
+    /// 卡牌数据库状态（张数 / 来源 / 更新时间 / 标准系列）
+    @Published var cardDBInfo: CardDB.Info = CardDB.shared.info()
+    @Published var cardDBUpdating: Bool = false
+    @Published var cardDBMessage: String?
+    /// 卡牌库/标准系列/衍生关系变化后自增，驱动依赖它的界面刷新
+    @Published var cardDBRevision: Int = 0
+
+    /// 悬浮窗标题右侧是否展示「自动识别 / 来自炉石」标记
+    var isAutoDetectedDeck: Bool { !isDemoRunning && (autoDetectedDeckID != nil || usingLearnedDeckID != nil || usingCollectionDeck) }
+    var autoDetectedDeck: Deck? {
+        if let id = autoDetectedDeckID {
+            if let d = decks.first(where: { $0.id == id }) { return d }
+            if let c = collectionDecks.first(where: { $0.bridgeID == id }) { return c.asDeck() }
+            if let s = selectedCollectionDeck, s.bridgeID == id { return s.asDeck() }
+        }
+        if usingCollectionDeck, let queued = selectedCollectionDeck { return queued.asDeck() }
+        return nil
+    }
+    /// 是否正在显示「已选卡组」预览（对局开始前 / 上一局结束后、刚点击开始匹配）
+    var isShowingDeckPreview: Bool {
+        guard !isDemoRunning, showingDeckPreview, previewDeck != nil else { return false }
+        if let snap = snapshot, snap.phase != .ended { return false }
+        return true
+    }
+
+    // MARK: - Runtime
+
+    let parser = PowerLogParser()
+    /// 日志直接解析出的快照（真实日志里牌库中的牌在抽到前没有 CardID）；
+    /// 对外发布前会用已导入/检测到的卡组补全未知牌库，所以 `snapshot` 可能比它更完整。
+    private var rawSnapshot: GameSnapshot?
+    private let monitor = LogMonitor()
+    private let decksMonitor = LogMonitor(kind: .decks)
+    private let decksParser = DecksLogParser()
+    private var demoRunner: DemoRunner?
+    private var configTimer: Timer?
+    private var recapWorkItem: DispatchWorkItem?
+    private var previewWorkItem: DispatchWorkItem?
+    /// 当前这一局结束后的 25 秒回落是否已经安排；避免启动回放时旧对局被当成「新结束」反复重置。
+    private var postgameTransitionHandled = false
+    /// 最近一局实际使用的卡组；对局结束后用来把悬浮窗切回「仅显示自己套牌详情」。
+    private var lastGameDeck: Deck?
+    private var lastStartedKind: DeckStartKind?
+    private var gameObservedActive = false
+    private var didRecordGame = false
+    private var recapHidden = false
+    private var isPreview: Bool = false
+    private var demoDeckName: String?
+    private var cancellables = Set<AnyCancellable>()
+    /// 自动学习去重：当前这局是否已经计入 gamesSeen
+    private var learnedCountedThisGame = false
+    /// 已处理的「开始匹配」事件序号
+    private var lastHandledStartedSequence = 0
+    /// 当前对局/当前标题对应的卡组身份（用于按卡组而非职业统计胜率）
+    private var currentDeckKey: String?
+    /// 上一局可靠识别出的本地账号（GameAccountId）；用于下一局直接锁定我方
+    private var localAccountHi: Int?
+    private var localAccountLo: Int?
+
+    /// preview = true 时不启动日志监听与定时器，仅用于离屏渲染与测试。
+    init(preview: Bool = false) {
+        self.isPreview = preview
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: "overlayEnabled") != nil {
+            overlayEnabled = defaults.bool(forKey: "overlayEnabled")
+        } else {
+            overlayEnabled = true
+        }
+        if let path = defaults.string(forKey: "logsDirectoryPath"), !path.isEmpty {
+            logsDirectory = URL(fileURLWithPath: path, isDirectory: true)
+        } else {
+            logsDirectory = nil
+        }
+        loadDecksAndHistory()
+        // 恢复上一局可靠识别出的本地账号：以后开局直接锁定我方，减少双方读反。
+        if defaults.object(forKey: "localAccountHi") != nil, defaults.object(forKey: "localAccountLo") != nil {
+            let hi = defaults.integer(forKey: "localAccountHi")
+            let lo = defaults.integer(forKey: "localAccountLo")
+            localAccountHi = hi
+            localAccountLo = lo
+            parser.setPreferredLocalAccount(hi: hi, lo: lo)
+        }
+        if !preview {
+            setupMonitor()
+            setupDecksMonitor()
+            monitor.start()
+            decksMonitor.start()
+            refreshLogConfig()
+            let t = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.refreshLogConfig() }
+            }
+            RunLoop.main.add(t, forMode: .common)
+            configTimer = t
+        }
+    }
+
+    deinit {
+        configTimer?.invalidate()
+        recapWorkItem?.cancel()
+        previewWorkItem?.cancel()
+        monitor.stop()
+        decksMonitor.stop()
+    }
+
+    private func setupMonitor() {
+        monitor.onReset = { [weak self] in
+            self?.resetSession()
+        }
+        monitor.onLines = { [weak self] lines in
+            self?.process(lines: lines)
+        }
+        monitor.onStatus = { [weak self] status, path in
+            guard let self else { return }
+            self.logStatus = status
+            self.currentLogPath = path
+        }
+        monitor.setSource(currentSource())
+    }
+
+    private func setupDecksMonitor() {
+        decksMonitor.onReset = { [weak self] in
+            self?.handleDecksLogReset()
+        }
+        decksMonitor.onLines = { [weak self] lines in
+            self?.processDecksLines(lines)
+        }
+        decksMonitor.setSource(.auto(logsDirectory: logsDirectory))
+    }
+
+    private func currentSource() -> LogMonitor.Source {
+        .auto(logsDirectory: logsDirectory)
+    }
+
+    private func resetSession() {
+        parser.reset()
+        lastGameDeck = nil
+        lastStartedKind = nil
+        postgameTransitionHandled = false
+        rawSnapshot = nil
+        cancelRecapTimer()
+        gameObservedActive = false
+        didRecordGame = false
+        if !isDemoRunning { recapHidden = false }
+        snapshot = nil
+        deckTitle = "等待对局"
+        clearDeckDetection()
+        learnedCountedThisGame = false
+        if usingLearnedDeckID != nil { usingLearnedDeckID = nil }
+        if usingCollectionDeck { usingCollectionDeck = false }
+        if currentDeckKey != nil { currentDeckKey = nil }
+        if !isDemoRunning, overlayDismissedThisGame { overlayDismissedThisGame = false }
+        recomputeOverlayVisibility()
+    }
+
+    private func process(lines: [String]) {
+        parser.feed(lines)
+        learnLocalAccountIfReliable()
+        guard let raw = parser.snapshot() else { return }
+        rawSnapshot = raw
+        applyDisplaySnapshot()
+    }
+
+    /// 只在本地身份来源足够可靠时学习账号：
+    /// - 真实 BattleTag 只出现在本地玩家（`.namedPlayer`）；
+    /// - 只有一位玩家带 GameAccountId（`.singleAccount`）；
+    /// - 已经匹配到已保存的本地账号（`.preferredAccount`）。
+    /// 不从未经证实的 PlayerID=1 兜底或可能出错的换牌提示中学习，避免把错误身份固化下来。
+    private func learnLocalAccountIfReliable() {
+        let source = parser.game.localIdentitySource
+        guard source == .namedPlayer || source == .singleAccount || source == .preferredAccount else { return }
+        guard let local = parser.game.localPlayerEntity(),
+              local.accountHi != 0 || local.accountLo != 0 else { return }
+        if localAccountHi != local.accountHi || localAccountLo != local.accountLo {
+            localAccountHi = local.accountHi
+            localAccountLo = local.accountLo
+            parser.setPreferredLocalAccount(hi: local.accountHi, lo: local.accountLo)
+            UserDefaults.standard.set(local.accountHi, forKey: "localAccountHi")
+            UserDefaults.standard.set(local.accountLo, forKey: "localAccountLo")
+        }
+    }
+
+    // MARK: - 炉石 Decks.log（自动读取收藏卡组 / 当前选中的卡组）
+
+    private func handleDecksLogReset() {
+        decksParser.resetStream(clearSelection: true)
+        lastHandledStartedSequence = decksParser.selectedSequence
+        selectedCollectionDeck = nil
+        lastGameDeck = nil
+        lastStartedKind = nil
+        clearDeckPreview()
+    }
+
+    private func processDecksLines(_ lines: [String]) {
+        let update = decksParser.feed(lines)
+        if update.collectionChanged, update.collectionDecks != collectionDecks {
+            collectionDecks = update.collectionDecks
+            saveCollectionDecks()
+            CardArtStore.shared.prefetch(collectionDecks.flatMap { $0.cards.map(\.cardID) })
+            if rawSnapshot != nil { applyDisplaySnapshot() }
+        }
+        if let deck = update.startedDeck, update.startedSequence > lastHandledStartedSequence {
+            lastHandledStartedSequence = update.startedSequence
+            handleStartedDeck(deck, kind: update.startedKind)
+        }
+    }
+
+    /// 点击「开始」进入匹配时炉石会写出本次要使用的整套卡组：
+    /// 先把它作为「已选卡组」整副显示出来；进对局后直接用它补全整个牌库。
+    private func handleStartedDeck(_ deck: CollectionDeck, kind: DeckStartKind?) {
+        selectedCollectionDeck = deck
+        lastStartedKind = kind
+        currentDeckKey = "blizzard:\(deck.id)"
+        deckTitle = deck.name
+        if isDemoRunning { return }
+        // 对局进行中不打断对局界面；等这一局结束后的下一次匹配再显示。
+        guard snapshot == nil || snapshot?.phase == .ended else { return }
+        previewDeck = deck.asDeck()
+        previewDeckKind = kind
+        showingDeckPreview = true
+        overlayDismissedThisGame = false
+        recapHidden = false
+        cancelRecapTimer()
+        if snapshot?.phase == .ended {
+            // 上一局已经结束：这可能是回放到上局的「开始」事件，也可能是在选牌页等待下一局。
+            // 保留整套牌详情，不再 3 分钟后自动收起。
+            cancelPreviewTimer()
+        } else {
+            schedulePreviewHide()
+        }
+        if rawSnapshot != nil { applyDisplaySnapshot() }
+        recomputeOverlayVisibility()
+    }
+
+    private func schedulePreviewHide() {
+        previewWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.showingDeckPreview = false
+            self.previewDeck = nil
+            self.previewDeckKind = nil
+            if self.snapshot == nil || self.snapshot?.phase == .ended { self.recapHidden = true }
+            self.recomputeOverlayVisibility()
+        }
+        previewWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 180, execute: item)
+    }
+
+    private func cancelPreviewTimer() {
+        previewWorkItem?.cancel()
+        previewWorkItem = nil
+    }
+
+    private func clearDeckPreview() {
+        cancelPreviewTimer()
+        if showingDeckPreview { showingDeckPreview = false }
+        if previewDeck != nil { previewDeck = nil }
+        if previewDeckKind != nil { previewDeckKind = nil }
+        recomputeOverlayVisibility()
+    }
+
+    /// 控制台里手动预览某个从炉石读到的卡组（悬浮窗右侧显示整套牌）。
+    func previewCollectionDeck(_ id: String) {
+        guard let deck = collectionDecks.first(where: { $0.id == id }) else { return }
+        selectedCollectionDeck = deck
+        currentDeckKey = "blizzard:\(deck.id)"
+        deckTitle = deck.name
+        previewDeck = deck.asDeck()
+        previewDeckKind = nil
+        showingDeckPreview = true
+        overlayDismissedThisGame = false
+        recapHidden = false
+        cancelRecapTimer()
+        schedulePreviewHide()
+        recomputeOverlayVisibility()
+    }
+
+    /// 选牌页 OCR 跟随：在套牌选择页点选任意卡组后，悬浮窗右侧同步显示该套牌，
+    /// 控制台「炉石卡组」里的「已选」标记也同步移动。
+    func followSelectedDeckFromScreen(_ deck: CollectionDeck) {
+        guard !isDemoRunning else { return }
+        guard snapshot == nil || snapshot?.phase == .ended else { return }
+        let unchanged = selectedCollectionDeck?.id == deck.id
+            && previewDeck?.name == deck.name
+            && showingDeckPreview
+        if unchanged { return }
+        selectedCollectionDeck = deck
+        currentDeckKey = "blizzard:\(deck.id)"
+        usingCollectionDeck = true
+        previewDeck = deck.asDeck()
+        previewDeckKind = nil
+        showingDeckPreview = true
+        recapHidden = false
+        deckTitle = deck.name
+        cancelRecapTimer()
+        cancelPreviewTimer()
+        recomputeOverlayVisibility()
+    }
+
+    /// 用当前卡组补全「牌库里还没揭示的牌」，并把结果发布给界面。
+    /// 优先级：已导入/自动检测到的卡组 → 未导入卡组时用「自动学习」卡组部分/完整补全。
+    private func applyDisplaySnapshot() {
+        guard let raw = rawSnapshot else { return }
+        if isDemoRunning {
+            clearDeckDetection()
+            if usingLearnedDeckID != nil { usingLearnedDeckID = nil }
+            if raw != snapshot { handle(snapshot: raw) }
+            return
+        }
+        let known = knownDecksForDetection
+        let detection = DeckDetector.detect(snapshot: raw, decks: known, preferredID: activeDeckID)
+        let detectedID = detection.deck?.id
+        if autoDetectedDeckID != detectedID { autoDetectedDeckID = detectedID }
+        if autoDetectedMatchedCount != detection.matchedCount { autoDetectedMatchedCount = detection.matchedCount }
+        if autoDetectedEvidenceCount != detection.evidenceCount { autoDetectedEvidenceCount = detection.evidenceCount }
+
+        let importedDeck = completionDeck(for: raw, detection: detection)
+        let usedCollectionDeck = importedDeck?.externalID != nil
+        if usingCollectionDeck != usedCollectionDeck { usingCollectionDeck = usedCollectionDeck }
+        // 用「开始匹配」时炉石写出的卡组时，把检测结果显示为这套牌，保持标题 / 徽标一致。
+        if usedCollectionDeck, let importedDeck, autoDetectedDeckID != importedDeck.id {
+            autoDetectedDeckID = importedDeck.id
+        }
+        // 没有可用的导入卡组时，边打边学：把本局初始牌库揭示出的牌累计进「自动学习」卡组
+        if importedDeck == nil, raw.phase != .ended {
+            learnFromSnapshot(raw)
+        }
+
+        var display = raw
+        var learnedID: UUID?
+        if let deck = importedDeck {
+            display = raw.completingUnknownDeck(with: deck)
+        } else if let learned = matchingLearnedDeck(for: raw) {
+            let filled = raw.completingUnknownDeck(with: learned.asDeck())
+            if filled != raw {
+                display = filled
+                learnedID = learned.id
+            }
+        }
+        if usingLearnedDeckID != learnedID { usingLearnedDeckID = learnedID }
+        // 记录这一局实际用的卡组身份：胜率按这副牌统计，而不是按职业或同名合并。
+        let newKey: String?
+        if let deck = importedDeck {
+            newKey = deckKey(for: deck)
+        } else if let lid = learnedID {
+            newKey = "learned:\(lid.uuidString)"
+        } else {
+            newKey = nil
+        }
+        if currentDeckKey != newKey { currentDeckKey = newKey }
+        if raw.phase != .ended {
+            if let deck = importedDeck {
+                lastGameDeck = deck
+                // 只有天梯/休闲/竞技场读到的炉石收藏套牌才保留来源；导入/学习卡组不带「已选卡组」标记。
+                if deck.externalID == nil { lastStartedKind = nil }
+            } else if let lid = learnedID, let learned = learnedDecks.first(where: { $0.id == lid }) {
+                lastGameDeck = learned.asDeck()
+                lastStartedKind = nil
+            } else {
+                lastGameDeck = nil
+            }
+        }
+        if display != snapshot { handle(snapshot: display) }
+        // 标题：「自动学习」卡组命中时显示它的名字；否则用导入卡组的检测结果
+        let title: String
+        if learnedID != nil, autoDetectedDeckID == nil, let ld = learnedDecks.first(where: { $0.id == learnedID }) {
+            title = ld.name
+        } else {
+            title = resolveDeckTitle(raw)
+        }
+        if deckTitle != title { deckTitle = title }
+    }
+
+    /// 观察本局初始牌库已经揭示的牌并累计进自动学习卡组（同一局只计一次 gamesSeen）。
+    private func learnFromSnapshot(_ raw: GameSnapshot) {
+        let revealed = raw.localInitialDeckRevealed
+        guard !revealed.isEmpty, raw.local.heroClass != .neutral else { return }
+        let before = learnedDecks
+        LearnedDeckLearner.observe(
+            revealed: revealed,
+            heroClass: raw.local.heroClass,
+            mode: raw.mode,
+            into: &learnedDecks,
+            countGame: !learnedCountedThisGame
+        )
+        if !learnedCountedThisGame { learnedCountedThisGame = true }
+        if learnedDecks != before { saveLearnedDecks() }
+    }
+
+    /// 当前对局匹配到的自动学习卡组（要求本局已揭示的初始牌都在这副牌里且份数足够）。
+    private func matchingLearnedDeck(for raw: GameSnapshot) -> LearnedDeck? {
+        guard raw.unknownDeckCount > 0 else { return nil }
+        return LearnedDeckLearner.bestMatch(
+            revealedInGame: raw.localInitialDeckRevealed,
+            heroClass: raw.local.heroClass,
+            mode: raw.mode,
+            in: learnedDecks
+        )
+    }
+
+    /// 所有可用于检测/补全的卡组：手动导入 + 从炉石 `Decks.log` 读到的收藏 + 本次已选卡组。
+    private var knownDecksForDetection: [Deck] {
+        var out = decks
+        var seen = Set(out.map(\.id))
+        for c in collectionDecks {
+            let d = c.asDeck()
+            if seen.insert(d.id).inserted { out.append(d) }
+        }
+        if let s = selectedCollectionDeck {
+            let d = s.asDeck()
+            if seen.insert(d.id).inserted { out.append(d) }
+        }
+        return out
+    }
+
+    /// 队列里的卡组是否可能属于当前对局：职业一致、张数不超过初始牌库。
+    private func isCompatible(_ deck: Deck, with snapshot: GameSnapshot) -> Bool {
+        guard deck.totalCards > 0, deck.totalCards <= snapshot.initialDeckCount else { return false }
+        if snapshot.local.heroClass != .neutral,
+           let dc = deck.heroClass, dc != .neutral, dc != snapshot.local.heroClass {
+            return false
+        }
+        return true
+    }
+
+    /// 卡组身份：炉石收藏/竞技场用 Blizzard deck ID；手动导入/学习卡组用工具内 UUID。
+    private func deckKey(for deck: Deck) -> String {
+        if let historyKey = deck.historyKey, !historyKey.isEmpty { return historyKey }
+        if let ext = deck.externalID, !ext.isEmpty { return "blizzard:\(ext)" }
+        return "deck:\(deck.id.uuidString)"
+    }
+
+    /// 选哪套卡组来补全牌库：
+    /// 1) 刚刚点击「开始」时炉石日志里写出的那套牌（精确、开局就能补满）；
+    /// 2) 已经自动检测到的卡组；
+    /// 3) 还没有任何可用的牌作证据时，若只有一套职业/张数都吻合的卡组（优先当前选中的），直接采用。
+    private func completionDeck(for raw: GameSnapshot, detection: DeckDetection) -> Deck? {
+        if let queued = selectedCollectionDeck?.asDeck(), isCompatible(queued, with: raw) {
+            return queued
+        }
+        if let deck = detection.deck { return deck }
+        let known = knownDecksForDetection
+        guard detection.evidenceCount == 0, !known.isEmpty else { return nil }
+        let cls = raw.local.heroClass
+        let candidates = known.filter { deck in
+            guard deck.totalCards == raw.initialDeckCount else { return false }
+            if cls != .neutral, let dc = deck.heroClass, dc != .neutral, dc != cls { return false }
+            return true
+        }
+        if let active = activeDeckID, let hit = candidates.first(where: { $0.id == active }) { return hit }
+        return candidates.count == 1 ? candidates[0] : nil
+    }
+
+    private func handle(snapshot snap: GameSnapshot) {
+        // 预取这一局会在悬浮窗里出现的卡牌配图（后台下载/读缓存，不阻塞解析与界面）
+        CardArtStore.shared.prefetch(CardArtStore.cardIDs(in: snap))
+        // 有对局内容后交给正常的对局显隐逻辑（结束后仍按结算条 25 秒后自动收起）。
+        if manualOverlayVisible { manualOverlayVisible = false }
+        // 真正进入对局后收起「已选卡组」预览，由对局面板接管。
+        if snap.phase != .ended, showingDeckPreview {
+            clearDeckPreview()
+        }
+        let previous = snapshot
+        if snap.phase != .ended {
+            postgameTransitionHandled = false
+            if previous == nil || previous?.phase == .ended {
+                // 新的一局开始：重置上一局用关闭键收起的状态（演示循环不重置）
+                cancelRecapTimer()
+                recapHidden = false
+                didRecordGame = false
+                learnedCountedThisGame = false
+                if !isDemoRunning, overlayDismissedThisGame { overlayDismissedThisGame = false }
+            }
+            gameObservedActive = true
+            deckTitle = titleForSnapshot(rawSnapshot ?? snap)
+        } else {
+            if previous == nil {
+                // 刚启动时读到的是日志里已经结束的旧对局，不在悬浮窗中打扰用户
+                // 但如果收藏卡组/上一局的套牌预览已经恢复（例如重新打开 App 时），保留这份套牌详情。
+                recapHidden = !showingDeckPreview
+                deckTitle = titleForSnapshot(rawSnapshot ?? snap)
+            } else if previous?.phase != .ended {
+                if gameObservedActive && !didRecordGame {
+                    didRecordGame = true
+                    if !isDemoRunning {
+                        deckTitle = titleForSnapshot(rawSnapshot ?? snap)
+                        recordMatch(snap)
+                    }
+                }
+            }
+            if !postgameTransitionHandled {
+                postgameTransitionHandled = true
+                scheduleRecapHide()
+            }
+        }
+        snapshot = snap
+        recomputeOverlayVisibility()
+    }
+
+    private func titleForSnapshot(_ snap: GameSnapshot) -> String {
+        if isDemoRunning {
+            clearDeckDetection()
+            return demoDeckName ?? snap.local.heroClass.displayName + "卡组"
+        }
+        if autoDetectedDeckID == nil, let lid = usingLearnedDeckID, let learned = learnedDecks.first(where: { $0.id == lid }) {
+            return learned.name
+        }
+        return resolveDeckTitle(snap)
+    }
+
+    private func clearDeckDetection() {
+        if autoDetectedDeckID != nil { autoDetectedDeckID = nil }
+        if autoDetectedMatchedCount != 0 { autoDetectedMatchedCount = 0 }
+        if autoDetectedEvidenceCount != 0 { autoDetectedEvidenceCount = 0 }
+    }
+
+    private func recomputeOverlayVisibility() {
+        let show = overlayEnabled && !overlayDismissedThisGame && (snapshot != nil || isDemoRunning || isShowingDeckPreview || manualOverlayVisible) && !recapHidden
+        if overlayShouldShow != show { overlayShouldShow = show }
+    }
+
+    /// 桌面客户端按钮：立即显示 / 隐藏记牌器页面（没有对局时显示“等待对局”的面板）。
+    func toggleOverlayPage() {
+        if overlayShouldShow {
+            hideOverlayPage()
+        } else {
+            showOverlayPage()
+        }
+    }
+
+    func showOverlayPage() {
+        manualOverlayVisible = true
+        // 对局已经结束、还没有恢复套牌详情时，手动唤出悬浮窗直接显示自己的卡组，
+        // 而不是再次停在上一局的结束画面。
+        if snapshot?.phase == .ended, previewDeck == nil, let deck = postgameDeck {
+            previewDeck = deck
+            previewDeckKind = lastStartedKind
+            showingDeckPreview = true
+            cancelRecapTimer()
+            cancelPreviewTimer()
+        }
+        if recapHidden { recapHidden = false }
+        if overlayDismissedThisGame { overlayDismissedThisGame = false }
+        if !overlayEnabled {
+            overlayEnabled = true
+        }
+        recomputeOverlayVisibility()
+    }
+
+    func hideOverlayPage() {
+        manualOverlayVisible = false
+        overlayDismissedThisGame = true
+        recomputeOverlayVisibility()
+    }
+
+    /// 悬浮窗左上角关闭键：收起本局的两块面板（不写用户偏好，下一局自动恢复）。
+    func dismissOverlay() {
+        guard !overlayDismissedThisGame else { return }
+        if manualOverlayVisible { manualOverlayVisible = false }
+        overlayDismissedThisGame = true
+        recomputeOverlayVisibility()
+    }
+
+    /// 菜单栏「显示/隐藏记牌器悬浮窗」：关闭键收起后点一次即可恢复。
+    func toggleOverlayFromMenu() {
+        if overlayDismissedThisGame {
+            overlayDismissedThisGame = false
+            if !overlayEnabled { overlayEnabled = true } else { recomputeOverlayVisibility() }
+        } else {
+            overlayEnabled.toggle()
+        }
+    }
+
+    private func scheduleRecapHide() {
+        cancelRecapTimer()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.recapWorkItem = nil
+            guard !self.isDemoRunning else {
+                self.recapHidden = true
+                self.recomputeOverlayVisibility()
+                return
+            }
+            // 对局结束后不要停在结束画面：回到只显示我方套牌详情的界面。
+            // 如果用户已经手动展开了某个套牌预览，则尊重用户的选择。
+            if !self.showingDeckPreview, let deck = self.postgameDeck {
+                self.previewDeck = deck
+                self.previewDeckKind = self.lastStartedKind
+                self.showingDeckPreview = true
+                self.recapHidden = false
+                self.cancelPreviewTimer()
+                self.recomputeOverlayVisibility()
+                return
+            }
+            if self.showingDeckPreview {
+                self.recapHidden = false
+                self.recomputeOverlayVisibility()
+                return
+            }
+            self.recapHidden = true
+            self.recomputeOverlayVisibility()
+        }
+        recapWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25, execute: item)
+    }
+
+    /// 对局结束后要恢复显示的卡组：优先本局实际用到的卡组，其次当前选中的收藏/导入卡组。
+    private var postgameDeck: Deck? {
+        if let deck = lastGameDeck { return deck }
+        if let selected = selectedCollectionDeck { return selected.asDeck() }
+        if let id = autoDetectedDeckID, let deck = decks.first(where: { $0.id == id }) { return deck }
+        if let deck = decks.first(where: { $0.id == activeDeckID }) { return deck }
+        if let lid = usingLearnedDeckID, let learned = learnedDecks.first(where: { $0.id == lid }) {
+            return learned.asDeck()
+        }
+        return nil
+    }
+
+    private func cancelRecapTimer() {
+        recapWorkItem?.cancel()
+        recapWorkItem = nil
+    }
+
+    // MARK: - Logging config
+
+    func refreshLogConfig() {
+        let enabled = LogConfigManager.isEnabled()
+        if enabled != logConfigEnabled { logConfigEnabled = enabled }
+
+        let runningApps = NSWorkspace.shared.runningApplications.filter { HearthstoneApp.isHearthstone($0) && !$0.isTerminated }
+        let running = !runningApps.isEmpty
+        if running != hearthstoneRunning { hearthstoneRunning = running }
+
+        // log.config 只在炉石启动时读取：若配置文件比当前炉石进程启动时间还新，说明本次启动没有生效，需要重启炉石。
+        var needsRestart = false
+        if enabled, let launch = runningApps.compactMap({ $0.launchDate }).min(),
+           let attrs = try? FileManager.default.attributesOfItem(atPath: LogConfigManager.defaultConfigURL.path),
+           let configDate = attrs[.modificationDate] as? Date {
+            needsRestart = configDate > launch.addingTimeInterval(1)
+        }
+        if needsRestart != hearthstoneNeedsRestart { hearthstoneNeedsRestart = needsRestart }
+    }
+
+    func enableLogging() {
+        do {
+            let changed = try LogConfigManager.enable()
+            refreshLogConfig()
+            logNotice = changed
+                ? "已写入炉石日志配置（Power + Decks）。请完全退出并重新启动炉石；之后无需导入卡组，点开始匹配时会自动读取整套卡组。"
+                : "炉石日志配置已经处于开启状态（Power + Decks），直接重启炉石即可。"
+        } catch {
+            refreshLogConfig()
+            logNotice = "写入日志配置失败：\(error.localizedDescription)"
+        }
+    }
+
+    func rescanLogs() {
+        refreshLogConfig()
+        if !isDemoRunning {
+            monitor.rescan()
+            decksMonitor.rescan()
+        }
+    }
+
+    func setLogsDirectory(_ url: URL?) {
+        if let url {
+            // 如果选中的是炉石安装目录，自动下沉到 Logs 子目录
+            var target = url
+            let logs = url.appendingPathComponent("Logs", isDirectory: true)
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: logs.path, isDirectory: &isDir), isDir.boolValue {
+                target = logs
+            }
+            logsDirectory = target
+            UserDefaults.standard.set(target.path, forKey: "logsDirectoryPath")
+        } else {
+            logsDirectory = nil
+            UserDefaults.standard.removeObject(forKey: "logsDirectoryPath")
+        }
+        if !isDemoRunning {
+            monitor.setSource(currentSource())
+        }
+        decksMonitor.setSource(.auto(logsDirectory: logsDirectory))
+    }
+
+    // MARK: - Deck title
+
+    private func initialCounts(of snap: GameSnapshot) -> [String: Int] {
+        var counts: [String: Int] = [:]
+        for s in snap.remainingDeck { counts[s.cardID, default: 0] += s.count }
+        for s in snap.generatedInDeck { counts[s.cardID, default: 0] += s.count }
+        for d in snap.drawnCards { counts[d.cardID, default: 0] += d.count }
+        return counts
+    }
+
+    func resolveDeckTitle(_ snap: GameSnapshot) -> String {
+        if isDemoRunning {
+            clearDeckDetection()
+            return demoDeckName ?? "演示卡组"
+        }
+        // 点击「开始」时炉石已经写明了本次使用的整套卡组：优先用它，开局即可显示牌库全貌。
+        if let queued = selectedCollectionDeck?.asDeck(), isCompatible(queued, with: snap) {
+            if autoDetectedDeckID != queued.id { autoDetectedDeckID = queued.id }
+            if !usingCollectionDeck { usingCollectionDeck = true }
+            return queued.name
+        }
+        // 仿 Firestone / HDT：不要求整副牌库都对上，根据日志里已经揭示的牌逐步匹配卡组。
+        let known = knownDecksForDetection
+        let detection = DeckDetector.detect(snapshot: snap, decks: known, preferredID: activeDeckID)
+        let detectedID = detection.deck?.id
+        if autoDetectedDeckID != detectedID { autoDetectedDeckID = detectedID }
+        if autoDetectedMatchedCount != detection.matchedCount { autoDetectedMatchedCount = detection.matchedCount }
+        if autoDetectedEvidenceCount != detection.evidenceCount { autoDetectedEvidenceCount = detection.evidenceCount }
+
+        if let deck = detection.deck { return deck.name }
+        // 还没看到任何可用的牌（例如刚进换牌阶段）：先显示当前选中的卡组名——但只在职业对得上时
+        if detection.evidenceCount == 0, let active = known.first(where: { $0.id == activeDeckID }),
+           active.heroClass == nil || active.heroClass == .neutral || active.heroClass == snap.local.heroClass {
+            return active.name
+        }
+        let cls = snap.local.heroClass
+        return cls == .neutral ? "自动识别卡组" : "\(cls.displayName) · 自动识别"
+    }
+
+    /// 当前卡组的战绩汇总：只含「套牌胜率」与「对阵本局对手职业的胜率」两行。
+    /// 演示对局用示例战绩；真实对局按当前标题对应的卡组名过滤本地历史战绩。
+    func winStats() -> DeckWinStats {
+        let name = deckTitle
+        let opponent = snapshot?.opponent.heroClass
+        if isDemoRunning { return DeckWinStats.demo(deckName: name).focusing(on: opponent) }
+        return winStats(named: name, key: currentDeckKey).focusing(on: opponent)
+    }
+
+    private var historyEntries: [DeckWinStats.Entry] {
+        history.map {
+            DeckWinStats.Entry(
+                deckName: $0.deckName,
+                opponentClass: $0.opponentClass,
+                result: $0.result,
+                date: $0.date,
+                deckKey: $0.deckKey
+            )
+        }
+    }
+
+    private func winStats(named name: String, key: String?) -> DeckWinStats {
+        DeckWinStats.summarize(entries: historyEntries, deckName: name, deckKey: key)
+    }
+
+    /// 主页面「我的卡组」用：某一副导入/卡组的历史累计胜率（按卡组身份过滤）。
+    func winStats(forDeck deck: Deck) -> DeckWinStats {
+        winStats(named: deck.name, key: deckKey(for: deck))
+    }
+
+    /// 主页面「炉石卡组」用：从炉石 Decks.log 读到的某副收藏卡组的累计胜率。
+    func winStats(forCollectionDeck deck: CollectionDeck) -> DeckWinStats {
+        winStats(named: deck.name, key: "blizzard:\(deck.id)")
+    }
+
+    // MARK: - Deck management
+
+    private func loadDecksAndHistory() {
+        let decoder = JSONDecoder()
+        if let data = try? Data(contentsOf: AppPaths.decksURL),
+           let saved = try? decoder.decode([Deck].self, from: data) {
+            decks = saved
+        }
+        if let data = try? Data(contentsOf: AppPaths.historyURL),
+           let saved = try? decoder.decode([MatchRecord].self, from: data) {
+            history = saved
+        }
+        if let data = try? Data(contentsOf: AppPaths.learnedDecksURL),
+           let saved = try? decoder.decode([LearnedDeck].self, from: data) {
+            learnedDecks = saved
+        }
+        if let data = try? Data(contentsOf: AppPaths.collectionDecksURL),
+           let saved = try? decoder.decode([CollectionDeck].self, from: data) {
+            collectionDecks = saved
+        }
+        cardDBInfo = CardDB.shared.info()
+        if let raw = UserDefaults.standard.string(forKey: "activeDeckID"), let id = UUID(uuidString: raw),
+           decks.contains(where: { $0.id == id }) {
+            activeDeckID = id
+        } else {
+            activeDeckID = decks.first?.id
+        }
+        // 提前下载已导入卡组的配图，开打时行内卡图已经是缓存命中
+        CardArtStore.shared.prefetch(decks.flatMap { $0.cards.map(\.cardID) })
+        CardArtStore.shared.prefetch(collectionDecks.flatMap { $0.cards.map(\.cardID) })
+    }
+
+    private func saveCollectionDecks() {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let data = try? encoder.encode(collectionDecks) {
+            try? data.write(to: AppPaths.collectionDecksURL, options: .atomic)
+        }
+    }
+
+    /// 卡牌库更新后，用最新的卡牌数据重新解码所有收藏卡组（新系列的卡也能正确显示）。
+    private func reloadCollectionDecksFromCodes() {
+        guard !collectionDecks.isEmpty else { return }
+        var changed = false
+        for i in collectionDecks.indices {
+            let old = collectionDecks[i]
+            guard let outcome = try? DecklistImporter.importDeckstring(old.code, fallbackName: old.name) else { continue }
+            let decoded = outcome.deck
+            let heroRaw = decoded.heroClass?.rawValue
+            if decoded.cards != old.cards || heroRaw != old.heroClassRaw || decoded.format != old.format {
+                collectionDecks[i].cards = decoded.cards
+                collectionDecks[i].heroClassRaw = heroRaw
+                collectionDecks[i].format = decoded.format
+                changed = true
+            }
+        }
+        if changed {
+            saveCollectionDecks()
+            if let sel = selectedCollectionDeck, let updated = collectionDecks.first(where: { $0.id == sel.id }) {
+                selectedCollectionDeck = updated
+                if let preview = previewDeck, preview.id == updated.bridgeID {
+                    previewDeck = updated.asDeck()
+                }
+            }
+        }
+    }
+
+    private func saveDecks() {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let data = try? encoder.encode(decks) {
+            try? data.write(to: AppPaths.decksURL, options: .atomic)
+        }
+    }
+
+    private func saveHistory() {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let data = try? encoder.encode(history) {
+            try? data.write(to: AppPaths.historyURL, options: .atomic)
+        }
+    }
+
+    @discardableResult
+    func importDeck(text: String, name: String) -> ImportFeedback {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let outcome = try DecklistImporter.importDeck(from: text, fallbackName: trimmedName.isEmpty ? nil : trimmedName)
+            var deck = outcome.deck
+            if let idx = decks.firstIndex(where: { $0.name == deck.name && $0.cardCounts == deck.cardCounts }) {
+                let existing = decks[idx]
+                deck = Deck(
+                    id: existing.id,
+                    name: deck.name,
+                    heroClass: deck.heroClass,
+                    cards: deck.cards,
+                    format: deck.format,
+                    createdAt: existing.createdAt,
+                    externalID: existing.externalID,
+                    code: deck.code ?? existing.code,
+                    historyKey: existing.historyKey
+                )
+                decks[idx] = deck
+            } else {
+                decks.append(deck)
+            }
+            activeDeckID = deck.id
+            saveDecks()
+            CardArtStore.shared.prefetch(deck.cards.map(\.cardID))
+            if rawSnapshot != nil { applyDisplaySnapshot() }
+            var message = "已导入「\(deck.name)」· \(deck.totalCards) 张"
+            if let fmt = deck.format, !fmt.isEmpty { message += " · \(fmt)" }
+            if !outcome.unknown.isEmpty {
+                let sample = outcome.unknown.prefix(3).joined(separator: "、")
+                let more = outcome.unknown.count > 3 ? " 等" : ""
+                message += "；有 \(outcome.unknown.count) 项未能识别：\(sample)\(more)"
+            }
+            return ImportFeedback(ok: true, isWarning: !outcome.unknown.isEmpty, message: message)
+        } catch {
+            let desc = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return ImportFeedback(ok: false, isWarning: false, message: desc)
+        }
+    }
+
+    func setActiveDeck(_ id: UUID) {
+        guard decks.contains(where: { $0.id == id }) else { return }
+        activeDeckID = id
+        if rawSnapshot != nil { applyDisplaySnapshot() }
+    }
+
+    func deleteDeck(_ id: UUID) {
+        decks.removeAll { $0.id == id }
+        if activeDeckID == id {
+            activeDeckID = decks.first?.id
+        }
+        saveDecks()
+        if rawSnapshot != nil { applyDisplaySnapshot() }
+    }
+
+    func activeDeck() -> Deck? {
+        decks.first(where: { $0.id == activeDeckID })
+    }
+
+    // MARK: - History
+
+    private func recordMatch(_ snap: GameSnapshot) {
+        let record = MatchRecord(
+            date: Date(),
+            deckName: deckTitle,
+            heroClassRaw: snap.local.heroClass.rawValue,
+            opponentClassRaw: snap.opponent.heroClass.rawValue,
+            resultRaw: snap.result.rawValue,
+            turns: snap.turn,
+            modeRaw: snap.mode == .unknown ? nil : snap.mode.rawValue,
+            deckKey: currentDeckKey,
+            opponentName: snap.opponent.realName,
+            opponentAccountID: snap.opponent.accountID
+        )
+        history.insert(record, at: 0)
+        if history.count > 80 { history = Array(history.prefix(80)) }
+        saveHistory()
+    }
+
+    func clearHistory() {
+        history.removeAll()
+        saveHistory()
+    }
+
+    // MARK: - Learned decks（未导入卡组的自动学习）
+
+    private func saveLearnedDecks() {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let data = try? encoder.encode(learnedDecks) {
+            try? data.write(to: AppPaths.learnedDecksURL, options: .atomic)
+        }
+    }
+
+    /// 把「自动学习」卡组保存为正式卡组（进入卡组列表，可手动使用/重命名/删除）
+    func promoteLearnedDeck(_ id: UUID) {
+        guard let idx = learnedDecks.firstIndex(where: { $0.id == id }) else { return }
+        let learned = learnedDecks[idx]
+        let cards = learned.asDeck().cards
+        guard !cards.isEmpty else { return }
+        let cls = learned.heroClass
+        let baseName = cls == .neutral ? "学习卡组" : "\(cls.displayName)卡组（学习）"
+        var name = baseName
+        var n = 2
+        while decks.contains(where: { $0.name == name }) {
+            name = "\(baseName)\(n)"
+            n += 1
+        }
+        var deck = Deck(
+            name: name,
+            heroClass: cls == .neutral ? nil : cls,
+            cards: cards,
+            format: nil,
+            createdAt: Date(),
+            historyKey: "learned:\(learned.id.uuidString)"
+        )
+        deck.code = DecklistExporter.deckstring(for: deck)
+        decks.append(deck)
+        activeDeckID = deck.id
+        saveDecks()
+        learnedDecks.remove(at: idx)
+        saveLearnedDecks()
+        CardArtStore.shared.prefetch(cards.map(\.cardID))
+        if rawSnapshot != nil { applyDisplaySnapshot() }
+    }
+
+    func deleteLearnedDeck(_ id: UUID) {
+        learnedDecks.removeAll { $0.id == id }
+        saveLearnedDecks()
+        if usingLearnedDeckID == id { usingLearnedDeckID = nil }
+        if rawSnapshot != nil { applyDisplaySnapshot() }
+    }
+
+    // MARK: - Card database update（版本更新后同步新卡 / 平衡改动 / 衍生关系）
+
+    func refreshCardDBInfo() {
+        let info = CardDB.shared.info()
+        cardDBInfo = info
+    }
+
+    /// 从 HearthstoneJSON 拉取最新中文卡牌库（覆盖文件写入 App Support），校验后热替换内存数据库并重建衍生关系。
+    func updateCardDatabase() {
+        guard !cardDBUpdating else { return }
+        cardDBUpdating = true
+        cardDBMessage = "正在下载最新卡牌库（约 10MB）…"
+        let request: URLRequest = {
+            var r = URLRequest(url: URL(string: "https://api.hearthstonejson.com/v1/latest/zhCN/cards.json")!)
+            r.timeoutInterval = 90
+            r.cachePolicy = .reloadIgnoringLocalCacheData
+            return r
+        }()
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                var config = URLSessionConfiguration.ephemeral
+                config.timeoutIntervalForRequest = 90
+                config.timeoutIntervalForResource = 150
+                let session = URLSession(configuration: config)
+                let (data, response) = try await session.data(for: request)
+                defer { session.finishTasksAndInvalidate() }
+                guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                    throw CardDBUpdateError(message: "服务器返回 \(((response as? HTTPURLResponse)?.statusCode) ?? -1)")
+                }
+                let cards = try JSONDecoder().decode([CardInfo].self, from: data)
+                guard cards.count > 20_000, cards.contains(where: { $0.id == "CS2_029" || $0.id == "CORE_CS2_029" }) else {
+                    throw CardDBUpdateError(message: "下载的数据不完整（只有 \(cards.count) 张卡）")
+                }
+                try FileManager.default.createDirectory(at: CardDB.overrideDirectory, withIntermediateDirectories: true)
+                try data.write(to: CardDB.overrideCardsURL, options: .atomic)
+                let info = CardDB.shared.reloadFromDisk()
+                self.cardDBInfo = info
+                self.cardDBRevision &+= 1
+                self.cardDBUpdating = false
+                let time = info.updatedAt.map { Self.timeFormatter.string(from: $0) } ?? "刚刚"
+                self.cardDBMessage = "已更新：\(info.cardCount) 张卡牌 · 衍生关系 \(info.relationCount) 条 · \(time)"
+                self.reloadCollectionDecksFromCodes()
+                // 卡牌数据变了：按新数据重算当前对局的补全与悬浮窗
+                if self.rawSnapshot != nil { self.applyDisplaySnapshot() }
+                CardTooltipController.shared.refreshIfVisible()
+            } catch {
+                self.cardDBUpdating = false
+                let desc = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                self.cardDBMessage = "更新失败：\(desc)（继续使用当前卡牌库）"
+            }
+        }
+    }
+
+    private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        return f
+    }()
+
+    // MARK: - Demo
+
+    func toggleDemo() {
+        if isDemoRunning { stopDemo() } else { startDemo() }
+    }
+
+    func startDemo() {
+        guard !isDemoRunning else { return }
+        let fm = FileManager.default
+        try? fm.createDirectory(at: AppPaths.demoDir, withIntermediateDirectories: true)
+        try? fm.removeItem(at: AppPaths.demoLogURL)
+        fm.createFile(atPath: AppPaths.demoLogURL.path, contents: Data())
+
+        let script = DemoScript.standard()
+        // 演示时标题栏只显示短的卡组名（「报告骑」），完整名「报告骑 · 演示卡组」对 236pt 窄面板太长
+        demoDeckName = script.deckName.components(separatedBy: " · ").first ?? script.deckName
+        isDemoRunning = true
+        parser.reset()
+        cancelRecapTimer()
+        postgameTransitionHandled = false
+        gameObservedActive = false
+        didRecordGame = false
+        recapHidden = false
+        snapshot = nil
+        clearDeckDetection()
+        cancelPreviewTimer()
+        showingDeckPreview = false
+        previewDeck = nil
+        previewDeckKind = nil
+        usingCollectionDeck = false
+        lastGameDeck = nil
+        lastStartedKind = nil
+        currentDeckKey = nil
+        manualOverlayVisible = false
+        deckTitle = demoDeckName ?? script.deckName
+        logsDirectory = logsDirectory // no-op
+        monitor.setSource(.file(AppPaths.demoLogURL, isDemo: true))
+        let runner = DemoRunner(fileURL: AppPaths.demoLogURL, script: script)
+        demoRunner = runner
+        runner.start()
+        recomputeOverlayVisibility()
+    }
+
+    func stopDemo() {
+        guard isDemoRunning else { return }
+        demoRunner?.stop()
+        demoRunner = nil
+        demoDeckName = nil
+        isDemoRunning = false
+        logStatus = .waitingForLog
+        resetSession()
+        monitor.setSource(currentSource())
+        refreshLogConfig()
+    }
+
+    func stopDemoForTermination() {
+        demoRunner?.stop()
+        demoRunner = nil
+    }
+
+    // MARK: - Preview support (SnapshotRenderer / tests)
+
+    func setPreviewState(snapshot: GameSnapshot?, deckTitle: String, decks: [Deck], history: [MatchRecord], logStatus: LogStatus, logConfigEnabled: Bool, isDemo: Bool, overlayEnabled: Bool = true) {
+        self.rawSnapshot = snapshot
+        self.snapshot = snapshot
+        self.deckTitle = deckTitle
+        self.decks = decks
+        self.history = history
+        self.logStatus = logStatus
+        self.logConfigEnabled = logConfigEnabled
+        self.isDemoRunning = isDemo
+        self.recapHidden = false
+        self.overlayDismissedThisGame = false
+        self.overlayEnabled = overlayEnabled
+        self.overlayShouldShow = snapshot != nil || isDemo
+        self.usingLearnedDeckID = nil
+        self.collectionDecks = []
+        self.selectedCollectionDeck = nil
+        self.previewDeck = nil
+        self.previewDeckKind = nil
+        self.showingDeckPreview = false
+        self.usingCollectionDeck = false
+        self.lastGameDeck = nil
+        self.lastStartedKind = nil
+        self.currentDeckKey = nil
+        self.manualOverlayVisible = false
+    }
+}

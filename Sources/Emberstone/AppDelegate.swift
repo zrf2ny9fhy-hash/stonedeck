@@ -1,0 +1,201 @@
+import AppKit
+import SwiftUI
+import EmberstoneCore
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    let model = AppModel()
+    private var statusItem: NSStatusItem?
+    private var overlayController: OverlayWindowController?
+    private var effectsController: GlobalEffectsPanelController?
+    private var deckSelectionWatcher: DeckSelectionWatcher?
+    private var dashboardController: DashboardWindowController?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+        // 单实例保护：用户可能复制了多个 Emberstone.app（例如「Emberstone 2.app」）。
+        // 多个副本会各自创建悬浮窗，看起来像是「进入新局不停弹出好几个插件」。
+        // 新启动的实例接管：结束其它同 bundle id 的旧实例，再由当前实例独占日志与悬浮窗。
+        terminateOtherInstances()
+        overlayController = OverlayWindowController(model: model)
+        effectsController = GlobalEffectsPanelController(model: model)
+        dashboardController = DashboardWindowController(model: model)
+        setupStatusItem()
+
+        let args = CommandLine.arguments
+        let env = ProcessInfo.processInfo.environment
+        let wantsDemo = args.contains("--demo") || env["EMBER_DEMO"] == "1"
+        let hideDashboard = args.contains("--no-dashboard") || env["EMBER_NO_DASHBOARD"] == "1"
+        if wantsDemo {
+            model.startDemo()
+        }
+        if !hideDashboard {
+            dashboardController?.show()
+        }
+        showFirstRunRestartPromptIfNeeded()
+        // 首次提示结束后再启动屏幕跟随，避免首次提示与屏幕录制授权弹窗叠在一起。
+        deckSelectionWatcher = DeckSelectionWatcher(model: model)
+    }
+
+    /// 第一次使用：只有在炉石已经先于我们启动时才提示重启（log.config 只会在炉石启动时读取）。
+    /// 如果先打开 stonedeck 再打开炉石，炉石启动时会自然读取配置，不需要任何提醒。
+    private func showFirstRunRestartPromptIfNeeded() {
+        guard !isPreviewMode else { return }
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: "didShowFirstRunRestartPrompt") else { return }
+        defaults.set(true, forKey: "didShowFirstRunRestartPrompt")
+        model.refreshLogConfig()
+        guard model.hearthstoneRunning else { return }
+
+        if !model.logConfigEnabled {
+            let alert = NSAlert()
+            alert.messageText = "首次使用 stonedeck"
+            alert.informativeText = """
+            需要让炉石写出日志才能读取对局和套牌。当前炉石已经打开；写入配置后请完全退出并重新启动炉石。
+
+            如果你先打开 stonedeck、再打开炉石，则炉石启动时会自动读取配置，不需要重启。
+            """
+            alert.addButton(withTitle: "写入日志配置")
+            alert.addButton(withTitle: "稍后")
+            if alert.runModal() == .alertFirstButtonReturn {
+                model.enableLogging()
+                if model.hearthstoneNeedsRestart { showRestartHearthstoneAlert() }
+            }
+        } else if model.hearthstoneNeedsRestart {
+            showRestartHearthstoneAlert()
+        }
+    }
+
+    private func showRestartHearthstoneAlert() {
+        let alert = NSAlert()
+        alert.messageText = "请完全退出并重新启动炉石"
+        alert.informativeText = "日志配置已经写入，但当前运行的炉石是在配置写入前启动的，不会补写日志。请按 ⌘Q 完全退出炉石后重新打开；重新进入选牌页即可自动读取套牌。"
+        alert.addButton(withTitle: "知道了")
+        alert.runModal()
+    }
+
+    private var isPreviewMode: Bool {
+        CommandLine.arguments.contains("--snapshot") || CommandLine.arguments.contains("--render-icon")
+    }
+    /// 退出其它正在运行的 Emberstone 副本。旧副本没有单实例保护，必须先由新实例把它们关掉。
+    private func terminateOtherInstances() {
+        guard let bundleID = Bundle.main.bundleIdentifier else { return }
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .filter { $0.processIdentifier != myPID }
+        guard !others.isEmpty else { return }
+        for app in others { app.terminate() }
+        let deadline = Date().addingTimeInterval(1.2)
+        while Date() < deadline, others.contains(where: { !$0.isTerminated }) {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+        for app in others where !app.isTerminated {
+            app.forceTerminate()
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        model.stopDemoForTermination()
+    }
+
+    // MARK: - Status item
+
+    private func setupStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = item.button {
+            let image = NSImage(systemSymbolName: "flame.fill", accessibilityDescription: "stonedeck")
+            image?.isTemplate = true
+            button.image = image
+            button.toolTip = "stonedeck v1.0 · 炉石记牌器"
+        }
+        let menu = NSMenu()
+        menu.delegate = self
+        item.menu = menu
+        statusItem = item
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+
+        let open = NSMenuItem(title: "打开主界面", action: #selector(openDashboard), keyEquivalent: "o")
+        open.target = self
+        menu.addItem(open)
+
+        menu.addItem(.separator())
+
+        let hasContent = model.snapshot != nil || model.isDemoRunning || model.isShowingDeckPreview || model.manualOverlayVisible
+        let overlayOn = model.overlayEnabled && !model.overlayDismissedThisGame
+        let overlayTitle: String
+        if overlayOn && hasContent {
+            overlayTitle = "隐藏记牌器悬浮窗"
+        } else if hasContent {
+            overlayTitle = "显示记牌器悬浮窗"
+        } else {
+            overlayTitle = "记牌器悬浮窗（等待对局）"
+        }
+        let toggleOverlay = NSMenuItem(title: overlayTitle, action: #selector(toggleOverlay), keyEquivalent: "h")
+        toggleOverlay.target = self
+        toggleOverlay.isEnabled = hasContent
+        menu.addItem(toggleOverlay)
+
+        let toggleEffects = NSMenuItem(
+            title: model.showGlobalEffectsPanel ? "隐藏全局效果面板" : "显示全局效果面板",
+            action: #selector(toggleEffectsPanel),
+            keyEquivalent: ""
+        )
+        toggleEffects.target = self
+        menu.addItem(toggleEffects)
+
+        let demoTitle = model.isDemoRunning ? "停止演示对局" : "开始演示对局"
+        let demo = NSMenuItem(title: demoTitle, action: #selector(toggleDemo), keyEquivalent: "d")
+        demo.target = self
+        menu.addItem(demo)
+
+        menu.addItem(.separator())
+
+        let status = NSMenuItem(title: "状态：\(dashboardStatus(model).text)", action: nil, keyEquivalent: "")
+        status.isEnabled = false
+        menu.addItem(status)
+
+        if !model.logConfigEnabled {
+            let enable = NSMenuItem(title: "开启炉石日志（写入 log.config）", action: #selector(enableLogging), keyEquivalent: "")
+            enable.target = self
+            menu.addItem(enable)
+        }
+
+        menu.addItem(.separator())
+
+        let quit = NSMenuItem(title: "退出 stonedeck", action: #selector(quitApp), keyEquivalent: "q")
+        quit.target = self
+        menu.addItem(quit)
+    }
+
+    @objc private func openDashboard() {
+        dashboardController?.show()
+    }
+
+    @objc private func toggleOverlay() {
+        model.toggleOverlayFromMenu()
+    }
+
+    @objc private func toggleEffectsPanel() {
+        model.showGlobalEffectsPanel.toggle()
+    }
+
+    @objc private func toggleDemo() {
+        model.toggleDemo()
+    }
+
+    @objc private func enableLogging() {
+        model.enableLogging()
+        dashboardController?.show()
+    }
+
+    @objc private func quitApp() {
+        NSApp.terminate(nil)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+}

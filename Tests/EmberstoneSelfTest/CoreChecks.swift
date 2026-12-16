@@ -1,0 +1,1840 @@
+import Foundation
+@testable import EmberstoneCore
+
+enum CoreChecks {
+
+    // MARK: - Card DB
+
+    static func cardDatabaseLoads() {
+        let db = CardDB.shared
+        expect(db.count > 30_000)
+        expect(db.card(id: "CORE_CS2_029")?.name == "火球术")
+        expect(db.card(id: "CORE_EX1_008")?.cost == 1)
+        expect(db.heroClass(forCardID: "HERO_04") == .paladin)
+        expect(db.heroClass(forCardID: "HERO_08") == .mage)
+        expect(db.heroClass(forCardID: "HERO_04bp") == .paladin)
+        expect(db.card(id: "CORE_EX1_287")?.isSecret == true)
+        expect(db.card(dbfId: 69501) != nil)
+        expect(db.displayName(for: "CORE_EX1_383").contains("提里奥"))
+        let tirion = db.find(byName: " 提里奥·弗丁 ")
+        expect(tirion != nil)
+        expect(tirion?.id.hasSuffix("EX1_383") == true)
+        expect(db.displayName(for: "NOT_A_REAL_CARD") == "NOT_A_REAL_CARD")
+        expect(db.displayName(for: nil) == "未知卡牌")
+    }
+
+    // MARK: - Deckstring / text import
+
+    static func deckstringImportRealDeck() throws {
+        // 来自社区的真实卡组代码（狂野暗牧）
+        let code = "AAEBAZ/HAgKRvAK79wMOoQSRD+mwA7q2A9fOA633A42BBN2kBZWqBcSoBvyoBte6BtXBBtzzBgAA"
+        let outcome = try DecklistImporter.importDeck(from: code)
+        let names = outcome.deck.cards.map { CardDB.shared.displayName(for: $0.cardID) }
+        print("DECKSTRING IMPORT:", outcome.deck.name, outcome.deck.heroClass?.displayName ?? "-", outcome.deck.totalCards, names)
+        expect(outcome.deck.totalCards == 30)
+        expect(outcome.unknown.isEmpty)
+        expect(outcome.deck.format == "狂野")
+        expect(outcome.deck.heroClass != nil)
+        expect(!names.isEmpty)
+    }
+
+    static func deckstringUnderlyingStructure() throws {
+        let code = "AAEBAZ/HAgKRvAK79wMOoQSRD+mwA7q2A9fOA633A42BBN2kBZWqBcSoBvyoBte6BtXBBtzzBgAA"
+        let decoded = try DecklistImporter.decodeDeckstring(code)
+        expect(decoded.version == 1)
+        expect(decoded.format == 1)
+        expect(decoded.heroes.count == 1)
+        expect(decoded.cards.reduce(0) { $0 + $1.count } == 30)
+        expect(decoded.cards.allSatisfy { $0.count == 1 || $0.count == 2 })
+    }
+
+    /// 卡组代码导出：原始代码保留，缺失代码时能按卡牌/职业/模式生成并可被重新解码。
+    static func deckExportRoundTrip() throws {
+        let code = "AAEBAZ/HAgKRvAK79wMOoQSRD+mwA7q2A9fOA633A42BBN2kBZWqBcSoBvyoBte6BtXBBtzzBgAA"
+        let imported = try DecklistImporter.importDeck(from: code)
+        expect(imported.deck.code == code)
+        expect(DecklistExporter.deckstring(for: imported.deck) == code)
+
+        // 文本导入：解析模式、生成代码
+        let text = """
+        ### 测试骑
+        # 职业：圣骑士
+        # 模式：狂野模式
+        #
+        # 2x (1) 银色侍从
+        # 1x (8) 提里奥·弗丁
+        """
+        let textOutcome = try DecklistImporter.importDeck(from: text)
+        expect(textOutcome.deck.format == "狂野")
+        expect(textOutcome.deck.code != nil)
+        expect(textOutcome.unknown.isEmpty)
+        let textDecoded = try DecklistImporter.decodeDeckstring(textOutcome.deck.code!)
+        expect(textDecoded.format == 1)
+        expect(textDecoded.cards.reduce(0) { $0 + $1.count } == 3)
+
+        // 去掉原始代码后，按当前卡牌重新生成；解码结果应与原卡组一致
+        var generated = imported.deck
+        generated.code = nil
+        guard let generatedCode = DecklistExporter.generatedDeckstring(for: generated) else {
+            fail("应能为 30 张卡组生成代码")
+            return
+        }
+        let original = try DecklistImporter.decodeDeckstring(code)
+        let roundTrip = try DecklistImporter.decodeDeckstring(generatedCode)
+        let originalCards = Dictionary(uniqueKeysWithValues: original.cards.map { ($0.dbfId, $0.count) })
+        let roundTripCards = Dictionary(uniqueKeysWithValues: roundTrip.cards.map { ($0.dbfId, $0.count) })
+        expect(roundTripCards == originalCards)
+        expect(roundTrip.format == original.format)
+
+        // 有未知卡牌时不应生成残缺代码
+        let broken = Deck(name: "坏卡组", heroClass: .paladin, cards: [DeckCardEntry(cardID: "NOT_A_REAL_CARD_XYZ", count: 1)])
+        expect(DecklistExporter.generatedDeckstring(for: broken) == nil)
+    }
+
+    static func textDeckImportWithHearthstoneExportFormat() throws {
+        let text = """
+        ### 报告骑
+        # 职业：圣骑士
+        # 模式：狂野模式
+        #
+        # 2x (1) 银色侍从
+        # 2x (1) 叫嚣的中士
+        # 2x (2) 护盾机器人
+        # 1x (8) 提里奥·弗丁
+        """
+        let outcome = try DecklistImporter.importDeck(from: text)
+        expect(outcome.deck.name == "报告骑")
+        expect(outcome.deck.heroClass == .paladin)
+        expect(outcome.deck.totalCards == 7)
+        expect(outcome.unknown.isEmpty)
+        let counts = outcome.deck.cardCounts
+        expect(counts["CORE_EX1_008"] == 2)
+        expect(counts["GVG_058"] == 2)
+        let tirionID = CardDB.shared.find(byName: "提里奥·弗丁")?.id ?? ""
+        expect(counts[tirionID] == 1)
+    }
+
+    static func textDeckImportSimpleLines() throws {
+        let text = """
+        2x 火球术
+        寒冰箭
+        1×（4）冰风雪人
+        """
+        let outcome = try DecklistImporter.importDeck(from: text, fallbackName: "法爷")
+        expect(outcome.deck.name == "法爷")
+        expect(outcome.deck.totalCards == 4)
+        let counts = outcome.deck.cardCounts
+        expect(counts["CORE_CS2_029"] == 2)
+        expect(counts["CORE_CS2_024"] == 1)
+        let yetiID = CardDB.shared.find(byName: "冰风雪人")?.id ?? ""
+        expect(counts[yetiID] == 1)
+        expect(outcome.deck.heroClass == .mage)
+    }
+
+    static func textDeckImportReportsUnknownCards() throws {
+        let outcome = try DecklistImporter.importDeck(from: "2x 不存在的卡牌\n2x 火球术")
+        print("UNKNOWN TEST:", outcome.unknown, outcome.deck.cards.map { ($0.cardID, $0.count) })
+        expect(outcome.unknown == ["不存在的卡牌"])
+        expect(outcome.deck.totalCards == 2)
+        expect(outcome.requestedCount == 4)
+    }
+
+    static func deckImportErrors() {
+        expectThrows(DeckImportError.self) {
+            try DecklistImporter.importDeck(from: "   ")
+        }
+        expectThrows((any Error).self) {
+            try DecklistImporter.importDeck(from: "完全不存在的卡组文本")
+        }
+        expectThrows((any Error).self) {
+            try DecklistImporter.importDeck(from: "AA" + String(repeating: "!!!!", count: 10))
+        }
+    }
+
+    // MARK: - Log config
+
+    // MARK: - Log locator
+
+    static func logLocatorUsesNewestSession() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("emberstone-locator-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: root) }
+        let oldSession = root.appendingPathComponent("Hearthstone_2026_12_16_13_02_02")
+        let newSession = root.appendingPathComponent("Hearthstone_2026_12_16_13_32_16")
+        try fm.createDirectory(at: oldSession, withIntermediateDirectories: true)
+        try fm.createDirectory(at: newSession, withIntermediateDirectories: true)
+        let oldLog = oldSession.appendingPathComponent("Power.log")
+        try "old game".write(to: oldLog, atomically: true, encoding: .utf8)
+
+        // 旧会话有 Power.log、新会话（炉石刚重启）还没写出日志：应等待新开局，不能沿用旧会话残留的旧对局
+        expect(LogLocator.findNewestPowerLog(in: root) == nil)
+
+        // 新会话写出 Power.log 后应切换到它（即使旧文件的修改时间因为时钟/拷贝更晚，也只认最新会话目录）
+        let newLog = newSession.appendingPathComponent("Power.log")
+        try "new game".write(to: newLog, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.modificationDate: Date().addingTimeInterval(3600)], ofItemAtPath: oldLog.path)
+        expect(LogLocator.findNewestPowerLog(in: root)?.standardizedFileURL == newLog.standardizedFileURL)
+
+        // 没有会话目录结构（自定义目录直接放 Power.log）时退回递归查找最新文件
+        let custom = root.appendingPathComponent("custom")
+        try fm.createDirectory(at: custom, withIntermediateDirectories: true)
+        let direct = custom.appendingPathComponent("Power.log")
+        try "custom".write(to: direct, atomically: true, encoding: .utf8)
+        expect(LogLocator.findNewestPowerLog(in: custom)?.standardizedFileURL == direct.standardizedFileURL)
+        expect(LogLocator.findNewestPowerLog(in: root.appendingPathComponent("missing")) == nil)
+    }
+
+    static func logLocatorFindsDecksLog() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("emberstone-decks-locator-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: root) }
+        let oldSession = root.appendingPathComponent("Hearthstone_2026_12_16_13_02_02")
+        let newSession = root.appendingPathComponent("Hearthstone_2026_12_16_13_32_16")
+        try fm.createDirectory(at: oldSession, withIntermediateDirectories: true)
+        try fm.createDirectory(at: newSession, withIntermediateDirectories: true)
+        let oldLog = oldSession.appendingPathComponent("Decks.log")
+        try "old decks".write(to: oldLog, atomically: true, encoding: .utf8)
+        // 新会话还没写 Decks.log：返回 nil，等待本次启动的游戏写出新日志
+        expect(LogLocator.findNewestDecksLog(in: root) == nil)
+        let newLog = newSession.appendingPathComponent("Decks.log")
+        try "new decks".write(to: newLog, atomically: true, encoding: .utf8)
+        expect(LogLocator.findNewestDecksLog(in: root)?.standardizedFileURL == newLog.standardizedFileURL)
+        // 自定义目录（无会话子目录）也支持
+        let custom = root.appendingPathComponent("custom")
+        try fm.createDirectory(at: custom, withIntermediateDirectories: true)
+        let direct = custom.appendingPathComponent("Decks.log")
+        try "custom".write(to: direct, atomically: true, encoding: .utf8)
+        expect(LogLocator.findNewestDecksLog(in: custom)?.standardizedFileURL == direct.standardizedFileURL)
+    }
+
+    static func logConfigMergePreservesOtherSections() throws {
+        let existing = """
+        [LoadingScreen]
+        LogLevel=1
+        FilePrinting=true
+
+        [Power]
+        LogLevel=0
+        FilePrinting=false
+        CustomKey=abc
+
+        [Zone]
+        LogLevel=1
+        """
+        let merged = LogConfigManager.mergedContent(existing: existing)
+        expect(merged.contains("[LoadingScreen]"))
+        expect(merged.contains("[Zone]"))
+        expect(merged.contains("CustomKey=abc"))
+        expect(!merged.contains("LogLevel=0"))
+        expect(merged.contains("FilePrinting=true"))
+        expect(merged.contains("Verbose=true"))
+        expect(merged.contains("[Decks]"))
+        let powerSections = LogConfigManager.parseSections(merged).filter { $0.name.lowercased() == "power" }
+        expect(powerSections.count == 1)
+        let deckSections = LogConfigManager.parseSections(merged).filter { $0.name.lowercased() == "decks" }
+        expect(deckSections.count == 1)
+
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("emberstone-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let cfg = tmp.appendingPathComponent("log.config")
+        expect(!LogConfigManager.isEnabled(configURL: cfg))
+        let changed = try LogConfigManager.enable(configURL: cfg)
+        expect(changed)
+        expect(LogConfigManager.isEnabled(configURL: cfg))
+        let changedAgain = try LogConfigManager.enable(configURL: cfg)
+        expect(!changedAgain)
+        let text = try String(contentsOf: cfg, encoding: .utf8)
+        expect(text.contains("[Power]"))
+        expect(text.contains("[Decks]"))
+        expect(LogConfigManager.isPowerEnabled(configURL: cfg))
+        expect(LogConfigManager.isDecksEnabled(configURL: cfg))
+        expect(LogConfigManager.isEnabled(configURL: cfg))
+    }
+
+    static func decksLogParserReadsCollectionAndStartedDeck() throws {
+        // 真实卡组代码：狂野暗牧 / 标准德鲁伊
+        let code = "AAEBAZ/HAgKRvAK79wMOoQSRD+mwA7q2A9fOA633A42BBN2kBZWqBcSoBvyoBte6BtXBBtzzBgAA"
+        let code2 = "AAECAZICCPIF+Az5DK6rAuC7ApS9AsnHApnTAgtAX/4BxAbkCLS7Asu8As+8At2+AqDNAofOAgA="
+        func line(_ payload: String) -> String {
+            "D 15:22:36.2015430 [Decks] \(payload)"
+        }
+        let parser = DecksLogParser()
+        let first = parser.feed([
+            line("CollectionManager.LogAllDeckStringsInCollection() - Deck Contents Received:"),
+            line("CollectionDeck.LogDeckStringInformation() - ### 自定义 潜行者"),
+            line("CollectionDeck.LogDeckStringInformation() - # Deck ID: 123456789"),
+            line("CollectionDeck.LogDeckStringInformation() - # \(code)"),
+            line("CollectionDeck.LogDeckStringInformation() - ### 自定义 德鲁伊"),
+            line("CollectionDeck.LogDeckStringInformation() - # Deck ID: 987654321"),
+            line("CollectionDeck.LogDeckStringInformation() - # \(code2)"),
+            line("CollectionManager.OnNetCacheReady"),
+        ])
+        expect(first.collectionDecks.count == 2)
+        expect(first.collectionDecks[0].id == "123456789")
+        expect(first.collectionDecks[0].name == "自定义 潜行者")
+        expect(first.collectionDecks[0].totalCards == 30)
+        expect(first.collectionDecks[0].code == code)
+        expect(first.collectionDecks[0].heroClass == .priest)
+        expect(first.collectionDecks[0].format == "狂野")
+        expect(first.collectionDecks[1].id == "987654321")
+        expect(first.collectionDecks[1].name == "自定义 德鲁伊")
+        expect(first.collectionDecks[1].totalCards == 30)
+        expect(first.collectionDecks[1].heroClass == .druid)
+        expect(first.collectionChanged)
+        expect(first.startedDeck == nil)
+        // 同一收藏卡组得到稳定 bridgeID（跨重启）
+        let bridge = first.collectionDecks[0].asDeck()
+        expect(bridge.externalID == "123456789")
+        expect(bridge.id == first.collectionDecks[0].bridgeID)
+        expect(bridge.totalCards == 30)
+
+        // 点击开始：Finding Game With Deck: 后面是本次要用的整套卡组
+        let started = parser.feed([
+            line("GameMgr.FindGame() - Finding Game With Deck:"),
+            line("CollectionDeck.LogDeckStringInformation() - ### 自定义 潜行者"),
+            line("CollectionDeck.LogDeckStringInformation() - # Deck ID: 123456789"),
+            line("CollectionDeck.LogDeckStringInformation() - # \(code)"),
+        ])
+        expect(started.startedDeck?.id == "123456789")
+        expect(started.startedKind == .constructed)
+        expect(started.startedSequence == 1)
+        expect(parser.selectedDeck?.id == "123456789")
+        expect(started.collectionDecks.count == 2)
+
+        // 保存卡组：Finished Editing Deck: 只更新同名 ID 的卡组，不增加重复项
+        let edited = parser.feed([
+            line("Decks.SaveDeck() - Finished Editing Deck:"),
+            line("CollectionDeck.LogDeckStringInformation() - ### 自定义 潜行者（改）"),
+            line("CollectionDeck.LogDeckStringInformation() - # Deck ID: 123456789"),
+            line("CollectionDeck.LogDeckStringInformation() - # \(code)"),
+        ])
+        expect(edited.collectionDecks.count == 2)
+        expect(edited.collectionDecks.first(where: { $0.id == "123456789" })?.name == "自定义 潜行者（改）")
+        expect(edited.startedDeck == nil)
+
+        // 竞技场：Starting Arena Game With Deck: 同样作为本次卡组，但不放进收藏列表
+        let arena = parser.feed([
+            line("DraftManager.FindGame() - Starting Arena Game With Deck:"),
+            line("CollectionDeck.LogDeckStringInformation() - ### 竞技场卡组"),
+            line("CollectionDeck.LogDeckStringInformation() - # Deck ID: 555"),
+            line("CollectionDeck.LogDeckStringInformation() - # \(code2)"),
+        ])
+        expect(arena.startedKind == .arena)
+        expect(arena.startedDeck?.id == "555")
+        expect(arena.startedSequence == 2)
+        expect(arena.collectionDecks.count == 2)
+
+        // 重新收到完整收藏：替换为新的列表
+        let replaced = parser.feed([
+            line("CollectionManager.LogAllDeckStringsInCollection() - Deck Contents Received:"),
+            line("CollectionDeck.LogDeckStringInformation() - ### 唯一卡组"),
+            line("CollectionDeck.LogDeckStringInformation() - # Deck ID: 1"),
+            line("CollectionDeck.LogDeckStringInformation() - # \(code)"),
+        ])
+        expect(replaced.collectionDecks.count == 1)
+        expect(replaced.collectionDecks[0].id == "1")
+        expect(replaced.collectionDecks[0].name == "唯一卡组")
+
+        // 三行被拆到两个批次里也能正确拼起来
+        let split = DecksLogParser()
+        _ = split.feed([
+            line("Deck Contents Received:"),
+            line("### 跨批次"),
+        ])
+        let merged = split.feed([
+            line("# Deck ID: 42"),
+            line("# \(code)"),
+        ])
+        expect(merged.collectionDecks.count == 1)
+        expect(merged.collectionDecks[0].id == "42")
+        expect(merged.collectionDecks[0].totalCards == 30)
+
+        // 文件切换/截断：清掉选中状态，但保留已读到的收藏列表
+        parser.resetStream()
+        expect(parser.selectedDeck == nil)
+        expect(parser.collectionDecks.count == 1)
+    }
+
+    /// 本地身份优先使用 DebugPrintGame 的初始 BattleTag，其次才退回提示/兜底；学到的账号可纠错。
+    static func localIdentityPrefersMetaBattleTagAndAccount() throws {
+        let state = GameLogState()
+        let local = Entity(id: 2)
+        local.playerID = 1
+        local.accountHi = 1
+        local.accountLo = 10
+        local.tags["CONTROLLER"] = "1"
+        local.tags["PLAYER_ID"] = "1"
+        local.tags["CARDTYPE"] = "PLAYER"
+        let opponent = Entity(id: 3)
+        opponent.playerID = 2
+        opponent.accountHi = 1
+        opponent.accountLo = 20
+        opponent.tags["CONTROLLER"] = "2"
+        opponent.tags["PLAYER_ID"] = "2"
+        opponent.tags["CARDTYPE"] = "PLAYER"
+        state.entities[2] = local
+        state.entities[3] = opponent
+        state.playerEntityIDs = [2, 3]
+
+        // 只有 DebugPrintGame 中本地显示真实 BattleTag，对手是 UNKNOWN
+        state.metaPlayerNames[2] = "TestPlayer#1234"
+        expect(state.namedPlayerEntityID == 2)
+        expect(state.resolvedLocalPlayerEntityID() == 2)
+        expect(!state.localPlayerIsAmbiguous)
+        expect(state.localIdentitySource == .namedPlayer)
+
+        // 对手的 BattleTag 在换牌抉择里后出现：不参与「谁有真实名字」的身份判断
+        state.playerNames[2] = "TestPlayer#1234"
+        state.playerNames[3] = "含光流水#5171"
+        expect(state.namedPlayerEntityID == 2)
+        expect(state.resolvedLocalPlayerEntityID() == 2)
+
+        // 两个初始名字都已知时不靠名字猜，退回 PlayerID=1（实体 2）
+        state.metaPlayerNames[3] = "含光流水#5171"
+        expect(state.namedPlayerEntityID == nil)
+        expect(state.resolvedLocalPlayerEntityID() == 2)
+
+        // 学到的本地账号可以覆盖一个错误的换牌提示
+        state.metaPlayerNames.removeAll()
+        state.playerNames.removeAll()
+        state.localPlayerHint = 3
+        state.preferredLocalAccountHi = 1
+        state.preferredLocalAccountLo = 20
+        expect(state.preferredLocalPlayerEntity()?.id == 3)
+        expect(state.resolvedLocalPlayerEntityID() == 3)
+        expect(state.localIdentitySource == .preferredAccount)
+        expect(!state.localPlayerIsAmbiguous)
+
+        // 悬浮窗显示的账号 / 名字
+        let snap = PlayerSnapshot(
+            id: 2, isLocal: true, name: "TestPlayer#1234", accountHi: 1, accountLo: 123456789,
+            heroCardID: nil, heroClass: .druid, health: 30, maxHealth: 30, armor: 0, heroAttack: 0,
+            mana: 0, maxMana: 0, overloaded: 0, handCount: 0, deckCount: 30, fatigue: 0,
+            isCurrent: false, isFirst: false, playState: "PLAYING"
+        )
+        expect(snap.accountID == "123456789")
+        expect(snap.realName == "TestPlayer#1234")
+        let unknown = PlayerSnapshot(
+            id: 3, isLocal: false, name: "对手", accountHi: 1, accountLo: 1701495498,
+            heroCardID: nil, heroClass: .rogue, health: 30, maxHealth: 30, armor: 0, heroAttack: 0,
+            mana: 0, maxMana: 0, overloaded: 0, handCount: 0, deckCount: 30, fatigue: 0,
+            isCurrent: false, isFirst: false, playState: "PLAYING"
+        )
+        expect(unknown.accountID == "1701495498")
+        expect(unknown.realName == nil)
+    }
+
+    /// DebugPrintGame 中对手是占位名 UNKNOWN HUMAN PLAYER 时，不能算作「有名字」。
+    /// 本地是后手（PlayerID=2）时，否则会退回 PlayerID=1 把双方读反。
+    static func localIdentityIgnoresUnknownMetaPlayerName() throws {
+        func line(_ payload: String, logger: String = "GameState.DebugPrintPower()") -> String {
+            "D 12:00:00.000 \(logger) - \(payload)"
+        }
+        let parser = PowerLogParser()
+        parser.feed([
+            line("CREATE_GAME"),
+            line("    GameEntity EntityID=1"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=1697583380]"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=123456789]"),
+            line("GameType=GT_RANKED", logger: "GameState.DebugPrintGame()"),
+            line("PlayerID=1, PlayerName=UNKNOWN HUMAN PLAYER", logger: "GameState.DebugPrintGame()"),
+            line("PlayerID=2, PlayerName=TestPlayer丨TestName#1234", logger: "GameState.DebugPrintGame()"),
+        ])
+        expect(parser.game.metaPlayerNames[2] == nil, "占位名不能写入 metaPlayerNames")
+        expect(parser.game.metaPlayerNames[3] == "TestPlayer丨TestName#1234")
+        expect(parser.game.namedPlayerEntityID == 3)
+        expect(parser.game.localIdentitySource == .namedPlayer)
+        expect(parser.game.resolvedLocalPlayerEntityID() == 3)
+
+        // 即使换牌提示错误地指向 PlayerID=1，真实 BattleTag 的优先级仍然更高。
+        parser.game.localPlayerHint = 2
+        expect(parser.game.resolvedLocalPlayerEntityID() == 3)
+
+        // 本地账号保存后，下一局可以直接锁定我方。
+        parser.setPreferredLocalAccount(hi: 1, lo: 123456789)
+        expect(parser.game.preferredLocalPlayerEntity()?.id == 3)
+    }
+
+    /// 对战开始时效果把一张隐藏牌放进对手牌库（莱恩国王），应被记录并能还原卡牌身份。
+    static func startOfGameTriggerTracksHiddenDeckCard() throws {
+        func line(_ payload: String) -> String {
+            "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)"
+        }
+        let parser = PowerLogParser()
+        parser.feed([
+            line("CREATE_GAME"),
+            line("    GameEntity EntityID=1"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=10]"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=20]"),
+            line("    FULL_ENTITY - Creating ID=13 CardID="),
+            line("    SHOW_ENTITY - Updating Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=13 zone=DECK zonePos=0 cardId= player=1] CardID=TIME_875t"),
+            line("        tag=CONTROLLER value=1"),
+            line("        tag=ZONE value=DECK"),
+            line("        tag=ENTITY_ID value=13"),
+            line("    BLOCK_START BlockType=TRIGGER Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=13 zone=DECK zonePos=0 cardId= player=1] EffectCardId=List TriggerKeyword=START_OF_GAME_KEYWORD"),
+            line("        FULL_ENTITY - Creating ID=77 CardID="),
+            line("        tag=ZONE value=DECK"),
+            line("        tag=CONTROLLER value=2"),
+            line("        tag=ENTITY_ID value=77"),
+            line("    BLOCK_END"),
+        ])
+        expect(parser.game.startOfGameEvents.count == 1)
+        guard let ev = parser.game.startOfGameEvents.first else { return }
+        expect(ev.triggerEntityID == 13)
+        expect(ev.ownerPlayerID == 1)
+        expect(ev.targetPlayerID == 2)
+        expect(ev.targetDeckEntityIDs == [77])
+        expect(ev.cardID == "TIME_875t")
+        expect(parser.game.hiddenCardTriggerEntityID[77] == 13)
+        guard let hidden = parser.game.entities[77] else { fail("缺少隐藏牌实体"); return }
+        expect(parser.game.effectiveCardID(for: hidden) == "TIME_875t")
+    }
+
+    /// 复制牌揭示原牌身份：拟态复制对手抽到的隐藏牌后，原牌应显示真实卡牌。
+    static func copiedCardRevealsSource() throws {
+        func line(_ payload: String) -> String {
+            "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)"
+        }
+        let parser = PowerLogParser()
+        parser.feed([
+            line("CREATE_GAME"),
+            line("    GameEntity EntityID=1"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=10]"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=20]"),
+            line("    FULL_ENTITY - Creating ID=71 CardID="),
+            line("        tag=ZONE value=DECK"),
+            line("        tag=CONTROLLER value=2"),
+            line("    FULL_ENTITY - Creating ID=151 CardID=TIME_064"),
+            line("        tag=ZONE value=HAND"),
+            line("        tag=CONTROLLER value=1"),
+            line("    TAG_CHANGE Entity=151 tag=COPIED_FROM_ENTITY_ID value=71"),
+        ])
+        expect(parser.game.entities[151]?.cardID == "TIME_064")
+        expect(parser.game.entities[71]?.cardID == "TIME_064", "复制牌应把被复制的隐藏原牌也标记为已知")
+    }
+
+    /// 快照层：对战开始时→对手牌库已知牌、复制事件、全局效果、对手已知手牌。
+    static func snapshotTracksEffectsAndKnownDeck() throws {
+        func line(_ payload: String) -> String {
+            "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)"
+        }
+        let parser = PowerLogParser()
+        parser.setPreferredLocalAccount(hi: 1, lo: 20)
+        parser.feed([
+            line("CREATE_GAME"),
+            line("    GameEntity EntityID=1"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=20]"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=10]"),
+            line("FULL_ENTITY - Creating ID=13 CardID=TIME_875t"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=ZONE value=DECK"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("    tag=START_OF_GAME_KEYWORD value=1"),
+            line("BLOCK_START BlockType=TRIGGER Entity=[entityName=莱恩国王 id=13 zone=DECK zonePos=0 cardId=TIME_875t player=1] EffectCardId=List TriggerKeyword=START_OF_GAME_KEYWORD"),
+            line("    FULL_ENTITY - Creating ID=77 CardID="),
+            line("        tag=ZONE value=DECK"),
+            line("        tag=CONTROLLER value=2"),
+            line("        tag=ENTITY_ID value=77"),
+            line("    TAG_CHANGE Entity=13 tag=ZONE value=SETASIDE"),
+            line("BLOCK_END"),
+            line("FULL_ENTITY - Creating ID=71 CardID="),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=2"),
+            line("FULL_ENTITY - Creating ID=151 CardID=TIME_064"),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("FULL_ENTITY - Creating ID=23 CardID=EDR_522"),
+            line("    tag=ZONE value=GRAVEYARD"),
+            line("    tag=CONTROLLER value=1"),
+            line("TAG_CHANGE Entity=151 tag=COPIED_FROM_ENTITY_ID value=71"),
+            line("TAG_CHANGE Entity=151 tag=CREATOR value=23"),
+            line("TAG_CHANGE Entity=151 tag=CREATOR_DBID value=114508"),
+            line("FULL_ENTITY - Creating ID=201 CardID=TIME_064"),
+            line("    tag=ZONE value=PLAY"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("FULL_ENTITY - Creating ID=202 CardID=BE_EVENT_108"),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=SPELL"),
+            line("TAG_CHANGE Entity=202 tag=ZONE value=PLAY"),
+            line("TAG_CHANGE Entity=202 tag=ZONE value=GRAVEYARD"),
+            line("TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY"),
+        ])
+        guard let snap = parser.snapshot() else { fail("应生成快照"); return }
+        expect(snap.startOfGameEffects.count == 1)
+        let start = snap.startOfGameEffects.first
+        expect(start?.name == "莱恩国王")
+        expect(start?.ownerIsLocal == true)
+        expect(start?.targetIsOpponentDeck == true)
+        expect(start?.hiddenEntityIDs == [77])
+        expect(snap.opponentKnownDeck.contains { $0.cardID == "TIME_875t" }, "对手牌库应出现莱恩国王")
+        expect(snap.opponentKnownHand.contains { $0.cardID == "TIME_064" }, "拟态复制的原牌应让对手手牌变成已知")
+        expect(snap.copyEvents.contains { $0.creatorName == "拟态" && $0.cardID == "TIME_064" })
+        expect(snap.copyEvents.allSatisfy { !$0.sourceOwnerIsLocal && $0.destinationOwnerIsLocal })
+        expect(snap.globalEffects.contains { $0.cardID == "TIME_064" && $0.kind == .aura })
+        expect(snap.globalEffects.contains { $0.cardID == "BE_EVENT_108" && $0.kind == .persistent })
+        expect(!snap.globalEffects.contains { $0.cardID == "BE_017" }, "恩佐斯的自身减费不应被误判为全局效果")
+    }
+
+    /// 选牌页 OCR 名称与收藏卡组名的容错匹配（含“德普伊”这类识别误差）。
+    static func deckSelectionScreenNameMatching() throws {
+        let candidates = ["古神之血", "自定义 恶魔猎手", "自定义 潜行者", "自定义 德鲁伊2"]
+        expect(DeckSelectionMatch.bestCandidateIndex(
+            ocrLines: ["开始", "自定义 德普伊2", "获胜局数：640/1000"],
+            candidates: candidates
+        ) == 3)
+        expect(DeckSelectionMatch.bestCandidateIndex(
+            ocrLines: ["开始", "自定义潜行者"],
+            candidates: candidates
+        ) == 2)
+        expect(DeckSelectionMatch.bestCandidateIndex(
+            ocrLines: ["开始", "自定义 恶魔猎手"],
+            candidates: candidates
+        ) == 1)
+        expect(DeckSelectionMatch.bestCandidateIndex(
+            ocrLines: ["开始", "奖励", "获胜局数：640/1000"],
+            candidates: candidates
+        ) == nil)
+        expect(DeckSelectionMatch.normalize("自定义 潜行者") == "自定义潜行者")
+    }
+
+    /// 正式回合后的本地抉择可能选中对手的随从，不能再据此把本地玩家认成对手。
+    static func postMulliganChoiceDoesNotFlipLocal() throws {
+        func line(_ payload: String, logger: String = "GameState.DebugPrintPower()") -> String {
+            "D 12:00:00.000 \(logger) - \(payload)"
+        }
+        func setup(step: String, chosenController: Int) -> PowerLogParser {
+            let parser = PowerLogParser()
+            parser.feed([
+                line("CREATE_GAME"),
+                line("    GameEntity EntityID=1"),
+                line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=10]"),
+                line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=20]"),
+                line("FULL_ENTITY - Creating ID=4 CardID="),
+                line("    tag=CONTROLLER value=\(chosenController)"),
+                line("    tag=ZONE value=PLAY"),
+                line("    tag=ENTITY_ID value=4"),
+                line("TAG_CHANGE Entity=GameEntity tag=STEP value=\(step)"),
+            ])
+            return parser
+        }
+        func choose(_ parser: PowerLogParser, controller: Int) {
+            parser.feed([
+                "D 12:00:00.000 GameState.SendChoices() - id=1 ChoiceType=MULLIGAN",
+                "D 12:00:00.000 GameState.SendChoices() -   m_chosenEntities[0]=[entityName=水黾 id=4 zone=PLAY zonePos=1 cardId=BE_002 player=\(controller)]",
+            ])
+        }
+
+        let midGame = setup(step: "MAIN_ACTION", chosenController: 2)
+        choose(midGame, controller: 2)
+        expect(midGame.game.localPlayerHint == nil, "正式回合后选中对手随从不能改写本地身份")
+
+        let mulligan = setup(step: "BEGIN_MULLIGAN", chosenController: 1)
+        choose(mulligan, controller: 1)
+        expect(mulligan.game.localPlayerHint == 2, "换牌阶段选自己的手牌仍可锁定本地玩家")
+    }
+
+    // MARK: - Demo log / parser (end to end)
+
+    static func demoScriptHasNoBuilderWarnings() {
+        let script = DemoScript.standard()
+        expect(script.builderWarnings.isEmpty)
+        expect(script.deck.totalCards == 30)
+        expect(script.steps.count > 10)
+        let totalLines = script.steps.reduce(0) { $0 + $1.lines.count }
+        expect(totalLines > 300)
+        if ProcessInfo.processInfo.environment["EMBER_DUMP"] != nil {
+            try? script.steps.flatMap { $0.lines }.joined(separator: "\n").write(toFile: "/tmp/ember_demo.log", atomically: true, encoding: .utf8)
+        }
+        print("DEMO WARNINGS:", script.builderWarnings, "steps:", script.steps.count, "lines:", totalLines)
+    }
+
+    static func demoGameFullParse() {
+        let script = DemoScript.standard()
+        let parser = PowerLogParser()
+        var snapshots: [GameSnapshot] = []
+        for step in script.steps {
+            parser.feed(step.lines)
+            if let snap = parser.snapshot() { snapshots.append(snap) }
+        }
+        guard let final = snapshots.last else { fail("没有生成快照"); return }
+
+        print("FINAL SNAPSHOT: phase=\(final.phase) turn=\(final.turn) result=\(final.result) localHP=\(final.local.health) oppHP=\(final.opponent.health) localMana=\(final.local.mana)/\(final.local.maxMana) remaining=\(final.remainingCount) drawn=\(final.drawnCount) hand=\(final.hand.map { $0.name }) handCount=\(final.local.handCount) oppDeck=\(final.opponent.deckCount) oppHand=\(final.opponent.handCount) drawnGroups=\(final.drawnCards.map { "\($0.name)x\($0.count):\($0.status)" }) played=\(final.opponentPlayed.map { "\($0.name)@\($0.turn)" }) secrets=\(final.opponentSecrets.map { "\($0.name):\($0.isActive)@\($0.turn)" }) localBoard=\(final.localBoard.map { "\($0.name) \($0.attack)/\($0.health)" }) oppBoard=\(final.opponentBoard.map { "\($0.name) \($0.attack)/\($0.health)" })")
+
+        expect(final.phase == .ended)
+        expect(final.result == .win)
+        expect(final.turn == 21)
+        expect(final.initialDeckCount == 30)
+        expect(final.remainingCount + final.drawnCount == 30)
+        expect(final.local.heroClass == .paladin)
+        expect(final.opponent.heroClass == .mage)
+        expect(final.local.name == "余烬旅人")
+        expect(final.opponent.name == "霜语者")
+        expect(final.local.health == 24)
+        expect(final.opponent.health == 0)
+        expect(final.hand.count == 2)
+        expect(final.hand.contains { $0.name == "奥尔多卫士" })
+        expect(final.hand.contains { $0.name == "列王守卫" })
+        expect(final.local.handCount == 2)
+        expect(final.remainingCount == 16)
+        expect(final.opponentSecrets.count == 1)
+        expect(final.opponentSecrets.first?.name == "法术反制")
+        expect(final.opponentSecrets.first?.isActive == false)
+        expect(final.opponentSecrets.first?.turn == 6)
+        expect(!final.opponentPlayed.contains { $0.cardID == "CORE_EX1_287" })
+        expect(final.opponent.deckCount == 12)
+
+        let playedNames = Set(final.opponentPlayed.map { $0.cardID })
+        expect(playedNames.contains("NEW1_012"))
+        expect(playedNames.contains("CORE_CS2_029"))
+        expect(playedNames.contains("CORE_CS2_032"))
+        expect(playedNames.contains("CORE_CS2_023"))
+        expect(!final.opponentPlayed.contains { $0.cardID == "GAME_005" })
+
+        expect(final.localBoard.contains { $0.cardID == "CORE_OG_229" && $0.attack == 8 && $0.health == 8 })
+        expect(final.opponentBoard.contains { $0.cardID == "CORE_NEW1_020" })
+        expect(final.opponentBoard.count == 2)
+        expect(final.localBoard.count == 3)
+    }
+
+    static func demoMidGameStates() {
+        let script = DemoScript.standard()
+        let parser = PowerLogParser()
+
+        // 初始阶段：还没发牌时，初始牌库已经能识别
+        parser.feed(script.steps[0].lines)
+        guard let setupSnap = parser.snapshot() else { fail("setup 快照为空"); return }
+        expect(setupSnap.phase == .mulligan)
+        expect(setupSnap.remainingCount == 30)
+        expect(setupSnap.opponent.deckCount == 30)
+        expect(setupSnap.local.handCount == 0)
+        expect(!setupSnap.local.isCurrent)
+
+        // 换牌结束
+        parser.feed(script.steps[1].lines)
+        guard let mulliganSnap = parser.snapshot() else { fail("mulligan 快照为空"); return }
+        expect(mulliganSnap.phase == .playing)
+        expect(mulliganSnap.hand.count == 3)
+        expect(mulliganSnap.hand.contains { $0.cardID == "NEW1_019" })
+        expect(!mulliganSnap.hand.contains { $0.cardID == "CORE_CS2_097" })
+        expect(mulliganSnap.remainingCount == 27)
+        expect(mulliganSnap.opponent.handCount == 5)
+        expect(mulliganSnap.opponentKnownHand.count == 1)
+        expect(mulliganSnap.opponentKnownHand.first?.isCoin == true)
+        expect(mulliganSnap.local.name == "余烬旅人")
+        expect(mulliganSnap.opponent.name == "霜语者")
+
+        // 第 1 回合：打出银色侍从
+        parser.feed(script.steps[2].lines)
+        guard let t1 = parser.snapshot() else { fail("T1 快照为空"); return }
+        expect(t1.turn == 1)
+        expect(t1.phase == .playing)
+        expect(t1.isLocalTurn)
+        expect(t1.localBoard.count == 1)
+        expect(t1.localBoard.first?.name == "银色侍从")
+        expect(t1.localBoard.first?.keywords.divineShield == true)
+        expect(t1.local.maxMana == 1)
+        expect(t1.local.mana == 0)
+        expect(t1.remainingCount == 26)
+        expect(t1.hand.count == 3)
+        expect(t1.local.deckCount == t1.remainingCount)
+
+        // 推进到第 8 回合开始（第 7 回合的法术反制已经触发）
+        var stepIndex = 3
+        while stepIndex < script.steps.count {
+            parser.feed(script.steps[stepIndex].lines)
+            stepIndex += 1
+            if let snap = parser.snapshot(), snap.turn == 8 { break }
+        }
+        guard let afterT7 = parser.snapshot() else { fail("T7 快照为空"); return }
+        print("AFTER T7: turn=\(afterT7.turn) secrets=\(afterT7.opponentSecrets.map { "\($0.name):\($0.isActive)" }) localHP=\(afterT7.local.health) drawn=\(afterT7.drawnCards.map { "\($0.name):\($0.status)" }) played=\(afterT7.opponentPlayed.map { $0.name }) boardL=\(afterT7.localBoard.map { "\($0.name) \($0.attack)/\($0.health)" }) boardO=\(afterT7.opponentBoard.map { "\($0.name) \($0.attack)/\($0.health)" })")
+        expect(afterT7.turn == 8)
+        expect(afterT7.opponentSecrets.count == 1)
+        expect(afterT7.opponentSecrets.first?.isActive == false)
+        expect(afterT7.local.health == 27)
+        expect(afterT7.drawnCards.contains { $0.cardID == "CORE_CS2_093" && $0.status == "已阵亡" })
+
+        // 推进到第 13 回合开始（第 12 回合的寒冰箭已经命中）
+        while stepIndex < script.steps.count {
+            parser.feed(script.steps[stepIndex].lines)
+            stepIndex += 1
+            if let snap = parser.snapshot(), snap.turn == 13 { break }
+        }
+        guard let afterT12 = parser.snapshot() else { fail("T12 快照为空"); return }
+        print("AFTER T12: turn=\(afterT12.turn) localHP=\(afterT12.local.health) hand=\(afterT12.hand.map { $0.name }) secrets=\(afterT12.opponentSecrets.map { "\($0.name):\($0.isActive)" })")
+        expect(afterT12.turn == 13)
+        expect(afterT12.local.health == 24)
+        expect(afterT12.hand.count == 1)
+        expect(afterT12.hand.contains { $0.cardID == "CORE_EX1_382" })
+        expect(afterT12.opponentSecrets.first?.isActive == false)
+
+        // 第 13 回合：王者祝福后的军需官与水元素交换
+        guard let t13 = parser.snapshot() else { fail("T13 快照为空"); return }
+        print("T13: boardL=\(t13.localBoard.map { "\($0.name) \($0.attack)/\($0.health) max\($0.maxHealth) \($0.keywords.badges)" }) boardO=\(t13.opponentBoard.map { "\($0.name) \($0.attack)/\($0.health)" })")
+        expect(t13.turn == 13)
+        expect(t13.isLocalTurn)
+        expect(!t13.opponentBoard.contains { $0.cardID == "CORE_CS2_033" })
+        expect(t13.localBoard.contains { $0.cardID == "GVG_060" && $0.attack == 6 && $0.health == 2 && $0.maxHealth == 9 })
+        expect(t13.localBoard.contains { $0.cardID == "CORE_CS2_088" && $0.keywords.taunt })
+    }
+
+    // MARK: - Low level parser behaviour
+
+    static func pendingPlayerNameTagsBeforeResolution() {
+        let log = """
+        D 10:00:00.0000000 GameState.DebugPrintPower() - CREATE_GAME
+        D 10:00:00.0000001 GameState.DebugPrintPower() -     GameEntity EntityID=1
+        D 10:00:00.0000002 GameState.DebugPrintPower() -         tag=TURN value=1
+        D 10:00:00.0000003 GameState.DebugPrintPower() -         tag=STEP value=BEGIN_MULLIGAN
+        D 10:00:00.0000004 GameState.DebugPrintPower() -         tag=STATE value=RUNNING
+        D 10:00:00.0000005 GameState.DebugPrintPower() -     Player EntityID=2 PlayerID=1 GameAccountId=[hi=7 lo=8]
+        D 10:00:00.0000006 GameState.DebugPrintPower() -         tag=PLAYSTATE value=PLAYING
+        D 10:00:00.0000007 GameState.DebugPrintPower() -         tag=CARDTYPE value=PLAYER
+        D 10:00:00.0000008 GameState.DebugPrintPower() -     Player EntityID=3 PlayerID=2 GameAccountId=[hi=0 lo=0]
+        D 10:00:00.0000009 GameState.DebugPrintPower() -         tag=PLAYSTATE value=PLAYING
+        D 10:00:00.0000010 GameState.DebugPrintPower() -         tag=CARDTYPE value=PLAYER
+        D 10:00:00.0000011 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=4 CardID=CORE_EX1_008
+        D 10:00:00.0000012 GameState.DebugPrintPower() -         tag=ZONE value=DECK
+        D 10:00:00.0000013 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+        D 10:00:00.0000014 GameState.DebugPrintPower() -         tag=CARDTYPE value=MINION
+        D 10:00:00.0000015 GameState.DebugPrintPower() -         tag=HEALTH value=1
+        D 10:00:00.0000016 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=5 CardID=
+        D 10:00:00.0000017 GameState.DebugPrintPower() -         tag=ZONE value=DECK
+        D 10:00:00.0000018 GameState.DebugPrintPower() -         tag=CONTROLLER value=2
+        D 10:00:00.0000019 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=6 CardID=HERO_04
+        D 10:00:00.0000020 GameState.DebugPrintPower() -         tag=ZONE value=PLAY
+        D 10:00:00.0000021 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+        D 10:00:00.0000022 GameState.DebugPrintPower() -         tag=CARDTYPE value=HERO
+        D 10:00:00.0000023 GameState.DebugPrintPower() -         tag=HEALTH value=30
+        D 10:00:00.0000024 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=7 CardID=HERO_08
+        D 10:00:00.0000025 GameState.DebugPrintPower() -         tag=ZONE value=PLAY
+        D 10:00:00.0000026 GameState.DebugPrintPower() -         tag=CONTROLLER value=2
+        D 10:00:00.0000027 GameState.DebugPrintPower() -         tag=CARDTYPE value=HERO
+        D 10:00:00.0000028 GameState.DebugPrintPower() -         tag=HEALTH value=30
+        D 10:00:00.0000029 GameState.DebugPrintPower() - TAG_CHANGE Entity=[name=我 id=2 zone=PLAY zonePos=0 cardId= player=1] tag=HERO_ENTITY value=6
+        D 10:00:00.0000030 GameState.DebugPrintPower() - TAG_CHANGE Entity=[name=你 id=3 zone=PLAY zonePos=0 cardId= player=2] tag=HERO_ENTITY value=7
+        D 10:00:00.0000031 GameState.DebugPrintPower() - TAG_CHANGE Entity=我 tag=RESOURCES value=2
+        D 10:00:00.0000032 GameState.DebugPrintPower() - TAG_CHANGE Entity=你 tag=RESOURCES value=1
+        D 10:00:00.0000033 GameState.DebugPrintPower() - TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY
+        D 10:00:00.0000034 GameState.DebugPrintPower() - TAG_CHANGE Entity=[name=我 id=2 zone=PLAY zonePos=0 cardId= player=1] tag=CURRENT_PLAYER value=1
+        D 10:00:00.0001000 GameState.DebugPrintEntityChoices() - id=7 Player=[name=我 id=2 zone=PLAY zonePos=0 cardId= player=1] TaskList=9 ChoiceType=MULLIGAN CountMin=0 CountMax=3
+        D 10:00:00.0002000 GameState.DebugPrintEntityChoices() - id=8 Player=[name=你 id=3 zone=PLAY zonePos=0 cardId= player=2] TaskList=9 ChoiceType=MULLIGAN CountMin=0 CountMax=3
+        """
+        let parser = PowerLogParser()
+        parser.feed(log.split(separator: "\n").map(String.init))
+        guard let snap = parser.snapshot() else { fail("快照为空"); return }
+        expect(snap.local.name == "我")
+        expect(snap.opponent.name == "你")
+        expect(snap.local.mana == 2)
+        expect(snap.opponent.mana == 1)
+        expect(snap.local.heroClass == .paladin)
+        expect(snap.opponent.heroClass == .mage)
+        expect(snap.phase == .playing)
+        expect(snap.isLocalTurn)
+        expect(snap.initialDeckCount == 1)
+        expect(snap.remainingCount == 1)
+        expect(snap.opponent.deckCount == 1)
+    }
+
+    static func mulliganReturnClearsDrawnMark() {
+        let parser = PowerLogParser()
+        let base = """
+        D 10:00:00.0000000 GameState.DebugPrintPower() - CREATE_GAME
+        D 10:00:00.0000001 GameState.DebugPrintPower() -     GameEntity EntityID=1
+        D 10:00:00.0000002 GameState.DebugPrintPower() -         tag=TURN value=1
+        D 10:00:00.0000003 GameState.DebugPrintPower() -         tag=STEP value=BEGIN_MULLIGAN
+        D 10:00:00.0000004 GameState.DebugPrintPower() -         tag=STATE value=RUNNING
+        D 10:00:00.0000005 GameState.DebugPrintPower() -     Player EntityID=2 PlayerID=1 GameAccountId=[hi=7 lo=8]
+        D 10:00:00.0000006 GameState.DebugPrintPower() -         tag=PLAYSTATE value=PLAYING
+        D 10:00:00.0000007 GameState.DebugPrintPower() -     Player EntityID=3 PlayerID=2 GameAccountId=[hi=0 lo=0]
+        D 10:00:00.0000008 GameState.DebugPrintPower() -         tag=PLAYSTATE value=PLAYING
+        D 10:00:00.0000009 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=4 CardID=CORE_EX1_008
+        D 10:00:00.0000010 GameState.DebugPrintPower() -         tag=ZONE value=DECK
+        D 10:00:00.0000011 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+        D 10:00:00.0000012 GameState.DebugPrintPower() -         tag=CARDTYPE value=MINION
+        D 10:00:00.0000013 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=5 CardID=CORE_EX1_008
+        D 10:00:00.0000014 GameState.DebugPrintPower() -         tag=ZONE value=DECK
+        D 10:00:00.0000015 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+        D 10:00:00.0000016 GameState.DebugPrintPower() -         tag=CARDTYPE value=MINION
+        D 10:00:00.0000017 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=6 CardID=HERO_04
+        D 10:00:00.0000018 GameState.DebugPrintPower() -         tag=ZONE value=PLAY
+        D 10:00:00.0000019 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+        D 10:00:00.0000020 GameState.DebugPrintPower() -         tag=CARDTYPE value=HERO
+        D 10:00:00.0000021 GameState.DebugPrintPower() -         tag=HEALTH value=30
+        D 10:00:00.0000022 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=7 CardID=HERO_08
+        D 10:00:00.0000023 GameState.DebugPrintPower() -         tag=ZONE value=PLAY
+        D 10:00:00.0000024 GameState.DebugPrintPower() -         tag=CONTROLLER value=2
+        D 10:00:00.0000025 GameState.DebugPrintPower() -         tag=CARDTYPE value=HERO
+        D 10:00:00.0000026 GameState.DebugPrintPower() -         tag=HEALTH value=30
+        D 10:00:00.0000027 GameState.DebugPrintPower() - TAG_CHANGE Entity=[name=我 id=2 zone=PLAY zonePos=0 cardId= player=1] tag=HERO_ENTITY value=6
+        D 10:00:00.0000028 GameState.DebugPrintPower() - TAG_CHANGE Entity=[name=你 id=3 zone=PLAY zonePos=0 cardId= player=2] tag=HERO_ENTITY value=7
+        D 10:00:00.0000029 GameState.DebugPrintPower() - TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY
+        D 10:00:00.0000030 GameState.DebugPrintPower() - TAG_CHANGE Entity=[name=我 id=2 zone=PLAY zonePos=0 cardId= player=1] tag=CURRENT_PLAYER value=1
+        D 10:00:00.0000031 GameState.DebugPrintPower() - TAG_CHANGE Entity=[name=银色侍从 id=4 zone=DECK zonePos=0 cardId=CORE_EX1_008 player=1] tag=ZONE value=HAND
+        D 10:00:00.0000032 GameState.DebugPrintPower() - TAG_CHANGE Entity=[name=银色侍从 id=4 zone=HAND zonePos=1 cardId=CORE_EX1_008 player=1] tag=ZONE_POSITION value=1
+        """
+        parser.feed(base.split(separator: "\n").map(String.init))
+        guard let s1 = parser.snapshot() else { fail("s1"); return }
+        expect(s1.remainingCount == 1)
+        expect(s1.hand.count == 1)
+        expect(s1.local.handCount == 1)
+
+        parser.feed(["D 10:00:00.0000033 GameState.DebugPrintPower() - TAG_CHANGE Entity=[name=银色侍从 id=4 zone=HAND zonePos=1 cardId=CORE_EX1_008 player=1] tag=ZONE value=DECK"])
+        guard let s2 = parser.snapshot() else { fail("s2"); return }
+        expect(s2.remainingCount == 2)
+        expect(s2.hand.count == 0)
+        expect(s2.drawnCount == 0)
+        expect(s2.local.handCount == 0)
+
+        parser.feed(["D 10:00:00.0000034 GameState.DebugPrintPower() - TAG_CHANGE Entity=[name=银色侍从 id=4 zone=DECK zonePos=0 cardId=CORE_EX1_008 player=1] tag=ZONE value=HAND"])
+        guard let s3 = parser.snapshot() else { fail("s3"); return }
+        expect(s3.remainingCount == 1)
+        expect(s3.hand.count == 1)
+        expect(s3.drawnCount == 1)
+        expect(s3.drawnCards.first?.status == "手牌中")
+    }
+
+    static func gameEndByConcede() {
+        let log = """
+        D 10:00:00.0000000 GameState.DebugPrintPower() - CREATE_GAME
+        D 10:00:00.0000001 GameState.DebugPrintPower() -     GameEntity EntityID=1
+        D 10:00:00.0000002 GameState.DebugPrintPower() -         tag=TURN value=4
+        D 10:00:00.0000003 GameState.DebugPrintPower() -         tag=STEP value=MAIN_READY
+        D 10:00:00.0000004 GameState.DebugPrintPower() -         tag=STATE value=RUNNING
+        D 10:00:00.0000005 GameState.DebugPrintPower() -     Player EntityID=2 PlayerID=1 GameAccountId=[hi=7 lo=8]
+        D 10:00:00.0000006 GameState.DebugPrintPower() -         tag=PLAYSTATE value=PLAYING
+        D 10:00:00.0000007 GameState.DebugPrintPower() -     Player EntityID=3 PlayerID=2 GameAccountId=[hi=0 lo=0]
+        D 10:00:00.0000008 GameState.DebugPrintPower() -         tag=PLAYSTATE value=PLAYING
+        D 10:00:00.0000009 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=6 CardID=HERO_04
+        D 10:00:00.0000010 GameState.DebugPrintPower() -         tag=ZONE value=PLAY
+        D 10:00:00.0000011 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+        D 10:00:00.0000012 GameState.DebugPrintPower() -         tag=CARDTYPE value=HERO
+        D 10:00:00.0000013 GameState.DebugPrintPower() -         tag=HEALTH value=30
+        D 10:00:00.0000014 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=7 CardID=HERO_08
+        D 10:00:00.0000015 GameState.DebugPrintPower() -         tag=ZONE value=PLAY
+        D 10:00:00.0000016 GameState.DebugPrintPower() -         tag=CONTROLLER value=2
+        D 10:00:00.0000017 GameState.DebugPrintPower() -         tag=CARDTYPE value=HERO
+        D 10:00:00.0000018 GameState.DebugPrintPower() -         tag=HEALTH value=30
+        D 10:00:00.0000019 GameState.DebugPrintPower() - TAG_CHANGE Entity=[name=我 id=2 zone=PLAY zonePos=0 cardId= player=1] tag=HERO_ENTITY value=6
+        D 10:00:00.0000020 GameState.DebugPrintPower() - TAG_CHANGE Entity=[name=你 id=3 zone=PLAY zonePos=0 cardId= player=2] tag=HERO_ENTITY value=7
+        D 10:00:00.0000021 GameState.DebugPrintPower() - TAG_CHANGE Entity=我 tag=CURRENT_PLAYER value=1
+        D 10:00:00.0000022 GameState.DebugPrintPower() - TAG_CHANGE Entity=[name=我 id=2 zone=PLAY zonePos=0 cardId= player=1] tag=PLAYSTATE value=CONCEDED
+        D 10:00:00.0000023 GameState.DebugPrintPower() - TAG_CHANGE Entity=GameEntity tag=STATE value=COMPLETE
+        """
+        let parser = PowerLogParser()
+        parser.feed(log.split(separator: "\n").map(String.init))
+        guard let snap = parser.snapshot() else { fail("快照为空"); return }
+        expect(snap.phase == .ended)
+        expect(snap.result == .loss)
+        expect(!snap.isLocalTurn)
+    }
+
+    // MARK: - Deck auto-detection
+
+    static func deckDetectorProgressiveOnDemoGame() throws {
+        let script = DemoScript.standard()
+        let decoy = Deck(
+            name: "干扰卡组",
+            heroClass: .paladin,
+            cards: DemoScript.opponentDeckList.map { DeckCardEntry(cardID: $0.0, count: $0.1) }
+        )
+        let parser = PowerLogParser()
+        parser.feed(script.steps[0].lines)
+        guard let setup = parser.snapshot() else { fail("setup 快照为空"); return }
+        let d0 = DeckDetector.detect(snapshot: setup, decks: [script.deck, decoy])
+        expect(d0.deck?.id == script.deck.id)
+        expect(d0.matchedCount == 30)
+        expect(d0.source == .deckCards)
+
+        parser.feed(script.steps[1].lines)
+        guard let mulligan = parser.snapshot() else { fail("mulligan 快照为空"); return }
+        let dm = DeckDetector.detect(snapshot: mulligan, decks: [script.deck, decoy])
+        expect(dm.deck?.id == script.deck.id)
+
+        for step in script.steps.dropFirst(2) { parser.feed(step.lines) }
+        guard let final = parser.snapshot() else { fail("final 快照为空"); return }
+        let df = DeckDetector.detect(snapshot: final, decks: [script.deck, decoy])
+        expect(df.deck?.id == script.deck.id)
+        expect(df.matchedCount == 30, "整局结束后应能匹配完整 30 张牌库，实际 \(df.matchedCount)")
+
+        expect(!DeckDetector.detect(snapshot: final, decks: []).didDetect)
+        // 职业不符的卡组要被排除
+        let mageDeck = Deck(name: "法师卡组", heroClass: .mage, cards: script.deck.cards)
+        let dClass = DeckDetector.detect(snapshot: final, decks: [mageDeck, decoy])
+        expect(!dClass.didDetect, "圣骑士对局不应匹配到法师卡组")
+    }
+
+    static func deckDetectorBlindModernLog() throws {
+        // 模拟真实现代 Power.log：开局牌库里的牌 CardID 为空，起手/抽到才揭示。
+        let script = DemoScript.standard()
+        let db = CardDB.shared
+        var localDeck: [String] = []
+        for entry in DemoScript.localDeckList {
+            for _ in 0..<entry.1 { localDeck.append(entry.0) }
+        }
+        expect(localDeck.count == 30)
+
+        func line(_ payload: String) -> String { "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)" }
+        func id(of cardID: String) -> Int {
+            guard let idx = localDeck.firstIndex(of: cardID) else { return -1 }
+            return 4 + idx
+        }
+
+        var lines: [String] = []
+        lines.append(line("CREATE_GAME"))
+        lines.append(line("    GameEntity EntityID=1"))
+        for t in ["tag=TURN value=1", "tag=STEP value=BEGIN_MULLIGAN", "tag=STATE value=RUNNING", "tag=CARDTYPE value=GAME", "tag=ZONE value=PLAY", "tag=ENTITY_ID value=1"] {
+            lines.append(line("        \(t)"))
+        }
+        lines.append(line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=144115193835963207 lo=987654321]"))
+        for t in ["tag=PLAYER_ID value=1", "tag=HERO_ENTITY value=64", "tag=HERO_POWER value=65", "tag=FIRST_PLAYER value=1", "tag=ZONE value=PLAY", "tag=CONTROLLER value=1", "tag=CARDTYPE value=PLAYER", "tag=ENTITY_ID value=2"] {
+            lines.append(line("        \(t)"))
+        }
+        // 真实现代日志里双方都可能带账号信息，开局时无法仅凭账号判断哪边是本地玩家
+        lines.append(line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=144115193835963207 lo=444444444]"))
+        for t in ["tag=PLAYER_ID value=2", "tag=HERO_ENTITY value=66", "tag=HERO_POWER value=67", "tag=FIRST_PLAYER value=0", "tag=ZONE value=PLAY", "tag=CONTROLLER value=2", "tag=CARDTYPE value=PLAYER", "tag=ENTITY_ID value=3"] {
+            lines.append(line("        \(t)"))
+        }
+        for (i, _) in localDeck.enumerated() {
+            let eid = 4 + i
+            lines.append(line("FULL_ENTITY - Creating ID=\(eid) CardID="))
+            lines.append(line("    tag=ZONE value=DECK"))
+            lines.append(line("    tag=CONTROLLER value=1"))
+            lines.append(line("    tag=CARDTYPE value=INVALID"))
+            lines.append(line("    tag=ENTITY_ID value=\(eid)"))
+        }
+        for i in 0..<30 {
+            let eid = 34 + i
+            lines.append(line("FULL_ENTITY - Creating ID=\(eid) CardID="))
+            lines.append(line("    tag=ZONE value=DECK"))
+            lines.append(line("    tag=CONTROLLER value=2"))
+            lines.append(line("    tag=ENTITY_ID value=\(eid)"))
+        }
+        func heroBlock(id eid: Int, cardID: String, type: String, controller: Int, health: Int?) {
+            lines.append(line("FULL_ENTITY - Creating ID=\(eid) CardID=\(cardID)"))
+            lines.append(line("    tag=ZONE value=PLAY"))
+            lines.append(line("    tag=CONTROLLER value=\(controller)"))
+            lines.append(line("    tag=CARDTYPE value=\(type)"))
+            if let h = health { lines.append(line("    tag=HEALTH value=\(h)")) }
+            lines.append(line("    tag=ENTITY_ID value=\(eid)"))
+        }
+        heroBlock(id: 64, cardID: "HERO_04", type: "HERO", controller: 1, health: 30)
+        heroBlock(id: 65, cardID: "HERO_04bp", type: "HERO_POWER", controller: 1, health: nil)
+        heroBlock(id: 66, cardID: "HERO_08", type: "HERO", controller: 2, health: 30)
+        heroBlock(id: 67, cardID: "HERO_08bp", type: "HERO_POWER", controller: 2, health: nil)
+
+        // 第一条非初始化 TAG_CHANGE：结算初始牌库（此时牌库里的牌仍未揭示）
+        lines.append(line("TAG_CHANGE Entity=GameEntity tag=STEP value=BEGIN_MULLIGAN"))
+
+        let parser = PowerLogParser()
+        parser.feed(lines)
+        // 双方都有账号且尚未揭示任何本地起手牌：此时不能贸然输出快照（否则会把双方读反）
+        expect(parser.snapshot() == nil, "本地身份未确定前不应输出可能读反对手的快照")
+
+        let handCardIDs = ["CORE_EX1_008", "GVG_058", "CORE_CS2_097"]
+        func revealStartHandCard(_ cardID: String, pos: Int) {
+            let eid = id(of: cardID)
+            let name = db.displayName(for: cardID)
+            let payload = "FULL_ENTITY - Updating [entityName=\(name) id=\(eid) zone=HAND zonePos=\(pos) cardId=\(cardID) player=1] CardID=\(cardID)"
+            parser.feed([line(payload), line("    tag=ZONE value=HAND"), line("    tag=ZONE_POSITION value=\(pos)")])
+        }
+
+        // 只揭示第一张起手牌：用来测试镜像卡组并列时用「当前选中卡组」打破平局
+        revealStartHandCard(handCardIDs[0], pos: 1)
+        guard let firstSnap = parser.snapshot() else { fail("起手快照为空"); return }
+        expect(firstSnap.local.heroClass == .paladin, "应识别出本地英雄职业")
+        expect(firstSnap.initialDeckCount == 30, "应识别出 30 个本地牌库卡位，实际 \(firstSnap.initialDeckCount)")
+        expect(firstSnap.unknownDeckCount == 29, "其余 29 张应标记为未揭示，实际 \(firstSnap.unknownDeckCount)")
+        expect(firstSnap.drawnCards.reduce(0) { $0 + $1.count } == 1)
+
+        let twinA = script.deck
+        let twinB = Deck(name: "镜像卡组", heroClass: .paladin, cards: script.deck.cards)
+        let tie = DeckDetector.detect(snapshot: firstSnap, decks: [twinA, twinB])
+        expect(tie.didDetect, "只看到一张牌时至少应识别到候选卡组")
+        expect(!tie.isConfident, "两个完全相同的卡组并列时不应标记为确定")
+        let tiePreferred = DeckDetector.detect(snapshot: firstSnap, decks: [twinA, twinB], preferredID: twinB.id)
+        expect(tiePreferred.deck?.id == twinB.id)
+        expect(tiePreferred.isConfident, "并列时优先采用当前选中的卡组并视为确定")
+
+        // 揭示其余两张起手牌
+        revealStartHandCard(handCardIDs[1], pos: 2)
+        revealStartHandCard(handCardIDs[2], pos: 3)
+        guard let handSnap = parser.snapshot() else { fail("起手揭示后快照为空"); return }
+        expect(handSnap.hand.count == 3, "手牌中应有 3 张已揭示的牌，实际 \(handSnap.hand.count)")
+        expect(handSnap.unknownDeckCount == 27)
+
+        let decoy = Deck(
+            name: "干扰卡组",
+            heroClass: .paladin,
+            cards: DemoScript.opponentDeckList.map { DeckCardEntry(cardID: $0.0, count: $0.1) }
+        )
+        let d3 = DeckDetector.detect(snapshot: handSnap, decks: [script.deck, decoy])
+        expect(d3.deck?.id == script.deck.id)
+        expect(d3.matchedCount == 3, "三张起手牌应全部匹配，实际 \(d3.matchedCount)")
+        expect(d3.source == .deckCards)
+        expect(d3.isConfident)
+
+        // 抽到第 4 张牌：SHOW_ENTITY 揭示 ID，再通过带 cardId 的 TAG_CHANGE 进入手牌
+        let drawCard = "CORE_CS2_188"
+        let drawID = id(of: drawCard)
+        let drawName = db.displayName(for: drawCard)
+        parser.feed([
+            line("SHOW_ENTITY - Updating Entity=[entityName=\(drawName) id=\(drawID) zone=DECK zonePos=0 cardId= player=1] CardID=\(drawCard)"),
+            line("TAG_CHANGE Entity=[entityName=\(drawName) id=\(drawID) zone=HAND zonePos=4 cardId=\(drawCard) player=1] tag=ZONE value=HAND"),
+        ])
+        guard let drawSnap = parser.snapshot() else { fail("抽牌后快照为空"); return }
+        expect(drawSnap.hand.count == 4, "抽牌后手牌应为 4 张，实际 \(drawSnap.hand.count)")
+        expect(drawSnap.unknownDeckCount == 26)
+        let d4 = DeckDetector.detect(snapshot: drawSnap, decks: [script.deck, decoy])
+        expect(d4.deck?.id == script.deck.id)
+        expect(d4.matchedCount == 4, "四张已揭示的牌应全部匹配，实际 \(d4.matchedCount)")
+        expect(d4.evidenceCount == 4)
+        // 支持不同系列版本的同一张牌（按中文名归一化）
+        let altDeckCards = script.deck.cards.map { entry -> DeckCardEntry in
+            if entry.cardID == "CORE_EX1_008" {
+                let alt = db.find(byName: "银色侍从")?.id ?? entry.cardID
+                return DeckCardEntry(cardID: alt, count: entry.count)
+            }
+            return entry
+        }
+        let altDeck = Deck(name: "异版报告骑", heroClass: .paladin, cards: altDeckCards)
+        let dAlt = DeckDetector.detect(snapshot: drawSnap, decks: [altDeck, decoy])
+        expect(dAlt.deck?.id == altDeck.id, "同一张牌的不同系列 CardID 也应能匹配")
+    }
+
+    // MARK: - Hidden deck completion & incremental setup
+
+    static func snapshotMidSetupDoesNotLockDeckSlots() throws {
+        func line(_ payload: String) -> String { "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)" }
+        var lines: [String] = [
+            line("CREATE_GAME"),
+            line("    GameEntity EntityID=1"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=2]"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=0 lo=0]"),
+        ]
+        // 先只给前 10 个牌库实体，模拟日志分片送达 / 快照落在初始化块中间
+        for eid in 4..<14 {
+            lines.append(line("FULL_ENTITY - Creating ID=\(eid) CardID="))
+            lines.append(line("    tag=ZONE value=DECK"))
+            lines.append(line("    tag=CONTROLLER value=1"))
+            lines.append(line("    tag=ENTITY_ID value=\(eid)"))
+        }
+        let parser = PowerLogParser()
+        parser.feed(lines)
+        guard let partial = parser.snapshot() else { fail("初始化中途快照为空"); return }
+        expect(partial.initialDeckCount == 10, "初始化中途只应有 10 个卡位，实际 \(partial.initialDeckCount)")
+
+        // 继续送达剩余 20 个牌库实体 + 职业英雄，然后才出现真正的事件边界
+        var rest: [String] = []
+        for eid in 14..<34 {
+            rest.append(line("FULL_ENTITY - Creating ID=\(eid) CardID="))
+            rest.append(line("    tag=ZONE value=DECK"))
+            rest.append(line("    tag=CONTROLLER value=1"))
+            rest.append(line("    tag=ENTITY_ID value=\(eid)"))
+        }
+        for (eid, card, type, hp) in [(64, "HERO_04", "HERO", 30), (66, "HERO_04bp", "HERO_POWER", 0), (65, "HERO_08", "HERO", 30), (67, "HERO_08bp", "HERO_POWER", 0)] {
+            rest.append(line("FULL_ENTITY - Creating ID=\(eid) CardID=\(card)"))
+            rest.append(line("    tag=ZONE value=PLAY"))
+            rest.append(line("    tag=CONTROLLER value=\(eid == 65 || eid == 67 ? 2 : 1)"))
+            rest.append(line("    tag=CARDTYPE value=\(type)"))
+            if hp > 0 { rest.append(line("    tag=HEALTH value=\(hp)")) }
+            rest.append(line("    tag=ENTITY_ID value=\(eid)"))
+        }
+        rest.append(line("TAG_CHANGE Entity=1 tag=STEP value=BEGIN_MULLIGAN"))
+        parser.feed(rest)
+        guard let final = parser.snapshot() else { fail("初始化结束后快照为空"); return }
+        expect(final.initialDeckCount == 30, "初始化中途取过快照不应锁死牌库卡位，实际 \(final.initialDeckCount)")
+        expect(final.unknownDeckCount == 30)
+        expect(final.phase == .mulligan)
+    }
+
+    static func deckCompletionFillsHiddenDeckCards() throws {
+        // 复刻真实现代日志：开局 30 张牌库里所有 CardID 都是空的（全是隐藏牌）
+        let script = DemoScript.standard()
+        let db = CardDB.shared
+        var localDeck: [String] = []
+        for entry in DemoScript.localDeckList { for _ in 0..<entry.1 { localDeck.append(entry.0) } }
+        expect(localDeck.count == 30)
+        func entityID(of cardID: String) -> Int {
+            guard let idx = localDeck.firstIndex(of: cardID) else { return -1 }
+            return 4 + idx
+        }
+        func line(_ payload: String) -> String { "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)" }
+
+        var lines: [String] = [line("CREATE_GAME"), line("    GameEntity EntityID=1")]
+        for t in ["tag=TURN value=1", "tag=STEP value=BEGIN_MULLIGAN", "tag=STATE value=RUNNING", "tag=CARDTYPE value=GAME", "tag=ZONE value=PLAY", "tag=ENTITY_ID value=1"] {
+            lines.append(line("        \(t)"))
+        }
+        lines.append(line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=2]"))
+        for t in ["tag=PLAYER_ID value=1", "tag=FIRST_PLAYER value=1", "tag=ZONE value=PLAY", "tag=CONTROLLER value=1", "tag=CARDTYPE value=PLAYER", "tag=ENTITY_ID value=2"] {
+            lines.append(line("        \(t)"))
+        }
+        lines.append(line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=0 lo=0]"))
+        for t in ["tag=PLAYER_ID value=2", "tag=FIRST_PLAYER value=0", "tag=ZONE value=PLAY", "tag=CONTROLLER value=2", "tag=CARDTYPE value=PLAYER", "tag=ENTITY_ID value=3"] {
+            lines.append(line("        \(t)"))
+        }
+        for (i, _) in localDeck.enumerated() {
+            let eid = 4 + i
+            lines.append(line("FULL_ENTITY - Creating ID=\(eid) CardID="))
+            lines.append(line("    tag=ZONE value=DECK"))
+            lines.append(line("    tag=CONTROLLER value=1"))
+            lines.append(line("    tag=ENTITY_ID value=\(eid)"))
+        }
+        for i in 0..<30 {
+            let eid = 34 + i
+            lines.append(line("FULL_ENTITY - Creating ID=\(eid) CardID="))
+            lines.append(line("    tag=ZONE value=DECK"))
+            lines.append(line("    tag=CONTROLLER value=2"))
+            lines.append(line("    tag=ENTITY_ID value=\(eid)"))
+        }
+        for (eid, card, type, ctrl, hp) in [(64, "HERO_04", "HERO", 1, 30), (65, "HERO_04bp", "HERO_POWER", 1, 0), (66, "HERO_08", "HERO", 2, 30), (67, "HERO_08bp", "HERO_POWER", 2, 0)] {
+            lines.append(line("FULL_ENTITY - Creating ID=\(eid) CardID=\(card)"))
+            lines.append(line("    tag=ZONE value=PLAY"))
+            lines.append(line("    tag=CONTROLLER value=\(ctrl)"))
+            lines.append(line("    tag=CARDTYPE value=\(type)"))
+            if hp > 0 { lines.append(line("    tag=HEALTH value=\(hp)")) }
+            lines.append(line("    tag=ENTITY_ID value=\(eid)"))
+        }
+        lines.append(line("TAG_CHANGE Entity=GameEntity tag=STEP value=BEGIN_MULLIGAN"))
+
+        let parser = PowerLogParser()
+        parser.feed(lines)
+        guard let raw = parser.snapshot() else { fail("快照为空"); return }
+        expect(raw.initialDeckCount == 30)
+        expect(raw.unknownDeckCount == 30, "开局整副牌库都应是隐藏牌，实际 \(raw.unknownDeckCount)")
+        expect(raw.remainingCount == 0)
+        expect(raw.hand.isEmpty)
+
+        // 起手 3 张牌揭示到手牌
+        let handIDs = ["CORE_EX1_008", "GVG_058", "CORE_CS2_097"]
+        for (pos, cid) in handIDs.enumerated() {
+            let eid = entityID(of: cid)
+            let name = db.displayName(for: cid)
+            parser.feed([
+                line("FULL_ENTITY - Updating [entityName=\(name) id=\(eid) zone=HAND zonePos=\(pos + 1) cardId=\(cid) player=1] CardID=\(cid)"),
+                line("    tag=ZONE value=HAND"),
+                line("    tag=ZONE_POSITION value=\(pos + 1)"),
+            ])
+        }
+        guard let raw2 = parser.snapshot() else { fail("揭示手牌后快照为空"); return }
+        expect(raw2.hand.count == 3)
+        expect(raw2.remainingCount == 0)
+        expect(raw2.unknownDeckCount == 27, "揭示 3 张手牌后牌库还剩 27 个未知卡位，实际 \(raw2.unknownDeckCount)")
+
+        // 只导入了一套匹配的卡组：补全后牌库列表立刻完整，且扣除了起手 3 张
+        let filled = raw2.completingUnknownDeck(with: script.deck)
+        expect(filled.unknownDeckCount == 0)
+        expect(filled.remainingCount == 27, "起手 3 张后牌库应补全为 27 张，实际 \(filled.remainingCount)")
+        expect(filled.remainingDeck.reduce(0) { $0 + $1.count } == 27)
+        let tirionName = db.displayName(for: "CORE_EX1_383")
+        expect(filled.remainingDeck.first(where: { $0.name == tirionName })?.count == 1, "补全后的牌库应包含提里奥·弗丁")
+        let squireName = db.displayName(for: handIDs[0])
+        expect(filled.remainingDeck.first(where: { $0.name == squireName })?.count == 1, "起手已拿到 1 张银色侍从，牌库应只剩 1 张，实际 \(filled.remainingDeck.first(where: { $0.name == squireName })?.count ?? -1)")
+        expect(!filled.remainingDeck.contains(where: { $0.name == db.displayName(for: handIDs[1]) && $0.count > 1 }), "起手拿到的唯一牌不应再出现在牌库里")
+
+        // 抽到第 4 张牌：牌库补全应继续减少到 26 张
+        let drawCard = "CORE_CS2_188"
+        let drawID = entityID(of: drawCard)
+        let drawName = db.displayName(for: drawCard)
+        parser.feed([
+            line("SHOW_ENTITY - Updating Entity=[entityName=\(drawName) id=\(drawID) zone=DECK zonePos=0 cardId= player=1] CardID=\(drawCard)"),
+            line("TAG_CHANGE Entity=[entityName=\(drawName) id=\(drawID) zone=HAND zonePos=4 cardId=\(drawCard) player=1] tag=ZONE value=HAND"),
+        ])
+        guard let raw3 = parser.snapshot() else { fail("抽牌后快照为空"); return }
+        expect(raw3.hand.count == 4)
+        expect(raw3.unknownDeckCount == 26)
+        let filled3 = raw3.completingUnknownDeck(with: script.deck)
+        expect(filled3.unknownDeckCount == 0)
+        expect(filled3.remainingCount == 26, "抽到第 4 张后牌库应为 26 张，实际 \(filled3.remainingCount)")
+
+        // 不匹配的卡组不能硬套：张数、牌名对不上时应保持原样（仍显示未知牌库）
+        let wrongDeck = Deck(name: "错配卡组", heroClass: .paladin, cards: [DeckCardEntry(cardID: "CS2_029", count: 30)])
+        expect(wrongDeck.totalCards == 30)
+        let notFilled = raw3.completingUnknownDeck(with: wrongDeck)
+        expect(notFilled.unknownDeckCount == 26, "错配卡组不应补全牌库")
+        expect(notFilled.remainingCount == 0)
+        // 张数不符（例如 40 张卡组）也不应补全
+        let bigDeck = Deck(name: "四十张", heroClass: .paladin, cards: script.deck.cards + [DeckCardEntry(cardID: "CS2_029", count: 10)])
+        expect(bigDeck.totalCards == 40)
+        expect(raw3.completingUnknownDeck(with: bigDeck).unknownDeckCount == 26)
+    }
+
+    // MARK: - Deck win stats
+
+    static func deckWinStatsSummarize() throws {
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        func e(_ deck: String, _ cls: HeroClass, _ r: MatchResult, _ min: Double) -> DeckWinStats.Entry {
+            .init(deckName: deck, opponentClass: cls, result: r, date: base.addingTimeInterval(min * 60))
+        }
+        let entries: [DeckWinStats.Entry] = [
+            e("恶魔猎手卡组", .mage, .win, 1),
+            e("恶魔猎手卡组", .rogue, .loss, 2),
+            e("恶魔猎手卡组", .mage, .loss, 3),
+            e("恶魔猎手卡组", .warrior, .tie, 4),
+            e("恶魔猎手卡组", .mage, .win, 5),
+            e("恶魔猎手卡组", .rogue, .loss, 6),
+            e("恶魔猎手卡组", .priest, .unknown, 7),
+            e("另一套牌", .mage, .win, 8),
+            e("恶魔猎手 · 自动识别", .rogue, .loss, 9),
+        ]
+        let stats = DeckWinStats.summarize(entries: entries, deckName: "恶魔猎手卡组", recentLimit: 3)
+        expect(stats.wins == 2 && stats.losses == 3 && stats.ties == 1, "只统计指定卡组；unknown 忽略、其他卡组不混入")
+        expect(stats.games == 6 && stats.decisiveGames == 5)
+        expect(abs((stats.winRate ?? 0) - 0.4) < 0.0001, "胜率只按分胜负的场次：2 / (2+3)")
+        expect(stats.winRateText == "40.0%")
+        expect(stats.recordText == "2 / 3")
+        expect(stats.recent == [.tie, .win, .loss], "最近走势取按时间排序后的最后 3 场（旧 → 新）：第 4 分钟 tie、第 5 分钟 win、第 6 分钟 loss")
+        expect(stats.matchups.count == 3)
+        // 排序：场次多者在前（法师 3 场 → 潜行者 2 场 → 战士 1 场）
+        expect(stats.matchups.map(\.heroClass) == [.mage, .rogue, .warrior])
+        let mage = stats.matchups[0]
+        expect(mage.wins == 2 && mage.losses == 1 && mage.ties == 0)
+        expect(mage.winRateText == "66.7%" && mage.recordText == "2 / 1")
+        let rogue = stats.matchups[1]
+        expect(rogue.wins == 0 && rogue.losses == 2 && rogue.winRateText == "0.0%")
+        let warrior = stats.matchups[2]
+        expect(warrior.wins == 0 && warrior.losses == 0 && warrior.ties == 1)
+        expect(warrior.winRate == nil && warrior.winRateText == "—" && warrior.recordText == "0 / 0")
+        expect(stats.rowCount == 4, "1 行套牌胜率 + 3 个对手职业")
+
+        // 没有任何记录的卡组
+        let empty = DeckWinStats.summarize(entries: entries, deckName: "不存在的卡组")
+        expect(empty.isEmpty && empty.games == 0 && empty.winRate == nil)
+        expect(empty.winRateText == "—" && empty.recordText == "0 / 0" && empty.matchups.isEmpty)
+        expect(empty.rowCount == 1)
+
+        // 演示样例：各职业合计应与总战绩一致
+        let demo = DeckWinStats.demo(deckName: "报告骑")
+        let sumW = demo.matchups.reduce(0) { $0 + $1.wins }
+        let sumL = demo.matchups.reduce(0) { $0 + $1.losses }
+        expect(demo.wins == sumW && demo.losses == sumL, "演示数据各职业合计与总战绩一致")
+        expect(demo.wins == 14 && demo.losses == 6 && demo.winRateText == "70.0%")
+        expect(demo.matchups.first?.heroClass == .mage && demo.matchups.first?.winRateText == "80.0%")
+        expect(demo.matchups.count == 7 && demo.recent.count <= 12)
+        expect(demo.matchups.allSatisfy { $0.games > 0 && $0.recent.count <= 12 })
+    }
+
+    /// 局内统计表只显示「套牌胜率 + 本局对手职业」两行
+    static func deckWinStatsFocusOnCurrentOpponent() throws {
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        func entry(_ cls: HeroClass, _ result: MatchResult, _ minute: Double) -> DeckWinStats.Entry {
+            DeckWinStats.Entry(deckName: "报告骑", opponentClass: cls, result: result, date: base.addingTimeInterval(minute * 60))
+        }
+        let entries: [DeckWinStats.Entry] = [
+            entry(.mage, .win, 1), entry(.mage, .win, 2), entry(.mage, .loss, 3),
+            entry(.rogue, .win, 4), entry(.rogue, .loss, 5),
+            entry(.druid, .tie, 6),
+            DeckWinStats.Entry(deckName: "别的卡组", opponentClass: .priest, result: .win, date: base.addingTimeInterval(420)),
+            DeckWinStats.Entry(deckName: "报告骑", opponentClass: .warlock, result: .unknown, date: base.addingTimeInterval(480)),
+        ]
+        let all = DeckWinStats.summarize(entries: entries, deckName: "报告骑")
+        expect(all.matchups.count == 3 && all.rowCount == 4, "全量汇总含 3 个交手职业")
+
+        // 本局对手是潜行者 → 只保留潜行者对阵行，总胜率仍是整套牌的
+        let focused = all.focusing(on: .rogue)
+        expect(focused.rowCount == 2, "局内统计表固定两行，实际 \(focused.rowCount)")
+        expect(focused.matchups.count == 1 && focused.matchups[0].heroClass == .rogue)
+        expect(focused.matchups[0].wins == 1 && focused.matchups[0].losses == 1 && focused.matchups[0].winRateText == "50.0%")
+        expect(focused.matchups[0].recordText == "1 / 1")
+        expect(focused.matchups[0].recent == [.win, .loss], "对阵行走势只取与该职业的交手")
+        expect(focused.wins == 3 && focused.losses == 2 && focused.ties == 1, "总胜率不随筛选变化")
+        expect(focused.winRateText == "60.0%" && focused.recordText == "3 / 2", "总胜率：\(focused.winRateText) \(focused.recordText)")
+        expect(focused.recent == all.recent && focused.deckName == all.deckName)
+
+        // 本局对手没交手过 → 仍给出 0/0 占位行，表格保持两行
+        let fresh = all.focusing(on: .hunter)
+        expect(fresh.rowCount == 2 && fresh.matchups.count == 1)
+        expect(fresh.matchups[0].heroClass == .hunter && fresh.matchups[0].games == 0)
+        expect(fresh.matchups[0].winRateText == "—" && fresh.matchups[0].recordText == "0 / 0")
+        expect(fresh.winRateText == all.winRateText, "占位行不影响总胜率")
+
+        // 对手职业未知 → 只显示总胜率一行
+        let unknown = all.focusing(on: nil)
+        expect(unknown.rowCount == 1 && unknown.matchups.isEmpty)
+        expect(all.focusing(on: .neutral).rowCount == 1)
+
+        // 演示数据同样按本局对手收窄
+        let demo = DeckWinStats.demo(deckName: "报告骑").focusing(on: .mage)
+        expect(demo.rowCount == 2 && demo.matchups[0].heroClass == .mage)
+        expect(demo.matchups[0].winRateText == "80.0%" && demo.matchups[0].recordText == "4 / 1")
+        expect(demo.winRateText == "70.0%" && demo.recordText == "14 / 6")
+    }
+
+    /// 胜率按具体卡组身份过滤：同职业的两副牌、同名但不同 ID 的牌不能混在一起。
+    static func deckWinStatsFiltersByDeckKey() throws {
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let entries: [DeckWinStats.Entry] = [
+            .init(deckName: "同名卡组", opponentClass: .mage, result: .win, date: base, deckKey: "blizzard:1"),
+            .init(deckName: "同名卡组", opponentClass: .mage, result: .loss, date: base.addingTimeInterval(60), deckKey: "blizzard:2"),
+            // 同一副牌改名后仍应计入同一卡组
+            .init(deckName: "改名后的卡组", opponentClass: .druid, result: .loss, date: base.addingTimeInterval(120), deckKey: "blizzard:1"),
+        ]
+        let deck1 = DeckWinStats.summarize(entries: entries, deckName: "同名卡组", deckKey: "blizzard:1")
+        expect(deck1.wins == 1 && deck1.losses == 1, "只统计 blizzard:1（含改名后的记录）")
+        expect(deck1.matchups.first(where: { $0.heroClass == .mage })?.wins == 1)
+        expect(deck1.matchups.first(where: { $0.heroClass == .mage })?.losses == 0)
+        expect(deck1.matchups.first(where: { $0.heroClass == .druid })?.losses == 1)
+
+        let deck2 = DeckWinStats.summarize(entries: entries, deckName: "同名卡组", deckKey: "blizzard:2")
+        expect(deck2.wins == 0 && deck2.losses == 1, "同名但不同 ID 的卡组不能混入 blizzard:1 的战绩")
+        expect(deck2.matchups.count == 1 && deck2.matchups[0].heroClass == .mage && deck2.matchups[0].losses == 1)
+
+        // 旧记录没有 deckKey 时退回按卡组名匹配
+        let legacy: [DeckWinStats.Entry] = [
+            .init(deckName: "旧卡组", opponentClass: .rogue, result: .win, date: base),
+            .init(deckName: "旧卡组", opponentClass: .rogue, result: .loss, date: base.addingTimeInterval(60), deckKey: "blizzard:9"),
+        ]
+        let legacyStats = DeckWinStats.summarize(entries: legacy, deckName: "旧卡组", deckKey: "blizzard:9")
+        expect(legacyStats.wins == 1 && legacyStats.losses == 1)
+    }
+
+    // MARK: - Card relations / updatable card DB
+
+    private static func decodeCards(_ json: String) -> [CardInfo] {
+        guard let data = json.data(using: .utf8), let cards = try? JSONDecoder().decode([CardInfo].self, from: data) else { return [] }
+        return cards
+    }
+
+    static func cardRelationsRules() throws {
+        let cards = decodeCards("""
+        [
+          {"id":"TST_001","name":"动员测试","cost":3,"type":"SPELL","text":"召唤三个{0}的<b>银色新兵</b>。","set":"CORE","collectible":true,"cardClass":"PALADIN"},
+          {"id":"TST_001t","name":"银色新兵","cost":1,"type":"MINION","attack":1,"health":1,"text":"<b>冲锋</b>","set":"EXPAND","collectible":false},
+          {"id":"TST_001t2","name":"银色新兵","cost":1,"type":"MINION","attack":1,"health":1,"set":"EXPAND","collectible":false},
+          {"id":"TST_002","name":"冲锋","cost":2,"type":"SPELL","text":"使一个随从获得冲锋。","set":"EXPAND","collectible":false},
+          {"id":"TST_003","name":"尖啸测试","cost":1,"type":"SPELL","text":"使一个随从获得冲锋。","set":"EXPAND","collectible":true},
+          {"id":"TST_004","name":"召唤师","cost":4,"type":"MINION","attack":2,"health":3,"text":"<b>战吼：</b>召唤一个树人。","set":"EXPAND","collectible":true},
+          {"id":"TST_004t","name":"树人","cost":1,"type":"MINION","attack":2,"health":2,"set":"EXPAND","collectible":false},
+          {"id":"TST_005","name":"重印动员","cost":3,"type":"SPELL","text":"无关文本。","set":"VANILLA","collectible":true},
+          {"id":"TST_006","name":"衍生动漫","cost":2,"type":"SPELL","text":"召唤一个树人。","set":"EXPAND","collectible":true,"childIds":["TST_007"]},
+          {"id":"TST_007","name":"神秘生物","cost":5,"type":"MINION","attack":5,"health":5,"set":"EXPAND","collectible":false},
+          {"id":"TST_008","name":"产生非收藏","cost":1,"type":"SPELL","text":"召唤一个银色新兵。","set":"EXPAND","collectible":true},
+          {"id":"GILA_X_1","name":"复活","cost":1,"type":"SPELL","set":"GILNEAS","collectible":false},
+          {"id":"TST_009","name":"复活测试","cost":1,"type":"SPELL","text":"复活一个随从。","set":"EXPAND","collectible":true},
+          {"id":"TST_010","name":"重复动员","cost":3,"type":"SPELL","text":"无关。","set":"CORE","collectible":true},
+          {"id":"TST_011","name":"动员测试","cost":3,"type":"SPELL","text":"无关文本。","set":"VANILLA","collectible":true}
+        ]
+        """)
+        expect(cards.count == 15)
+
+        let rel = CardRelations(cards: cards)
+        // 名称提及 + 令牌同名归并 + 忽略关键词「冲锋」与单人令牌「复活」
+        expect(rel.derivedIDs(of: "TST_001") == ["TST_001t"], "文本点名「银色新兵」：8 个同名令牌只保留代表 TST_001t")
+        expect(rel.derivedIDs(of: "TST_003").isEmpty, "「冲锋」是关键词，不能当作衍生牌")
+        expect(rel.derivedIDs(of: "TST_009").isEmpty, "单人内容前缀 GILA_ 的「复活」令牌不计入")
+        expect(rel.derivedIDs(of: "TST_004") == ["TST_004t"], "2 字白名单令牌「树人」可被提及")
+        // childIds 字段并入 + 按费用排序（树人 1 费在前，神秘生物 5 费在后）
+        expect(rel.derivedIDs(of: "TST_006") == ["TST_004t", "TST_007"], "childIds 与文本提及合并，按费用排序")
+        expect(rel.derivedIDs(of: "TST_008") == ["TST_001t"])
+        // 同名重印归并：TST_011 文本没点名任何令牌，但与 TST_001 同名 → 共享衍生牌
+        expect(rel.derivedIDs(of: "TST_011") == ["TST_001t"], "同名重印卡共享衍生牌")
+        // 生成来源：收藏卡优先、同名去重、令牌变体归并到代表卡
+        let gens = rel.generatorIDs(of: "TST_001t")
+        // TST_001 与 TST_011 同名（都是「动员测试」），反查来源时同名去重只保留一张
+        expect(Set(gens) == Set(["TST_001", "TST_008"]), "反查生成来源（同名重印只保留一张）")
+        expect(rel.generatorIDs(of: "TST_001t2") == gens, "同名令牌变体查出同一组来源")
+        expect(rel.canonicalID(for: "TST_001t2") == "TST_001t")
+        expect(gens.allSatisfy { id in rel.derivedIDs(of: id).contains("TST_001t") })
+        expect(gens.count == 2, "同名重印只保留一张来源卡")
+        expect(gens.allSatisfy { id in cards.first(where: { $0.id == id })?.collectible == true }, "收藏卡排在前面")
+        expect(rel.generatorIDs(of: "TST_001t2") == gens, "同名令牌变体查出同一组来源")
+        expect(rel.canonicalID(for: "TST_001t2") == "TST_001t")
+        expect(gens.allSatisfy { id in rel.derivedIDs(of: id).contains("TST_001t") })
+        // ID 令牌规则：TST_004t → TST_004（即使没有文本提及也会由 ID 规则命中）
+        let relNoText = CardRelations(cards: decodeCards("""
+        [
+          {"id":"ZZZ_1","name":"母卡","cost":2,"type":"SPELL","text":"什么也不做。","set":"EXPAND","collectible":true},
+          {"id":"ZZZ_1t","name":"小衍生","cost":1,"type":"MINION","attack":1,"health":1,"set":"EXPAND","collectible":false}
+        ]
+        """))
+        expect(relNoText.derivedIDs(of: "ZZZ_1") == ["ZZZ_1t"], "ID 后缀 t 规则")
+
+        // 人工覆盖：extra 补边、exclude 删边
+        let overridden = CardRelations(cards: cards, override: CardRelationOverride(
+            extra: ["TST_003": ["TST_004t"]],
+            exclude: ["TST_008": ["TST_001t"]]
+        ))
+        expect(overridden.derivedIDs(of: "TST_003") == ["TST_004t"], "extra 可人工补充衍生牌")
+        expect(overridden.derivedIDs(of: "TST_008").isEmpty, "exclude 可剔除自动推断")
+        expect(overridden.derivedIDs(of: "TST_001") == ["TST_001t"], "其它关系不受影响")
+
+        // CardDB：关系查询 / 运行时整体替换
+        let db = CardDB(cards: cards)
+        expect(db.derivedCards(of: "TST_004").map(\.id) == ["TST_004t"])
+        expect(db.generatorCards(of: "TST_001t").map(\.id).count == 2)
+        expect(db.info().source == .custom && db.info().relationCount == rel.edgeCount)
+        expect(db.card(id: "TST_001")?.plainText == "召唤三个的银色新兵。", "plainText 去掉富文本标签与 {0} 占位符")
+        expect(db.card(id: "TST_004")?.plainText == "战吼：召唤一个树人。")
+        expect(CardText.typeName("MINION") == "随从" && CardText.typeName("SPELL") == "法术" && CardText.typeName("LOCATION") == "地标")
+        expect(CardText.setName("CORE") == "核心系列" && CardText.setName("NOT_A_SET") == "NOT_A_SET")
+
+        // 覆盖文件加载：cards + card_relations.json
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("emberstone-carddb-\(UUID().uuidString)")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        let cardsURL = dir.appendingPathComponent("cards_zhCN.json")
+        try """
+        [
+          {"id":"OVR_1","name":"覆盖卡","cost":2,"type":"SPELL","text":"无关。","set":"EXPAND","collectible":true},
+          {"id":"OVR_1t","name":"覆盖衍生","cost":1,"type":"MINION","attack":1,"health":1,"set":"EXPAND","collectible":false},
+          {"id":"OVR_2","name":"另一张","cost":1,"type":"SPELL","text":"无关。","set":"EXPAND","collectible":true}
+        ]
+        """.write(to: cardsURL, atomically: true, encoding: .utf8)
+        let relURL = dir.appendingPathComponent("card_relations.json")
+        try """
+        { "extra": { "OVR_2": ["OVR_1t"] } }
+        """.write(to: relURL, atomically: true, encoding: .utf8)
+        guard let loaded = CardDB.loadOverride(cardsURL: cardsURL, relationsURL: relURL) else {
+            expect(false, "应能加载覆盖文件")
+            return
+        }
+        expect(loaded.info().source == .downloaded && loaded.info().cardCount == 3)
+        expect(loaded.info().relationOverrideApplied)
+        expect(loaded.derivedCards(of: "OVR_1").map(\.id) == ["OVR_1t"], "覆盖库自动重建 ID 令牌关系")
+        expect(loaded.derivedCards(of: "OVR_2").map(\.id) == ["OVR_1t"], "card_relations.json 的 extra 生效")
+        db.replace(with: loaded)
+        expect(db.count == 3 && db.card(id: "OVR_1")?.name == "覆盖卡" && db.card(id: "TST_001") == nil, "replace 后旧数据不再可见")
+        expect(db.derivedCards(of: "OVR_2").map(\.id) == ["OVR_1t"])
+    }
+
+    /// 用随包的真实卡牌库验证衍生牌推断质量（新卡 / 复刻卡 / 噪声过滤 / 反查来源）
+    static func realCardDBRelationsSanity() throws {
+        let db = CardDB.shared
+        guard db.count > 30_000 else {
+            expect(false, "卡牌库未加载")
+            return
+        }
+        let rel = db.relations
+        print("CARD RELATIONS: edges=\(rel.edgeCount) parents=\(rel.derivedParentCount) tokensCanonical=\(rel.canonicalTokenID.count)")
+        // 作战动员（CORE 复刻）→ 白银之手新兵
+        expect(db.derivedCards(of: "CORE_GVG_061").contains { $0.name == "白银之手新兵" }, "作战动员应衍生白银之手新兵")
+        expect(db.derivedCards(of: "GVG_061").contains { $0.name == "白银之手新兵" }, "原版作战动员同样衍生白银之手新兵")
+        // 布洛克斯加 → 塞纳留斯之斧 + 传送门系列（ID 令牌规则）
+        let brox = Set(db.derivedCards(of: "TIME_020").map(\.id))
+        expect(brox.contains("TIME_020t1") && brox.contains("TIME_020t2") && brox.contains("TIME_020t5"), "ID 令牌规则应覆盖布洛克斯加的衍生牌")
+        // 文本点名类复刻卡
+        expect(db.derivedCards(of: "CORE_REV_842").contains { $0.name == "白银之手新兵" }, "晋升 → 白银之手新兵")
+        // 反向：白银之手新兵生成来源包含作战动员，且同名令牌归并
+        let parents = db.generatorCards(of: "CS2_101t")
+        expect(parents.contains { $0.id == "CORE_GVG_061" || $0.id == "GVG_061" }, "白银之手新兵的反查来源应包含作战动员")
+        expect(Set(db.generatorCards(of: "VAN_CS2_101t").map(\.id)) == Set(parents.map(\.id)), "令牌变体归并到代表卡")
+        // CORE 复刻卡通过同名归并拿到原版的令牌：艾瑞达欺诈者 → 入侵的魔蝠（ID 令牌 TTN_843t1）
+        expect(db.derivedCards(of: "CORE_TTN_843").contains { $0.name == "入侵的魔蝠" }, "CORE 复刻卡应共享原版的衍生令牌")
+        // 噪声过滤
+        expect(db.derivedCards(of: "CORE_EX1_001").isEmpty, "圣光护卫者不该凭空多出衍生牌")
+        for card in ["CORE_SW_066", "TLC_255"] {
+            expect(db.derivedCards(of: card).isEmpty, "\(card) 不应有误报衍生牌")
+        }
+        // 注：「复活」(DRG_099t2) 是克罗斯·龙蹄的真实令牌（ID 规则 KNOWN 衍生），不在禁用名单里
+        let forbidden: Set<String> = ["冲锋", "嘲讽", "圣盾", "风怒", "潜行", "冻结", "剧毒", "吸血", "亡语", "复生", "突袭", "传说", "升级", "黑暗"]
+        var checked = 0
+        for (parent, kids) in rel.derivedByParent {
+            let names = kids.compactMap { db.card(id: $0)?.name }
+            expect(Set(names).count == names.count, "衍生列表按同名去重")
+            expect(names.allSatisfy { !forbidden.contains($0) }, "衍生列表不含关键词/噪声名")
+            checked += 1
+        }
+        expect(checked == rel.derivedByParent.count && checked > 50 && rel.edgeCount > 500, "关系图规模合理")
+        // 演示卡组里会出现的牌
+        expect(db.derivedCards(of: "CORE_GVG_061").count == 1)
+        expect(db.card(id: "CORE_YOP_001")?.mechanics?.contains("DISCOVER") == true)
+        // 详情展示用的文本 / 类型
+        expect(db.card(id: "TIME_020t2")?.plainText.isEmpty == false)
+        expect(CardText.setDisplayName("TIME_TRAVEL") == "时光之旅")
+        print("CARD RELATIONS SAMPLE: TIME_020 → \(db.derivedCards(of: "TIME_020").map(\.name))")
+        print("CARD RELATIONS SAMPLE: CORE_GVG_061 → \(db.derivedCards(of: "CORE_GVG_061").map(\.name)); parents( CS2_101t )=\(parents.count)")
+    }
+
+    // MARK: - Play mode / standard filter / learned decks
+
+    static func playModeAndStandardFilter() throws {
+        // 日志取值 → 模式
+        expect(PlayMode.resolve(gameType: "GT_RANKED", formatType: "FT_STANDARD") == .standard)
+        expect(PlayMode.resolve(gameType: "GT_RANKED", formatType: "FT_WILD") == .wild)
+        expect(PlayMode.resolve(gameType: "GT_CASUAL", formatType: "FT_STANDARD") == .standard)
+        expect(PlayMode.resolve(gameType: "GT_CASUAL", formatType: "FT_WILD") == .wild)
+        expect(PlayMode.resolve(gameType: "GT_ARENA", formatType: nil) == .arena)
+        expect(PlayMode.resolve(gameType: "GT_TAVERN_BRAWL", formatType: nil) == .tavernBrawl)
+        expect(PlayMode.resolve(gameType: "GT_BATTLEGROUNDS", formatType: nil) == .battlegrounds)
+        expect(PlayMode.resolve(gameType: "GT_VS_AI", formatType: nil) == .practice)
+        expect(PlayMode.resolve(gameType: nil, formatType: "FT_WILD") == .wild)
+        expect(PlayMode.resolve(gameType: nil, formatType: nil) == .unknown)
+        expect(PlayMode.standard.displayName == "标准模式" && PlayMode.standard.shortName == "标准")
+        expect(PlayMode.arena.shortName == "竞技场" && PlayMode.tavernBrawl.shortName == "乱斗")
+        expect(PlayMode.standard.filtersDerivedByStandard && !PlayMode.wild.filtersDerivedByStandard && !PlayMode.arena.filtersDerivedByStandard)
+
+        // 真实日志格式：DebugPrintGame 的 GameType / FormatType 行进解析器 → 快照模式
+        let script = DemoScript.standard()
+        let parser = PowerLogParser()
+        parser.feed(script.steps[0].lines)
+        parser.feed([
+            "D 12:00:00.0000000 GameState.DebugPrintGame() - BuildNumber=258741",
+            "D 12:00:00.0000000 GameState.DebugPrintGame() - GameType=GT_RANKED",
+            "D 12:00:00.0000000 GameState.DebugPrintGame() - FormatType=FT_WILD",
+        ])
+        for step in script.steps.dropFirst() { parser.feed(step.lines) }
+        guard let snap = parser.snapshot() else { fail("演示对局应能解析"); return }
+        expect(snap.mode == .wild, "应识别为狂野模式，实际 \(snap.mode)")
+        expect(parser.game.buildNumberRaw == "258741")
+        // 初始牌库已揭示的牌（用于自动学习）：整局打完应揭示相当一部分，且全部来自卡组、份数不超
+        let revealed = snap.localInitialDeckRevealed
+        let deckCounts = script.deck.cardCounts
+        expect(revealed.values.reduce(0, +) >= 15, "整局应揭示至少一半初始牌库，实际 \(revealed.values.reduce(0, +))")
+        expect(revealed.values.reduce(0, +) <= 30)
+        expect(revealed.allSatisfy { (deckCounts[$0.key] ?? 0) >= $0.value }, "揭示的初始牌必须属于卡组且不超过份数")
+        expect(revealed.values.allSatisfy { $0 >= 1 })
+
+        // 标准模式衍生牌筛选：同名令牌换用标准版；标准父卡的通用令牌保留；狂野父卡隐藏非标准衍生牌
+        let cards = decodeCards("""
+        [
+          {"id":"P_CORE","name":"标准号召","cost":3,"type":"SPELL","text":"召唤一个圣光小精灵，再召唤一个通用新兵。","set":"CORE","collectible":true,"cardClass":"PALADIN"},
+          {"id":"P_WILD","name":"狂野号令","cost":3,"type":"SPELL","text":"召唤一个圣光小精灵，再召唤一个狂野小精灵。","set":"EXPAND","collectible":true,"cardClass":"PALADIN"},
+          {"id":"AAA_1t","name":"圣光小精灵","cost":1,"type":"MINION","attack":1,"health":1,"set":"EXPAND","collectible":false},
+          {"id":"ZZZ_LONG_1t","name":"圣光小精灵","cost":1,"type":"MINION","attack":1,"health":1,"set":"CORE","collectible":false},
+          {"id":"ZZZ_ONLY_WILD_t","name":"狂野小精灵","cost":2,"type":"MINION","attack":2,"health":2,"set":"EXPAND","collectible":false},
+          {"id":"LEG_1t","name":"通用新兵","cost":1,"type":"MINION","attack":1,"health":1,"set":"LEGACY","collectible":false}
+        ]
+        """)
+        let db = CardDB(cards: cards)
+        let wildDerived = db.derivedCards(of: "P_CORE")
+        expect(wildDerived.map(\.id) == ["AAA_1t", "LEG_1t"], "狂野模式显示全部衍生牌（默认用代表卡），实际 \(wildDerived.map(\.id))")
+        let stdDerived = db.derivedCards(of: "P_CORE", standardOnly: true)
+        expect(stdDerived.map(\.id) == ["ZZZ_LONG_1t", "LEG_1t"], "标准模式：同名令牌换用标准版本；标准父卡生成的通用 LEGACY 令牌保留，实际 \(stdDerived.map(\.id))")
+        expect(db.hiddenDerivedCount(of: "P_CORE", standardOnly: true) == 0)
+        let wildCardDerived = db.derivedCards(of: "P_WILD", standardOnly: true)
+        expect(wildCardDerived.map(\.id) == ["ZZZ_LONG_1t"], "狂野父卡在标准模式下隐藏只有狂野版本的衍生牌（同名仍有标准版本的会换用），实际 \(wildCardDerived.map(\.id))")
+        expect(db.hiddenDerivedCount(of: "P_WILD", standardOnly: true) == 1, "应统计出 1 张因标准筛选隐藏的衍生牌")
+        expect(db.derivedCards(of: "P_WILD").map(\.id) == ["AAA_1t", "ZZZ_ONLY_WILD_t"])
+        expect(db.hiddenDerivedCount(of: "P_CORE", standardOnly: false) == 0)
+        // 生成来源也按模式筛选
+        let allGens = db.generatorCards(of: "AAA_1t")
+        expect(Set(allGens.map(\.id)) == Set(["P_CORE", "P_WILD"]))
+        let stdGens = db.generatorCards(of: "ZZZ_LONG_1t", standardOnly: true)
+        expect(stdGens.map(\.id) == ["P_CORE"], "标准模式下只保留标准合法的来源卡，实际 \(stdGens.map(\.id))")
+        expect(db.generatorCards(of: "AAA_1t", standardOnly: true).map(\.id) == ["P_CORE"], "标准模式对令牌变体同样适用")
+        expect(db.hiddenGeneratorCount(of: "AAA_1t", standardOnly: true) == 1)
+
+        // 标准系列白名单：默认值 / 覆盖文件
+        expect(StandardRotation.defaultSets.contains("CORE") && StandardRotation.defaultSets.contains("EMERALD_DREAM"))
+        expect(!StandardRotation.defaultSets.contains("THE_BARRENS"), "贫瘠之地早已退环境")
+        expect(StandardRotation.isStandard(set: "core", in: StandardRotation.defaultSets))
+        expect(!StandardRotation.isStandard(set: nil, in: StandardRotation.defaultSets))
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("emberstone-std-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try #"{"sets": ["CORE", "NEW_SET_2027"]}"#.write(to: tmp, atomically: true, encoding: .utf8)
+        let custom = StandardRotation.loadSets(from: tmp)
+        expect(custom == Set(["CORE", "NEW_SET_2027"]), "standard_sets.json 覆盖生效")
+        try #"{"sets": []}"#.write(to: tmp, atomically: true, encoding: .utf8)
+        expect(StandardRotation.loadSets(from: tmp) == StandardRotation.defaultSets, "空列表回退默认值")
+        try "not json".write(to: tmp, atomically: true, encoding: .utf8)
+        expect(StandardRotation.loadSets(from: tmp) == StandardRotation.defaultSets, "损坏文件回退默认值")
+    }
+
+    static func learnedDeckAndPartialCompletion() throws {
+        // 1) 学习器：合并 / 新建 / 模式分组 / 匹配
+        var learned: [LearnedDeck] = []
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let first = LearnedDeckLearner.observe(revealed: ["A": 2, "B": 1], heroClass: .priest, mode: .standard, into: &learned, now: t0)
+        expect(learned.count == 1 && first?.totalKnown == 3 && first?.gamesSeen == 1)
+        expect(first?.name == "牧师·自动学习" && first?.modeKey == "constructed")
+        let merged = LearnedDeckLearner.observe(revealed: ["A": 1, "B": 2, "C": 1], heroClass: .priest, mode: .wild, into: &learned, now: t0.addingTimeInterval(60))
+        expect(learned.count == 1, "同职业同为构筑模式（标准/狂野都归入构筑学习）应合并进同一副")
+        expect(merged?.cards == ["A": 2, "B": 2, "C": 1], "同名卡份数取较大值，实际 \(merged?.cards ?? [:])")
+        expect(merged?.gamesSeen == 2 && merged?.totalKnown == 5)
+        // 完全不同的一套牌 + 同职业同模式 → 新建第二副，不硬拼
+        let other = LearnedDeckLearner.observe(revealed: ["X": 2, "Y": 2, "Z": 2], heroClass: .priest, mode: .wild, into: &learned, now: t0.addingTimeInterval(120))
+        expect(learned.count == 2 && other?.cards == ["X": 2, "Y": 2, "Z": 2])
+        expect(other?.name == "牧师·自动学习2")
+        // 竞技场单独分组
+        let arena = LearnedDeckLearner.observe(revealed: ["X": 1, "Q": 1], heroClass: .priest, mode: .arena, into: &learned, now: t0.addingTimeInterval(180))
+        expect(learned.count == 3 && arena?.modeKey == "arena" && arena?.name == "牧师·竞技场")
+        // 学满 30 张后遇到不含的新牌不再合并
+        var full = LearnedDeck(name: "满", heroClassRaw: "MAGE", modeKey: "constructed", cards: Dictionary(uniqueKeysWithValues: (0..<30).map { ("FULL_\($0)", 1) }))
+        full.updatedAt = t0
+        var pool: [LearnedDeck] = [full]
+        let stranger = LearnedDeckLearner.observe(revealed: ["FULL_0": 1, "FULL_1": 1, "NEWCARD": 2], heroClass: .mage, mode: .standard, into: &pool, now: t0)
+        expect(pool.count == 2, "学满的卡组不会被拼进别的牌（新建）")
+        expect(stranger?.cards["NEWCARD"] == 2 && stranger?.totalKnown == 4)
+        // 空观察 / 超 30 不处理
+        var emptyPool: [LearnedDeck] = []
+        expect(LearnedDeckLearner.observe(revealed: [:], heroClass: .mage, mode: .standard, into: &emptyPool) == nil && emptyPool.isEmpty)
+        expect(LearnedDeckLearner.observe(revealed: ["A": 31], heroClass: .mage, mode: .standard, into: &emptyPool) == nil)
+        let learnedDeck = LearnedDeck(id: UUID(), name: "测试学习", heroClassRaw: "PRIEST", modeKey: "constructed", cards: ["A": 2, "B": 1, "C": 1], gamesSeen: 2)
+        // 匹配：子集且份数足够才算；缺牌 / 份数不足 / 不同模式都不匹配
+        expect(LearnedDeckLearner.bestMatch(revealedInGame: ["A": 2], heroClass: .priest, mode: .standard, in: [learnedDeck])?.id == learnedDeck.id)
+        expect(LearnedDeckLearner.bestMatch(revealedInGame: ["A": 2, "C": 1], heroClass: .priest, mode: .wild, in: [learnedDeck])?.id == learnedDeck.id)
+        expect(LearnedDeckLearner.bestMatch(revealedInGame: ["A": 3], heroClass: .priest, mode: .standard, in: [learnedDeck]) == nil, "份数超过已学数量的牌说明不是这副")
+        expect(LearnedDeckLearner.bestMatch(revealedInGame: ["A": 1, "Z": 1], heroClass: .priest, mode: .standard, in: [learnedDeck]) == nil, "出现未学到的牌说明不是这副")
+        expect(LearnedDeckLearner.bestMatch(revealedInGame: ["A": 1], heroClass: .priest, mode: .arena, in: [learnedDeck]) == nil, "模式分组不同不匹配")
+        expect(LearnedDeckLearner.bestMatch(revealedInGame: [:], heroClass: .priest, mode: .standard, in: [learnedDeck]) == nil, "没有证据不凭空猜")
+        expect(LearnedDeckLearner.bestMatch(revealedInGame: ["A": 1], heroClass: .mage, mode: .standard, in: [learnedDeck]) == nil, "职业不同不匹配")
+        let asDeck = learnedDeck.asDeck()
+        expect(asDeck.totalCards == 4 && asDeck.name == "测试学习" && asDeck.heroClass == .priest)
+
+        // 2) 部分卡组补全：未学满的卡组只填已知的那些牌，剩余卡位保持未知
+        let script = DemoScript.standard()
+        let db = CardDB.shared
+        // 用演示卡组前 4 种牌（共 7 张：提里奥 1、护盾机器人 2、银色侍从 2、叫嚣的中士 2）当作「学会的部分卡组」
+        var partialCards: [DeckCardEntry] = []
+        for card in ["CORE_EX1_383", "GVG_058", "CORE_EX1_008", "CORE_CS2_188"] {
+            let count = script.deck.cardCounts[card] ?? 0
+            expect(count > 0, "\(card) 应在演示卡组里")
+            partialCards.append(DeckCardEntry(cardID: card, count: count))
+        }
+        let partial = Deck(name: "部分学习", heroClass: .paladin, cards: partialCards)
+        expect(partial.totalCards < 30 && partial.totalCards >= 6)
+
+        // 构造与 deckCompletionFillsHiddenDeckCards 相同的最小日志：30 张隐藏牌库 + 揭示 3 张起手 + 抽 1 张
+        let parser = PowerLogParser()
+        func line(_ payload: String) -> String { "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)" }
+        var lines: [String] = [line("CREATE_GAME"), line("    GameEntity EntityID=1")]
+        for t in ["tag=TURN value=1", "tag=STEP value=BEGIN_MULLIGAN", "tag=STATE value=RUNNING", "tag=CARDTYPE value=GAME", "tag=ZONE value=PLAY", "tag=ENTITY_ID value=1"] {
+            lines.append(line("        \(t)"))
+        }
+        lines.append(line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=2]"))
+        for t in ["tag=PLAYER_ID value=1", "tag=FIRST_PLAYER value=1", "tag=ZONE value=PLAY", "tag=CONTROLLER value=1", "tag=CARDTYPE value=PLAYER", "tag=ENTITY_ID value=2"] {
+            lines.append(line("        \(t)"))
+        }
+        lines.append(line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=0 lo=0]"))
+        for t in ["tag=PLAYER_ID value=2", "tag=FIRST_PLAYER value=0", "tag=ZONE value=PLAY", "tag=CONTROLLER value=2", "tag=CARDTYPE value=PLAYER", "tag=ENTITY_ID value=3"] {
+            lines.append(line("        \(t)"))
+        }
+        // 本地 30 张隐藏牌库（第一张就是 CORE_EX1_008 银色侍从）
+        var localDeck: [String] = []
+        for entry in DemoScript.localDeckList { for _ in 0..<entry.1 { localDeck.append(entry.0) } }
+        for (i, _) in localDeck.enumerated() {
+            let eid = 4 + i
+            lines.append(line("FULL_ENTITY - Creating ID=\(eid) CardID="))
+            lines.append(line("    tag=ZONE value=DECK"))
+            lines.append(line("    tag=CONTROLLER value=1"))
+        }
+        for i in 0..<30 {
+            let eid = 34 + i
+            lines.append(line("FULL_ENTITY - Creating ID=\(eid) CardID="))
+            lines.append(line("    tag=ZONE value=DECK"))
+            lines.append(line("    tag=CONTROLLER value=2"))
+        }
+        for (eid, card, type, ctrl, hp) in [(64, "HERO_04", "HERO", 1, 30), (65, "HERO_04bp", "HERO_POWER", 1, 0), (66, "HERO_08", "HERO", 2, 30), (67, "HERO_08bp", "HERO_POWER", 2, 0)] {
+            lines.append(line("FULL_ENTITY - Creating ID=\(eid) CardID=\(card)"))
+            lines.append(line("    tag=ZONE value=PLAY"))
+            lines.append(line("    tag=CONTROLLER value=\(ctrl)"))
+            lines.append(line("    tag=CARDTYPE value=\(type)"))
+            if hp > 0 { lines.append(line("    tag=HEALTH value=\(hp)")) }
+        }
+        lines.append(line("TAG_CHANGE Entity=GameEntity tag=STEP value=BEGIN_MULLIGAN"))
+        parser.feed(lines)
+        func entityID(of cardID: String) -> Int {
+            guard let idx = localDeck.firstIndex(of: cardID) else { return -1 }
+            return 4 + idx
+        }
+        // 起手 3 张：都在部分卡组里（银色侍从、护盾机器人、叫嚣的中士）
+        let handIDs = ["CORE_EX1_008", "GVG_058", "CORE_CS2_188"]
+        for (pos, cid) in handIDs.enumerated() {
+            let eid = entityID(of: cid)
+            let name = db.displayName(for: cid)
+            parser.feed([
+                line("FULL_ENTITY - Updating [entityName=\(name) id=\(eid) zone=HAND zonePos=\(pos + 1) cardId=\(cid) player=1] CardID=\(cid)"),
+                line("    tag=ZONE value=HAND"),
+                line("    tag=ZONE_POSITION value=\(pos + 1)"),
+            ])
+        }
+        guard let raw = parser.snapshot() else { fail("合成日志快照为空"); return }
+        expect(raw.unknownDeckCount == 27, "3 张起手后 27 个未知卡位，实际 \(raw.unknownDeckCount)")
+        expect(raw.localInitialDeckRevealed == ["CORE_EX1_008": 1, "GVG_058": 1, "CORE_CS2_188": 1], "揭示的初始牌：\(raw.localInitialDeckRevealed)")
+        // 部分补全：部分卡组共 7 张，起手已见其中 3 张（各 1 份）
+        // 剩余应补：银色侍从 1 + 叫嚣的中士 1 + 护盾机器人 1 + 提里奥 1 = 4 张 → 未知 27-4=23
+        let expectedRemain = partial.totalCards - 3
+        let filled = raw.completingUnknownDeck(with: partial)
+        expect(filled.remainingCount == expectedRemain, "部分学习卡组只补已知的牌：期望 \(expectedRemain) 张，实际 \(filled.remainingCount)")
+        expect(filled.unknownDeckCount == raw.unknownDeckCount - expectedRemain, "剩余卡位继续未知：期望 \(raw.unknownDeckCount - expectedRemain)，实际 \(filled.unknownDeckCount)")
+        let titanName = db.displayName(for: "CORE_EX1_383")
+        expect(filled.remainingDeck.first(where: { $0.name == titanName })?.count == 1, "补全应包含提里奥·弗丁")
+        let squireName = db.displayName(for: "CORE_EX1_008")
+        expect(filled.remainingDeck.first(where: { $0.name == squireName })?.count == 1, "起手已拿 1 张银色侍从，牌库只补 1 张")
+        expect(filled.remainingDeck.first(where: { $0.name == db.displayName(for: "GVG_058") })?.count == 1, "护盾机器人起手 1 张，牌库补 1 张")
+        expect(!filled.remainingDeck.contains(where: { $0.name == db.displayName(for: "CORE_CS2_029") }), "没学到的牌（火球术）不凭空补")
+        // 补全幂等：对已补全的快照再次补全不会重复增加
+        let twice = filled.completingUnknownDeck(with: partial)
+        expect(twice.unknownDeckCount == filled.unknownDeckCount, "补全幂等：不会重复增加")
+        // 已导入完整卡组仍然填满全部未知卡位
+        let fullFilled = raw.completingUnknownDeck(with: script.deck)
+        expect(fullFilled.unknownDeckCount == 0 && fullFilled.remainingCount == 27)
+    }
+}
+
+// MARK: - Real log smoke test support
+
+extension CoreChecks {
+    /// 用真实的 Power.log 做冒烟测试：EMBER_REAL_LOG=/path/to/Power.log swift run EmberstoneSelfTest
+    static func realLogSmoke() throws {
+        guard let path = ProcessInfo.processInfo.environment["EMBER_REAL_LOG"], !path.isEmpty else { return }
+        let text = try String(contentsOfFile: path, encoding: .utf8)
+        let parser = PowerLogParser()
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+        // 每读若干行输出一次进度快照，便于观察状态演化
+        var checkpoints: [(Int, GameSnapshot)] = []
+        for (i, line) in lines.enumerated() {
+            parser.feed([line])
+            if i % 400 == 0 || i == lines.count - 1 {
+                if let snap = parser.snapshot() { checkpoints.append((i, snap)) }
+            }
+        }
+        guard let final = parser.snapshot() else {
+            fail("真实日志解析后没有快照")
+            return
+        }
+        for (i, s) in checkpoints {
+            print("REAL LOG @\(i): phase=\(s.phase) turn=\(s.turn) result=\(s.result) local=\(s.local.heroClass.displayName)(\(s.local.name)) hp=\(s.local.health)+\(s.local.armor) mana=\(s.local.mana)/\(s.local.maxMana) hand=\(s.local.handCount) deck=\(s.local.deckCount) unknownDeck=\(s.unknownDeckCount) | opp=\(s.opponent.heroClass.displayName)(\(s.opponent.name)) hp=\(s.opponent.health) hand=\(s.opponent.handCount) deck=\(s.opponent.deckCount) | initial=\(s.initialDeckCount) remaining=\(s.remainingCount) drawn=\(s.drawnCount) | boards=\(s.localBoard.count)/\(s.opponentBoard.count) played=\(s.opponentPlayed.count) secrets=\(s.opponentSecrets.count)")
+        }
+        print("REAL LOG FINAL: hand=\(final.hand.map { $0.name }) boardL=\(final.localBoard.map { "\($0.name) \($0.attack)/\($0.health)" }) boardO=\(final.opponentBoard.map { "\($0.name) \($0.attack)/\($0.health)" })")
+        print("REAL LOG MODE: \(final.mode.displayName) (gameType=\(parser.game.gameTypeRaw ?? "nil") format=\(parser.game.formatTypeRaw ?? "nil") build=\(parser.game.buildNumberRaw ?? "nil"))")
+        print("REAL LOG REVEALED INITIAL DECK: \(final.localInitialDeckRevealed.values.reduce(0, +)) 张 / \(final.localInitialDeckRevealed.count) 种 \(final.localInitialDeckRevealed.map { "\(CardDB.shared.displayName(for: $0.key))x\($0.value)" }.sorted())")
+        if ProcessInfo.processInfo.environment["EMBER_DEBUG_COMPLETE"] != nil {
+            let decksPath = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Application Support/Emberstone/decks.json")
+            if let data = try? Data(contentsOf: URL(fileURLWithPath: decksPath)),
+               let decks = try? JSONDecoder().decode([Deck].self, from: data) {
+                for (i, s) in checkpoints where s.unknownDeckCount > 0 && s.phase != .ended {
+                    let det = DeckDetector.detect(snapshot: s, decks: decks)
+                    let deck = det.deck ?? decks.first
+                    let filled = deck.map { s.completingUnknownDeck(with: $0) } ?? s
+                    print("COMPLETE @\(i): rawDeck=\(s.remainingCount) unknown=\(s.unknownDeckCount) → after=\(filled.remainingCount) unknown=\(filled.unknownDeckCount) deck=\(deck?.name ?? "nil") top=\(filled.remainingDeck.prefix(6).map { "\($0.name)x\($0.count)" })")
+                    break
+                }
+            }
+        }
+        // 基本合理性：不应该在解析真实日志后崩溃或出现负数，且能识别出英雄
+        expect(final.initialDeckCount > 0, "应识别出初始牌库卡位")
+        print("REAL LOG STATE: step=\(parser.game.gameEntity?.tag("STEP") ?? "nil") turn=\(parser.game.currentTurn) hint=\(parser.game.localPlayerHint.map(String.init) ?? "nil") players=\(parser.game.playerEntitiesInOrder().map { "\($0.id):pid\($0.playerID ?? -1):mull=\($0.tag("MULLIGAN_STATE") ?? "-")" }) setupDeckCounts=\(parser.game.setupDeckIDsByPlayer.mapValues { $0.count }) initial=\(parser.game.initialLocalDeckIDs.count)")
+        // 如果本机有导入的卡组，验证自动检测能认出来
+        let decksPath = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Application Support/Emberstone/decks.json")
+        if let data = try? Data(contentsOf: URL(fileURLWithPath: decksPath)),
+           let decks = try? JSONDecoder().decode([Deck].self, from: data), !decks.isEmpty {
+            let det = DeckDetector.detect(snapshot: final, decks: decks)
+            print("REAL LOG DETECTION: deck=\(det.deck?.name ?? "nil") matched=\(det.matchedCount) excess=\(det.excessCount) evidence=\(det.evidenceCount) confident=\(det.isConfident) source=\(det.source.rawValue)")
+            print("REAL LOG DRAWN: \(final.drawnCards.map { "\($0.name)x\($0.count)[\($0.status)]" }.prefix(12))")
+        }
+    }
+}
+
+extension CoreChecks {
+    /// 可选：用真实下载的 HearthstoneJSON cards.json 验证解码兼容（EMBER_CARDS_FILE=/path/cards.json）
+    static func externalCardsDecode() throws {
+        guard let path = ProcessInfo.processInfo.environment["EMBER_CARDS_FILE"], !path.isEmpty else { return }
+        let start = Date()
+        let data = try Data(contentsOf: URL(fileURLWithPath: path))
+        let cards = try JSONDecoder().decode([CardInfo].self, from: data)
+        let relations = CardRelations(cards: cards)
+        let elapsed = Date().timeIntervalSince(start)
+        print("EXTERNAL CARDS: count=\(cards.count) relations=\(relations.edgeCount) build=\(String(format: "%.2fs", elapsed))")
+        expect(cards.count > 20_000, "完整 cards.json 应可解码")
+        expect(relations.edgeCount > 500)
+        // 新卡（2026 扩展）的衍生牌
+        let byID = Dictionary(uniqueKeysWithValues: cards.map { ($0.id, $0) })
+        expect(byID["CORE_GVG_061"] != nil && byID["TIME_020"] != nil)
+        expect(relations.derivedIDs(of: "TIME_020").count >= 5)
+    }
+}

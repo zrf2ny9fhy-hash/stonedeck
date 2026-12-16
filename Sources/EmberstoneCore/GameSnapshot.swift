@@ -1,0 +1,775 @@
+import Foundation
+
+public enum GamePhase: String, Sendable {
+    case mulligan
+    case playing
+    case ended
+}
+
+/// 对局模式（由 Power.log 里 `DebugPrintGame()` 的 `GameType=` / `FormatType=` 行解析）。
+public enum PlayMode: String, CaseIterable, Sendable {
+    case standard
+    case wild
+    case classic
+    case twist
+    case arena
+    case tavernBrawl
+    case casual
+    case friendly
+    case practice
+    case battlegrounds
+    case unknown
+
+    public var displayName: String {
+        switch self {
+        case .standard: return "标准模式"
+        case .wild: return "狂野模式"
+        case .classic: return "经典模式"
+        case .twist: return "幻变模式"
+        case .arena: return "竞技场"
+        case .tavernBrawl: return "乱斗模式"
+        case .casual: return "休闲模式"
+        case .friendly: return "好友对战"
+        case .practice: return "练习模式"
+        case .battlegrounds: return "酒馆战棋"
+        case .unknown: return "未知模式"
+        }
+    }
+
+    /// 窄面板 / 徽章上的短名
+    public var shortName: String {
+        switch self {
+        case .standard: return "标准"
+        case .wild: return "狂野"
+        case .classic: return "经典"
+        case .twist: return "幻变"
+        case .arena: return "竞技场"
+        case .tavernBrawl: return "乱斗"
+        case .casual: return "休闲"
+        case .friendly: return "好友"
+        case .practice: return "练习"
+        case .battlegrounds: return "战棋"
+        case .unknown: return ""
+        }
+    }
+
+    /// 标准模式：查看衍生牌 / 生成来源时只保留标准系列合法的牌，隐藏狂野专属牌
+    public var filtersDerivedByStandard: Bool { self == .standard }
+
+    /// 由日志里的 GameType / FormatType 取值解析；未知取值回退 `.unknown`（不筛衍生牌）
+    public static func resolve(gameType: String?, formatType: String?) -> PlayMode {
+        let gt = (gameType ?? "").uppercased()
+        let ft = (formatType ?? "").uppercased()
+        if gt == "GT_ARENA" { return .arena }
+        if gt == "GT_TAVERN_BRAWL" { return .tavernBrawl }
+        if gt == "GT_BATTLEGROUNDS" { return .battlegrounds }
+        if gt == "GT_FRIENDLY" { return .friendly }
+        if gt == "GT_VS_AI" { return .practice }
+        if gt == "GT_RANKED" || gt == "GT_CASUAL" {
+            switch ft {
+            case "FT_STANDARD": return .standard
+            case "FT_WILD": return .wild
+            case "FT_CLASSIC": return .classic
+            case "FT_TWIST": return .twist
+            default: return gt == "GT_CASUAL" ? .casual : .unknown
+            }
+        }
+        if gt == "GT_FIRESIDE_GATHERING" || gt == "GT_FRIENDLY" { return .friendly }
+        if gt.isEmpty && ft.isEmpty { return .unknown }
+        // 只拿到 FormatType（极少数日志）时也尽量判断
+        switch ft {
+        case "FT_STANDARD": return .standard
+        case "FT_WILD": return .wild
+        case "FT_CLASSIC": return .classic
+        case "FT_TWIST": return .twist
+        default: return .unknown
+        }
+    }
+}
+
+public enum MatchResult: String, Sendable {
+    case win
+    case loss
+    case tie
+    case unknown
+}
+
+public struct CardStack: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let cardID: String
+    public let name: String
+    public let cost: Int
+    public let count: Int
+    public let rarity: String?
+    public let text: String?
+    public let isGenerated: Bool
+}
+
+public struct DrawnCardGroup: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let cardID: String
+    public let name: String
+    public let cost: Int
+    public let count: Int
+    public let status: String
+    public let rarity: String?
+    public let text: String?
+}
+
+public struct HandCardItem: Identifiable, Hashable, Sendable {
+    public let id: Int
+    public let cardID: String
+    public let name: String
+    public let cost: Int
+    public let rarity: String?
+    public let text: String?
+    public let isCoin: Bool
+}
+
+/// 「对战开始时」效果：一张带 START_OF_GAME_KEYWORD 的牌触发，可能把一张隐藏牌放进某个牌库。
+public struct StartOfGameEffectInfo: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let cardID: String?
+    public let name: String
+    public let text: String?
+    public let ownerIsLocal: Bool
+    public let targetIsLocalDeck: Bool
+    public let targetIsOpponentDeck: Bool
+    public let hiddenEntityIDs: [Int]
+    public let turn: Int
+}
+
+/// 全局效果：场上持续的光环，或已经打出并影响整局的效果。
+public struct GlobalEffectInfo: Identifiable, Hashable, Sendable {
+    public enum Kind: String, Hashable, Sendable {
+        case aura
+        case persistent
+    }
+
+    public let id: String
+    public let cardID: String
+    public let name: String
+    public let text: String?
+    public let ownerIsLocal: Bool
+    public let kind: Kind
+    public let count: Int
+    public let turn: Int
+}
+
+/// 跨玩家的复制事件（例如拟态：对手抽牌，你获得复制）。
+public struct CopyEventInfo: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let creatorCardID: String?
+    public let creatorName: String?
+    public let cardID: String
+    public let cardName: String
+    public let sourceOwnerIsLocal: Bool
+    public let destinationOwnerIsLocal: Bool
+    public let count: Int
+    public let turn: Int
+}
+
+public struct PlayedCardInfo: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let cardID: String
+    public let name: String
+    public let cost: Int
+    public let turn: Int
+    public let isSecret: Bool
+}
+
+public struct SecretInfo: Identifiable, Hashable, Sendable {
+    public let id: Int
+    public let cardID: String
+    public let name: String
+    public let isActive: Bool
+    public let turn: Int
+}
+
+public struct MinionKeywords: Hashable, Sendable {
+    public let taunt: Bool
+    public let divineShield: Bool
+    public let windfury: Bool
+    public let stealth: Bool
+    public let frozen: Bool
+    public let poisonous: Bool
+    public let lifesteal: Bool
+    public let deathrattle: Bool
+    public let reborn: Bool
+
+    public var badges: [String] {
+        var out: [String] = []
+        if taunt { out.append("嘲讽") }
+        if divineShield { out.append("圣盾") }
+        if windfury { out.append("风怒") }
+        if stealth { out.append("潜行") }
+        if frozen { out.append("冻结") }
+        if poisonous { out.append("剧毒") }
+        if lifesteal { out.append("吸血") }
+        if deathrattle { out.append("亡语") }
+        if reborn { out.append("复生") }
+        return out
+    }
+}
+
+public struct MinionInfo: Identifiable, Hashable, Sendable {
+    public let id: Int
+    public let cardID: String
+    public let name: String
+    public let attack: Int
+    public let health: Int
+    public let maxHealth: Int
+    public let keywords: MinionKeywords
+    public let exhausted: Bool
+    public let cardText: String?
+    public let zonePosition: Int
+}
+
+public struct PlayerSnapshot: Identifiable, Equatable, Sendable {
+    public let id: Int
+    public let isLocal: Bool
+    public let name: String
+    /// 炉石 `GameAccountId` 的高位 / 低位；低位（lo）是同一命名空间下区分账号的稳定数字。
+    public let accountHi: Int
+    public let accountLo: Int
+    public let heroCardID: String?
+    public let heroClass: HeroClass
+    public let health: Int
+    public let maxHealth: Int
+    public let armor: Int
+    public let heroAttack: Int
+    public let mana: Int
+    public let maxMana: Int
+    public let overloaded: Int
+    public let handCount: Int
+    public let deckCount: Int
+    public let fatigue: Int
+    public let isCurrent: Bool
+    public let isFirst: Bool
+    public let playState: String
+
+    /// 用于显示的账号 ID（优先低位 lo，其次高位 hi）。
+    public var accountID: String? {
+        if accountLo != 0 { return String(accountLo) }
+        if accountHi != 0 { return String(accountHi) }
+        return nil
+    }
+
+    /// 日志里的真实玩家名（BattleTag）；`你` / `对手` / `UNKNOWN…` 等占位名返回 nil。
+    public var realName: String? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != "你", trimmed != "对手" else { return nil }
+        guard !trimmed.uppercased().hasPrefix("UNKNOWN") else { return nil }
+        return trimmed
+    }
+}
+
+public struct GameSnapshot: Equatable, Sendable {
+    public let phase: GamePhase
+    public let turn: Int
+    public let result: MatchResult
+    public let local: PlayerSnapshot
+    public let opponent: PlayerSnapshot
+    public let remainingDeck: [CardStack]
+    public let generatedInDeck: [CardStack]
+    public let drawnCards: [DrawnCardGroup]
+    public let initialDeckCount: Int
+    /// 旧式日志里尚未揭示卡牌 ID 的牌库卡位数量（现代日志恒为 0）
+    public let unknownDeckCount: Int
+    public let hand: [HandCardItem]
+    public let opponentKnownHand: [HandCardItem]
+    public let opponentPlayed: [PlayedCardInfo]
+    public let opponentSecrets: [SecretInfo]
+    public let localBoard: [MinionInfo]
+    public let opponentBoard: [MinionInfo]
+    /// 对局模式（标准 / 狂野 / 竞技场 / 乱斗…）
+    public let mode: PlayMode
+    /// 我方初始牌库 30 个卡位里已经揭示出来的牌（卡牌 ID → 张数）。
+    /// 这些牌可以确定来自你的卡组（不是衍生/幸运币），用于「未导入卡组时自动学习卡组」。
+    public let localInitialDeckRevealed: [String: Int]
+    /// 已知的对手牌库内容（例如对战开始时藏进对手牌库的莱恩国王）。
+    public let opponentKnownDeck: [CardStack]
+    /// 对战开始时触发的效果（卡牌 + 目标）。
+    public let startOfGameEffects: [StartOfGameEffectInfo]
+    /// 场上光环 / 本局持续的全局效果。
+    public let globalEffects: [GlobalEffectInfo]
+    /// 复制对手牌的事件（拟态等）。
+    public let copyEvents: [CopyEventInfo]
+
+    public var remainingCount: Int { remainingDeck.reduce(0) { $0 + $1.count } }
+    public var generatedCount: Int { generatedInDeck.reduce(0) { $0 + $1.count } }
+    public var drawnCount: Int { drawnCards.reduce(0) { $0 + $1.count } }
+    public var isLocalTurn: Bool { phase == .playing && local.isCurrent }
+    public var isOpponentTurn: Bool { phase == .playing && opponent.isCurrent }
+    public var boardCount: Int { localBoard.count + opponentBoard.count }
+    public var isLocalDeckEmpty: Bool { remainingCount == 0 && generatedCount == 0 }
+}
+
+public enum GameSnapshotBuilder {
+
+    private static let nonCardTypes: Set<String> = [
+        "HERO", "HERO_POWER", "PLAYER", "GAME", "ENCHANTMENT",
+        "BATTLEGROUND_HERO_BUDDY", "BATTLEGROUND_SPELL", "BATTLEGROUND_QUEST_REWARD",
+        "BATTLEGROUND_ANOMALY", "BATTLEGROUND_TRINKET", "BATTLEGROUND_HERO"
+    ]
+
+    public static func build(state: GameLogState, cardDB: CardDB = .shared) -> GameSnapshot? {
+        guard let gameEntity = state.gameEntity,
+              !state.localPlayerIsAmbiguous,
+              let localEntity = state.localPlayerEntity(),
+              let opponentEntity = state.opponentPlayerEntity() else { return nil }
+        let localID = localEntity.id
+        let oppID = opponentEntity.id
+
+        let phase = resolvePhase(state: state, gameEntity: gameEntity, local: localEntity)
+        let turn = state.currentTurn
+
+        let localHero = heroEntity(for: localEntity, state: state)
+        let opponentHero = heroEntity(for: opponentEntity, state: state)
+
+        // 手牌
+        let handItems = makeHandItems(ownerID: localID, state: state, cardDB: cardDB)
+        let oppKnownHand = makeHandItems(ownerID: oppID, state: state, cardDB: cardDB)
+
+        // 牌库
+        var remainingStacks: [String: (cardID: String, cost: Int, count: Int)] = [:]
+        var drawnGroups: [String: (cardID: String, cost: Int, status: String, count: Int)] = [:]
+        let initialSet = Set(state.initialLocalDeckIDs)
+
+        for id in state.initialLocalDeckIDs {
+            guard let e = state.entities[id], let cid = state.effectiveCardID(for: e), !cid.isEmpty else { continue }
+            let cost = e.tagInt("COST") ?? cardDB.card(id: cid)?.cost ?? 0
+            switch e.zone {
+            case .deck:
+                let key = "\(cid)|\(cost)"
+                let cur = remainingStacks[key]
+                remainingStacks[key] = (cid, cost, (cur?.count ?? 0) + 1)
+            default:
+                let status = statusText(for: e.zone)
+                let key = "\(cid)|\(status)"
+                let cur = drawnGroups[key]
+                drawnGroups[key] = (cid, cost, status, (cur?.count ?? 0) + 1)
+            }
+        }
+
+        var generatedStacks: [String: (cardID: String, cost: Int, count: Int)] = [:]
+        for e in state.entities.values {
+            guard !initialSet.contains(e.id), let cid = state.effectiveCardID(for: e), !cid.isEmpty else { continue }
+            guard e.zone == .deck, ownerEntityID(of: e, state: state) == localID, isPlayableCard(e) else { continue }
+            let cost = e.tagInt("COST") ?? cardDB.card(id: cid)?.cost ?? 0
+            let key = "\(cid)|\(cost)"
+            let cur = generatedStacks[key]
+            generatedStacks[key] = (cid, cost, (cur?.count ?? 0) + 1)
+        }
+
+        let remainingDeck = buildStacks(remainingStacks, db: cardDB, generated: false)
+        let generatedInDeck = buildStacks(generatedStacks, db: cardDB, generated: true)
+        let drawnCards: [DrawnCardGroup] = drawnGroups.map { key, v in
+            let info = cardDB.card(id: v.cardID)
+            return DrawnCardGroup(id: key, cardID: v.cardID, name: cardDB.displayName(for: v.cardID), cost: v.cost, count: v.count, status: v.status, rarity: info?.rarity, text: info?.text)
+        }.sorted { lhs, rhs in
+            if lhs.cost != rhs.cost { return lhs.cost < rhs.cost }
+            if lhs.status != rhs.status { return statusOrder(lhs.status) < statusOrder(rhs.status) }
+            return lhs.name < rhs.name
+        }
+
+        // 对手已打出的牌
+        var played: [PlayedCardInfo] = []
+        var seq = 0
+        for ev in state.playEvents where ev.playerEntityID == oppID {
+            guard let e = state.entities[ev.entityID] else { continue }
+            if e.everSecret { continue }
+            guard let cid = state.effectiveCardID(for: e), !cid.isEmpty else { continue }
+            seq += 1
+            let cost = cardDB.card(id: cid)?.cost ?? 0
+            played.append(PlayedCardInfo(id: "\(ev.entityID)-\(seq)", cardID: cid, name: cardDB.displayName(for: cid), cost: cost, turn: ev.turn, isSecret: false))
+        }
+
+        // 对手奥秘
+        var secrets: [SecretInfo] = []
+        for e in state.entities.values where e.everSecret {
+            guard ownerEntityID(of: e, state: state) == oppID, isPlayableCard(e) else { continue }
+            guard let cid = state.effectiveCardID(for: e), !cid.isEmpty else { continue }
+            secrets.append(SecretInfo(id: e.id, cardID: cid, name: cardDB.displayName(for: cid), isActive: e.zone == .secret, turn: e.secretTurn ?? 0))
+        }
+        secrets.sort { ($0.turn, $0.id) < ($1.turn, $1.id) }
+
+        // 场面随从
+        var localBoard: [MinionInfo] = []
+        var oppBoard: [MinionInfo] = []
+        for e in state.entities.values where e.zone == .play {
+            guard let type = e.cardType, type == "MINION" || type == "LOCATION" else { continue }
+            guard let cid = state.effectiveCardID(for: e), !cid.isEmpty else { continue }
+            let owner = ownerEntityID(of: e, state: state)
+            guard owner == localID || owner == oppID else { continue }
+            let info = cardDB.card(id: cid)
+            let maxHP = e.tagInt("HEALTH") ?? info?.health ?? 0
+            let dmg = e.tagInt("DAMAGE") ?? 0
+            let atk = e.tagInt("ATK") ?? info?.attack ?? 0
+            let kw = MinionKeywords(
+                taunt: e.tagBool("TAUNT"),
+                divineShield: e.tagBool("DIVINE_SHIELD"),
+                windfury: e.tagBool("WINDFURY"),
+                stealth: e.tagBool("STEALTH"),
+                frozen: e.tagBool("FROZEN"),
+                poisonous: e.tagBool("POISONOUS"),
+                lifesteal: e.tagBool("LIFESTEAL"),
+                deathrattle: e.tagBool("DEATHRATTLE"),
+                reborn: e.tagBool("REBORN")
+            )
+            let m = MinionInfo(id: e.id, cardID: cid, name: cardDB.displayName(for: cid), attack: atk, health: max(0, maxHP - dmg), maxHealth: maxHP, keywords: kw, exhausted: e.tagBool("EXHAUSTED"), cardText: info?.text, zonePosition: e.zonePosition)
+            if owner == localID { localBoard.append(m) } else { oppBoard.append(m) }
+        }
+        localBoard.sort { ($0.zonePosition, $0.id) < ($1.zonePosition, $1.id) }
+        oppBoard.sort { ($0.zonePosition, $0.id) < ($1.zonePosition, $1.id) }
+
+        var unknownDeck = 0
+        for id in state.initialLocalDeckIDs {
+            guard let e = state.entities[id] else { continue }
+            if e.zone == .deck, (state.effectiveCardID(for: e) ?? "").isEmpty { unknownDeck += 1 }
+        }
+
+        // 已知的对手牌库内容（莱恩国王等被效果放进对手牌库的已知牌）
+        var knownOppDeckStacks: [String: (cardID: String, cost: Int, count: Int)] = [:]
+        for e in state.entities.values where e.zone == .deck {
+            guard ownerEntityID(of: e, state: state) == oppID, isPlayableCard(e) else { continue }
+            guard let cid = state.effectiveCardID(for: e), !cid.isEmpty else { continue }
+            let cost = e.tagInt("COST") ?? cardDB.card(id: cid)?.cost ?? 0
+            let key = "\(cid)|\(cost)"
+            if let cur = knownOppDeckStacks[key] {
+                knownOppDeckStacks[key] = (cid, cost, cur.count + 1)
+            } else {
+                knownOppDeckStacks[key] = (cid, cost, 1)
+            }
+        }
+        let opponentKnownDeck = buildStacks(knownOppDeckStacks, db: cardDB, generated: false)
+
+        // 对战开始时效果
+        var startEffects: [StartOfGameEffectInfo] = []
+        for (idx, ev) in state.startOfGameEvents.enumerated() {
+            var cardID = ev.cardID
+            if (cardID ?? "").isEmpty, let triggerID = ev.triggerEntityID, let trigger = state.entities[triggerID] {
+                cardID = state.effectiveCardID(for: trigger)
+            }
+            let info = cardID.flatMap { cardDB.card(id: $0) }
+            let targetLocal = ev.targetPlayerID != nil && ev.targetPlayerID == localEntity.playerID
+            let targetOpp = ev.targetPlayerID != nil && ev.targetPlayerID == opponentEntity.playerID
+            let hasDeckTarget = !ev.targetDeckEntityIDs.isEmpty
+            startEffects.append(StartOfGameEffectInfo(
+                id: "sog-\(ev.triggerEntityID ?? -1)-\(idx)",
+                cardID: cardID,
+                name: cardID.map { cardDB.displayName(for: $0) } ?? "未知卡牌",
+                text: info?.plainText,
+                ownerIsLocal: ev.ownerPlayerID == localEntity.playerID,
+                targetIsLocalDeck: targetLocal && hasDeckTarget,
+                targetIsOpponentDeck: targetOpp && hasDeckTarget,
+                hiddenEntityIDs: ev.targetDeckEntityIDs,
+                turn: ev.turn
+            ))
+        }
+        startEffects.sort { lhs, rhs in
+            if lhs.turn != rhs.turn { return lhs.turn < rhs.turn }
+            return lhs.name < rhs.name
+        }
+
+        // 全局效果：场上 AURA + 已打出且文本为「本局对战」的牌
+        struct GlobalAgg {
+            let cardID: String
+            let name: String
+            let text: String?
+            let ownerIsLocal: Bool
+            let kind: GlobalEffectInfo.Kind
+            var count: Int
+            let turn: Int
+        }
+        var globalByKey: [String: GlobalAgg] = [:]
+        func mergeGlobal(cardID: String, ownerIsLocal: Bool, kind: GlobalEffectInfo.Kind, turn: Int) {
+            let key = "\(kind.rawValue)|\(cardID)|\(ownerIsLocal)"
+            if var cur = globalByKey[key] {
+                cur.count += 1
+                globalByKey[key] = cur
+            } else {
+                let info = cardDB.card(id: cardID)
+                globalByKey[key] = GlobalAgg(
+                    cardID: cardID,
+                    name: cardDB.displayName(for: cardID),
+                    text: info?.plainText,
+                    ownerIsLocal: ownerIsLocal,
+                    kind: kind,
+                    count: 1,
+                    turn: turn
+                )
+            }
+        }
+        for e in state.entities.values where e.zone == .play {
+            guard let cid = state.effectiveCardID(for: e), let info = cardDB.card(id: cid) else { continue }
+            let owner = ownerEntityID(of: e, state: state)
+            guard owner == localID || owner == oppID else { continue }
+            let isAura = (info.mechanics ?? []).contains("AURA")
+            // 「本牌/本随从」是牌自身的减费/成长，不是全局影响（例如恩佐斯的自我减费）。
+            let isSelfOnlyText = info.plainText.contains("本牌") || info.plainText.contains("本随从")
+            let hasPersistentText = info.plainText.contains("本局对战") && !isSelfOnlyText
+            guard isAura || hasPersistentText else { continue }
+            mergeGlobal(cardID: cid, ownerIsLocal: owner == localID, kind: isAura ? .aura : .persistent, turn: state.currentTurn)
+        }
+        for ev in state.playEvents {
+            guard let e = state.entities[ev.entityID], let cid = state.effectiveCardID(for: e), let info = cardDB.card(id: cid) else { continue }
+            let isSelfOnlyText = info.plainText.contains("本牌") || info.plainText.contains("本随从")
+            guard info.plainText.contains("本局对战"), !isSelfOnlyText else { continue }
+            let ownerIsLocal = ev.playerEntityID == localID
+            let key = "\(GlobalEffectInfo.Kind.persistent.rawValue)|\(cid)|\(ownerIsLocal)"
+            if globalByKey[key] == nil {
+                mergeGlobal(cardID: cid, ownerIsLocal: ownerIsLocal, kind: .persistent, turn: ev.turn)
+            }
+        }
+        let globalEffects = globalByKey.values.map { agg in
+            GlobalEffectInfo(
+                id: "\(agg.kind.rawValue)-\(agg.cardID)-\(agg.ownerIsLocal ? "local" : "opponent")",
+                cardID: agg.cardID,
+                name: agg.name,
+                text: agg.text,
+                ownerIsLocal: agg.ownerIsLocal,
+                kind: agg.kind,
+                count: agg.count,
+                turn: agg.turn
+            )
+        }.sorted { lhs, rhs in
+            if lhs.kind != rhs.kind { return lhs.kind == .aura && rhs.kind != .aura }
+            if lhs.ownerIsLocal != rhs.ownerIsLocal { return lhs.ownerIsLocal }
+            return lhs.name < rhs.name
+        }
+
+        // 跨玩家复制事件（拟态：对手抽牌，你获得复制）
+        var copyAggs: [String: (creatorCardID: String?, creatorName: String?, cardID: String, cardName: String, sourceLocal: Bool, destLocal: Bool, count: Int, turn: Int)] = [:]
+        for e in state.entities.values {
+            guard let srcID = e.tagInt("COPIED_FROM_ENTITY_ID"), let src = state.entities[srcID] else { continue }
+            guard let cid = state.effectiveCardID(for: e),
+                  let destOwner = ownerEntityID(of: e, state: state),
+                  let srcOwner = ownerEntityID(of: src, state: state) else { continue }
+            guard destOwner == localID || destOwner == oppID,
+                  srcOwner == localID || srcOwner == oppID else { continue }
+            if destOwner == srcOwner { continue }
+            var creatorCardID: String?
+            if let creatorID = e.tagInt("CREATOR"), let creator = state.entities[creatorID] {
+                creatorCardID = state.effectiveCardID(for: creator)
+            }
+            if creatorCardID == nil, let dbf = e.tagInt("CREATOR_DBID"), let info = cardDB.card(dbfId: dbf) {
+                creatorCardID = info.id
+            }
+            let key = "\(creatorCardID ?? "?")|\(cid)|\(srcOwner == localID)|\(destOwner == localID)"
+            if var cur = copyAggs[key] {
+                cur.count += 1
+                copyAggs[key] = cur
+            } else {
+                copyAggs[key] = (
+                    creatorCardID,
+                    creatorCardID.map { cardDB.displayName(for: $0) },
+                    cid,
+                    cardDB.displayName(for: cid),
+                    srcOwner == localID,
+                    destOwner == localID,
+                    1,
+                    state.currentTurn
+                )
+            }
+        }
+        let copyEvents = copyAggs.map { key, v in
+            CopyEventInfo(
+                id: "copy-\(key)",
+                creatorCardID: v.creatorCardID,
+                creatorName: v.creatorName,
+                cardID: v.cardID,
+                cardName: v.cardName,
+                sourceOwnerIsLocal: v.sourceLocal,
+                destinationOwnerIsLocal: v.destLocal,
+                count: v.count,
+                turn: v.turn
+            )
+        }.sorted { lhs, rhs in
+            if lhs.creatorName != rhs.creatorName { return (lhs.creatorName ?? "") < (rhs.creatorName ?? "") }
+            return lhs.cardName < rhs.cardName
+        }
+
+        let localSnap = makePlayerSnapshot(entity: localEntity, isLocal: true, hero: localHero, state: state, cardDB: cardDB, handCount: handItems.count, turn: turn)
+        let oppSnap = makePlayerSnapshot(entity: opponentEntity, isLocal: false, hero: opponentHero, state: state, cardDB: cardDB, handCount: countHandEntities(ownerID: oppID, state: state), turn: turn)
+
+        let result = resolveResult(local: localEntity, opponent: opponentEntity, phase: phase)
+
+        return GameSnapshot(
+            phase: phase,
+            turn: turn,
+            result: result,
+            local: localSnap,
+            opponent: oppSnap,
+            remainingDeck: remainingDeck,
+            generatedInDeck: generatedInDeck,
+            drawnCards: drawnCards,
+            initialDeckCount: state.initialLocalDeckIDs.count,
+            unknownDeckCount: unknownDeck,
+            hand: handItems,
+            opponentKnownHand: oppKnownHand,
+            opponentPlayed: played,
+            opponentSecrets: secrets,
+            localBoard: localBoard,
+            opponentBoard: oppBoard,
+            mode: PlayMode.resolve(gameType: state.gameTypeRaw, formatType: state.formatTypeRaw),
+            localInitialDeckRevealed: state.revealedInitialDeckCards(),
+            opponentKnownDeck: opponentKnownDeck,
+            startOfGameEffects: startEffects,
+            globalEffects: globalEffects,
+            copyEvents: copyEvents
+        )
+    }
+
+    // MARK: - Helpers
+
+    private static func resolvePhase(state: GameLogState, gameEntity: Entity, local: Entity) -> GamePhase {
+        if gameEntity.tag("STATE")?.uppercased() == "COMPLETE" { return .ended }
+        if let step = gameEntity.tag("STEP"), step.uppercased().contains("MULLIGAN") { return .mulligan }
+        // 真实日志中起手阶段玩家会带有 MULLIGAN_STATE=INPUT / DEALING / WAITING，换牌结束后变为 DONE
+        let mulliganStates = state.playerEntitiesInOrder().compactMap { $0.tag("MULLIGAN_STATE")?.uppercased() }
+        if mulliganStates.contains(where: { $0 == "INPUT" || $0 == "DEALING" || $0 == "WAITING" }) {
+            return .mulligan
+        }
+        if gameEntity.tag("STEP") == nil && mulliganStates.isEmpty {
+            let anyCurrent = state.playerEntitiesInOrder().contains(where: { $0.tagInt("CURRENT_PLAYER") == 1 })
+            if !anyCurrent && state.playEvents.isEmpty && (gameEntity.tagInt("TURN") ?? 0) == 0 {
+                return .mulligan
+            }
+        }
+        return .playing
+    }
+
+    private static func resolveResult(local: Entity, opponent: Entity, phase: GamePhase) -> MatchResult {
+        let lp = local.tag("PLAYSTATE")?.uppercased() ?? ""
+        let op = opponent.tag("PLAYSTATE")?.uppercased() ?? ""
+        if lp == "WON" { return .win }
+        if lp == "LOST" || lp == "CONCEDED" { return .loss }
+        if lp == "TIED" { return .tie }
+        if op == "WON" { return .loss }
+        if op == "TIED" { return .tie }
+        return .unknown
+    }
+
+    private static func heroEntity(for player: Entity, state: GameLogState) -> Entity? {
+        if let hid = player.tagInt("HERO_ENTITY"), let e = state.entities[hid] { return e }
+        let pid = player.id
+        return state.entities.values.first { e in
+            e.cardType == "HERO" && ownerEntityID(of: e, state: state) == pid
+        }
+    }
+
+    private static func ownerEntityID(of e: Entity, state: GameLogState) -> Int? {
+        guard let ctrl = e.controllerRaw else { return nil }
+        return state.playerEntity(forControllerRaw: ctrl)?.id
+    }
+
+    /// 是否是可计入手牌/牌库的卡牌（未知的隐藏牌也计入）。
+    private static func isPlayableCard(_ e: Entity) -> Bool {
+        guard let type = e.cardType?.uppercased() else { return true }
+        return !nonCardTypes.contains(type)
+    }
+
+    private static func countHandEntities(ownerID: Int, state: GameLogState) -> Int {
+        state.entities.values.filter { e in
+            e.zone == .hand && ownerEntityID(of: e, state: state) == ownerID && isPlayableCard(e)
+        }.count
+    }
+
+    private static func makeHandItems(ownerID: Int, state: GameLogState, cardDB: CardDB) -> [HandCardItem] {
+        var items: [HandCardItem] = []
+        for e in state.entities.values {
+            guard e.zone == .hand, ownerEntityID(of: e, state: state) == ownerID, isPlayableCard(e) else { continue }
+            guard let cid = state.effectiveCardID(for: e), !cid.isEmpty else { continue }
+            let info = cardDB.card(id: cid)
+            let cost = e.tagInt("COST") ?? info?.cost ?? 0
+            items.append(HandCardItem(id: e.id, cardID: cid, name: cardDB.displayName(for: cid), cost: cost, rarity: info?.rarity, text: info?.text, isCoin: cid == "GAME_005" || cid.hasSuffix("GAME_005")))
+        }
+        return items.sorted { lhs, rhs in
+            if lhs.isCoin != rhs.isCoin { return !lhs.isCoin }
+            if lhs.cost != rhs.cost { return lhs.cost < rhs.cost }
+            return (lhs.name, lhs.id) < (rhs.name, rhs.id)
+        }
+    }
+
+    private static func makePlayerSnapshot(entity: Entity, isLocal: Bool, hero: Entity?, state: GameLogState, cardDB: CardDB, handCount: Int, turn: Int) -> PlayerSnapshot {
+        let heroInfo = hero?.cardID.flatMap { cardDB.card(id: $0) }
+        let maxHealth = hero?.tagInt("HEALTH") ?? heroInfo?.health ?? 30
+        let damage = hero?.tagInt("DAMAGE") ?? 0
+        let armor = hero?.tagInt("ARMOR") ?? entity.tagInt("ARMOR") ?? 0
+        let heroAttack = hero?.tagInt("ATK") ?? 0
+        let heroClass = cardDB.heroClass(forCardID: hero?.cardID) ?? .neutral
+
+        // 真实日志里 MAXRESOURCES 恒为 10（上限），RESOURCES 才是“本回合拥有的水晶数”；
+        // 过载锁住的水晶仍计入本回合水晶总数，但不可用。
+        let resources = entity.tagInt("RESOURCES") ?? 0
+        let used = entity.tagInt("RESOURCES_USED") ?? 0
+        let temp = entity.tagInt("TEMP_RESOURCES") ?? 0
+        let overloaded = entity.tagInt("OVERLOAD_LOCKED") ?? entity.tagInt("OVERLOAD_OWED") ?? 0
+        let crystals = min(10, resources + overloaded)
+        var available = max(0, resources - used) + max(0, temp)
+        available = min(10, max(0, available))
+        let maxMana = max(crystals, available)
+
+        let deckCount = state.entities.values.filter { e in
+            e.zone == .deck && ownerEntityID(of: e, state: state) == entity.id && isPlayableCard(e)
+        }.count
+
+        let name = state.playerNames[entity.id] ?? (isLocal ? "你" : "对手")
+
+        return PlayerSnapshot(
+            id: entity.id,
+            isLocal: isLocal,
+            name: name,
+            accountHi: entity.accountHi,
+            accountLo: entity.accountLo,
+            heroCardID: hero?.cardID,
+            heroClass: heroClass,
+            health: max(0, maxHealth - damage),
+            maxHealth: maxHealth,
+            armor: max(0, armor),
+            heroAttack: max(0, heroAttack),
+            mana: available,
+            maxMana: maxMana,
+            overloaded: max(0, overloaded),
+            handCount: handCount,
+            deckCount: deckCount,
+            fatigue: entity.tagInt("FATIGUE") ?? 0,
+            isCurrent: entity.tagInt("CURRENT_PLAYER") == 1,
+            isFirst: entity.tagInt("FIRST_PLAYER") == 1,
+            playState: entity.tag("PLAYSTATE") ?? "PLAYING"
+        )
+    }
+
+    private static func buildStacks(_ raw: [String: (cardID: String, cost: Int, count: Int)], db: CardDB, generated: Bool) -> [CardStack] {
+        raw.map { key, v in
+            let info = db.card(id: v.cardID)
+            return CardStack(id: key, cardID: v.cardID, name: db.displayName(for: v.cardID), cost: v.cost, count: v.count, rarity: info?.rarity, text: info?.text, isGenerated: generated)
+        }.sorted { lhs, rhs in
+            if lhs.cost != rhs.cost { return lhs.cost < rhs.cost }
+            return lhs.name < rhs.name
+        }
+    }
+
+    private static func statusText(for zone: Zone) -> String {
+        switch zone {
+        case .hand: return "手牌中"
+        case .play: return "已打出"
+        case .graveyard: return "已阵亡"
+        case .removed: return "已移出"
+        case .setAside: return "被移出"
+        case .secret: return "奥秘"
+        default: return "其他"
+        }
+    }
+
+    private static func statusOrder(_ status: String) -> Int {
+        switch status {
+        case "手牌中": return 0
+        case "已打出": return 1
+        case "已阵亡": return 2
+        case "奥秘": return 3
+        default: return 4
+        }
+    }
+}

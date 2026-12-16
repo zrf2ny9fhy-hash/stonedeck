@@ -1,0 +1,60 @@
+import Foundation
+
+let checks: [(String, () throws -> Void)] = [
+    ("cardDatabaseLoads", CoreChecks.cardDatabaseLoads),
+    ("deckstringImportRealDeck", CoreChecks.deckstringImportRealDeck),
+    ("deckstringUnderlyingStructure", CoreChecks.deckstringUnderlyingStructure),
+    ("deckExportRoundTrip", CoreChecks.deckExportRoundTrip),
+    ("textDeckImportWithHearthstoneExportFormat", CoreChecks.textDeckImportWithHearthstoneExportFormat),
+    ("textDeckImportSimpleLines", CoreChecks.textDeckImportSimpleLines),
+    ("textDeckImportReportsUnknownCards", CoreChecks.textDeckImportReportsUnknownCards),
+    ("deckImportErrors", CoreChecks.deckImportErrors),
+    ("logLocatorUsesNewestSession", CoreChecks.logLocatorUsesNewestSession),
+    ("logLocatorFindsDecksLog", CoreChecks.logLocatorFindsDecksLog),
+    ("logConfigMergePreservesOtherSections", CoreChecks.logConfigMergePreservesOtherSections),
+    ("decksLogParserReadsCollectionAndStartedDeck", CoreChecks.decksLogParserReadsCollectionAndStartedDeck),
+    ("localIdentityPrefersMetaBattleTagAndAccount", CoreChecks.localIdentityPrefersMetaBattleTagAndAccount),
+    ("localIdentityIgnoresUnknownMetaPlayerName", CoreChecks.localIdentityIgnoresUnknownMetaPlayerName),
+    ("startOfGameTriggerTracksHiddenDeckCard", CoreChecks.startOfGameTriggerTracksHiddenDeckCard),
+    ("copiedCardRevealsSource", CoreChecks.copiedCardRevealsSource),
+    ("snapshotTracksEffectsAndKnownDeck", CoreChecks.snapshotTracksEffectsAndKnownDeck),
+    ("deckSelectionScreenNameMatching", CoreChecks.deckSelectionScreenNameMatching),
+    ("postMulliganChoiceDoesNotFlipLocal", CoreChecks.postMulliganChoiceDoesNotFlipLocal),
+    ("demoScriptHasNoBuilderWarnings", CoreChecks.demoScriptHasNoBuilderWarnings),
+    ("demoGameFullParse", CoreChecks.demoGameFullParse),
+    ("demoMidGameStates", CoreChecks.demoMidGameStates),
+    ("pendingPlayerNameTagsBeforeResolution", CoreChecks.pendingPlayerNameTagsBeforeResolution),
+    ("mulliganReturnClearsDrawnMark", CoreChecks.mulliganReturnClearsDrawnMark),
+    ("gameEndByConcede", CoreChecks.gameEndByConcede),
+    ("deckDetectorProgressiveOnDemoGame", CoreChecks.deckDetectorProgressiveOnDemoGame),
+    ("deckDetectorBlindModernLog", CoreChecks.deckDetectorBlindModernLog),
+    ("snapshotMidSetupDoesNotLockDeckSlots", CoreChecks.snapshotMidSetupDoesNotLockDeckSlots),
+    ("deckCompletionFillsHiddenDeckCards", CoreChecks.deckCompletionFillsHiddenDeckCards),
+    ("deckWinStatsSummarize", CoreChecks.deckWinStatsSummarize),
+    ("deckWinStatsFocusOnCurrentOpponent", CoreChecks.deckWinStatsFocusOnCurrentOpponent),
+    ("deckWinStatsFiltersByDeckKey", CoreChecks.deckWinStatsFiltersByDeckKey),
+    ("cardRelationsRules", CoreChecks.cardRelationsRules),
+    ("realCardDBRelationsSanity", CoreChecks.realCardDBRelationsSanity),
+    ("playModeAndStandardFilter", CoreChecks.playModeAndStandardFilter),
+    ("learnedDeckAndPartialCompletion", CoreChecks.learnedDeckAndPartialCompletion),
+    ("externalCardsDecode", CoreChecks.externalCardsDecode),
+    ("realLogSmoke", CoreChecks.realLogSmoke),
+]
+var failedChecks: [String] = []
+for (name, body) in checks {
+    let before = checkFailures.count
+    do {
+        try body()
+    } catch {
+        checkFailures.append("\(name): 未捕获错误 \(error)")
+    }
+    if checkFailures.count > before {
+        failedChecks.append(name)
+        print("✘ \(name)")
+        for f in checkFailures[before...] { print("    - \(f)") }
+    } else {
+        print("✔ \(name)")
+    }
+}
+print("\n\(checks.count - failedChecks.count)/\(checks.count) 组检查通过，共 \(checkCount) 条断言，失败 \(checkFailures.count) 条")
+if !checkFailures.isEmpty { exit(1) }

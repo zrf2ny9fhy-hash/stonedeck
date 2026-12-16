@@ -1,0 +1,1157 @@
+import SwiftUI
+import AppKit
+import EmberstoneCore
+
+// MARK: - Dashboard root
+
+struct DashboardView: View {
+    @ObservedObject var model: AppModel
+    @State private var importText: String = ""
+    @State private var importName: String = ""
+    @State private var feedback: ImportFeedback?
+    @State private var deckDetailTarget: DeckDetailTarget?
+
+    var body: some View {
+        ZStack {
+            DashboardBackground()
+            VStack(spacing: 14) {
+                DashboardHeader(model: model)
+                ScrollView(.vertical, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 14) {
+                        VStack(spacing: 14) {
+                            LogCard(model: model)
+                            ImportCard(
+                                model: model,
+                                importText: $importText,
+                                importName: $importName,
+                                feedback: $feedback,
+                                openDeckDetail: { deckDetailTarget = .imported($0) }
+                            )
+                            CollectionDecksCard(model: model, openDeckDetail: { deckDetailTarget = .collection($0) })
+                            LearnedDecksCard(model: model)
+                        }
+                        .frame(maxWidth: .infinity)
+
+                        VStack(spacing: 14) {
+                            OverlayControlCard(model: model)
+                            CardDatabaseCard(model: model)
+                            HistoryCard(model: model)
+                        }
+                        .frame(width: 330)
+                    }
+                    .padding(.bottom, 8)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 30)
+            .padding(.bottom, 14)
+        }
+        .frame(minWidth: 860, minHeight: 620)
+        .environment(\.colorScheme, .dark)
+        .preferredColorScheme(.dark)
+        .sheet(item: $deckDetailTarget) { target in
+            DeckDetailView(model: model, target: target)
+        }
+    }
+}
+
+struct DashboardBackground: View {
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color(hex: 0x0E1420), Color(hex: 0x06080E)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            RadialGradient(colors: [Palette.accent.opacity(0.13), Color.clear], center: UnitPoint(x: 0.04, y: -0.04), startRadius: 10, endRadius: 420)
+            RadialGradient(colors: [Color(hex: 0x2F5BC9).opacity(0.13), Color.clear], center: UnitPoint(x: 1.0, y: 1.0), startRadius: 10, endRadius: 520)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+struct DashboardHeader: View {
+    @ObservedObject var model: AppModel
+
+    private var status: (text: String, color: Color) {
+        dashboardStatus(model)
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(LinearGradient(colors: [Palette.accentSoft, Palette.accent, Palette.accentDeep], startPoint: .top, endPoint: .bottom))
+                    .frame(width: 38, height: 38)
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
+                    .shadow(color: Palette.accent.opacity(0.35), radius: 10, x: 0, y: 4)
+                Image(systemName: "flame.fill")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text("stonedeck")
+                        .font(.system(size: 22, weight: .heavy))
+                        .foregroundStyle(Palette.textPrimary)
+                    Text("v1.0")
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .foregroundStyle(Palette.accentSoft)
+                        .padding(.horizontal, 6)
+                        .frame(height: 18)
+                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.accent.opacity(0.14)))
+                        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Palette.accent.opacity(0.30), lineWidth: 0.8))
+                }
+                Text("macOS 炉石记牌器 · 仿 Firestone 的左右双栏局内覆盖层")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Palette.textSecondary)
+            }
+            Spacer(minLength: 10)
+            HStack(spacing: 6) {
+                Circle().fill(status.color).frame(width: 7, height: 7)
+                Text(status.text)
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(status.color)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(status.color.opacity(0.13)))
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(status.color.opacity(0.32), lineWidth: 1))
+        }
+    }
+}
+
+@MainActor
+func dashboardStatus(_ model: AppModel) -> (text: String, color: Color) {
+    if model.isDemoRunning { return ("演示对局进行中", Palette.accent) }
+    if model.logStatus == .tracking { return ("实时追踪中", Palette.green) }
+    if !model.logConfigEnabled { return ("炉石日志未开启", Palette.gold) }
+    // 配置已写入，但正在运行的炉石是配置写入前启动的：必须重启炉石才会写 Power.log
+    if model.hearthstoneNeedsRestart && model.logStatus != .tracking { return ("重启炉石后生效", Palette.gold) }
+    switch model.logStatus {
+    case .waitingForGame: return ("日志已连接 · 等待开局", Palette.blue)
+    case .waitingForLog: return ("等待炉石写入日志", Palette.gold)
+    case .demo: return ("演示对局进行中", Palette.accent)
+    case .idle: return ("未启动", Palette.textSecondary)
+    case .tracking: return ("实时追踪中", Palette.green)
+    }
+}
+
+// MARK: - Card shell
+
+struct CardShell<Content: View, Trailing: View>: View {
+    let title: String
+    let icon: String
+    let content: Content
+    let trailing: Trailing
+
+    init(_ title: String, icon: String, @ViewBuilder trailing: () -> Trailing, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.icon = icon
+        self.trailing = trailing()
+        self.content = content()
+    }
+
+    init(_ title: String, icon: String, @ViewBuilder content: () -> Content) where Trailing == EmptyView {
+        self.init(title, icon: icon, trailing: { EmptyView() }, content: content)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 7) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(Color.black.opacity(0.35))
+                        .frame(width: 22, height: 22)
+                    Image(systemName: icon)
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(Palette.accentSoft)
+                }
+                Text(title)
+                    .font(.system(size: 12.5, weight: .heavy))
+                    .foregroundStyle(Palette.textPrimary)
+                Spacer(minLength: 6)
+                trailing
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 34)
+            .frame(maxWidth: .infinity)
+            .background(
+                LinearGradient(colors: [Color(hex: 0x1F2838), Color(hex: 0x18202E)], startPoint: .top, endPoint: .bottom)
+            )
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Color(hex: 0x080C14).opacity(0.85)).frame(height: 1)
+            }
+
+            VStack(alignment: .leading, spacing: 12) {
+                content
+            }
+            .padding(13)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(LinearGradient(colors: [Color(hex: 0x141C2B), Color(hex: 0x0E1420)], startPoint: .top, endPoint: .bottom))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Palette.cardStroke, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .shadow(color: Color.black.opacity(0.35), radius: 10, x: 0, y: 4)
+    }
+}
+
+struct StatusChip: View {
+    let text: String
+    let tint: Color
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 7)
+            .frame(height: 19)
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(tint.opacity(0.14)))
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(tint.opacity(0.32), lineWidth: 1))
+    }
+}
+
+// MARK: - Log card
+
+struct LogCard: View {
+    @ObservedObject var model: AppModel
+
+    /// 已经写好 log.config，但正在运行的炉石是配置写入之前启动的 → 本次启动不会写出 Power.log，必须重启炉石
+    private var needsRestart: Bool {
+        model.hearthstoneNeedsRestart
+    }
+
+    private var logChipText: String {
+        if needsRestart { return "重启炉石后生效" }
+        return model.logConfigEnabled ? "日志已开启" : "日志未开启"
+    }
+
+    private var logChipTint: Color {
+        if needsRestart { return Palette.gold }
+        return model.logConfigEnabled ? Palette.green : Palette.gold
+    }
+
+    private var pathText: String {
+        if needsRestart {
+            return "本次炉石启动还没有读取新的日志配置；请完全退出并重启炉石"
+        }
+        if let path = model.currentLogPath {
+            return path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+        }
+        return "尚未找到 Power.log（启动炉石并进入对局后生成）"
+    }
+
+    var body: some View {
+        CardShell(
+            "炉石日志",
+            icon: "waveform.path.ecg",
+            trailing: {
+                StatusChip(text: logChipText, tint: logChipTint)
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 11) {
+                if !model.logConfigEnabled {
+                    HStack(alignment: .center, spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Palette.gold)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("还差一步：开启炉石的 Power + Decks 日志")
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(Palette.textPrimary)
+                            Text("记牌器只读取炉石写出的日志文件（Power.log 记录牌局，Decks.log 记录收藏与本次使用的卡组）。点右侧按钮写入配置后，完全退出并重启炉石即可。")
+                                .font(.system(size: 11))
+                                .foregroundStyle(Palette.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 6)
+                        Button("一键开启") { model.enableLogging() }
+                            .buttonStyle(PrimaryButtonStyle(height: 32))
+                    }
+                    .padding(11)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.gold.opacity(0.08)))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Palette.gold.opacity(0.24), lineWidth: 1))
+                } else if needsRestart {
+                    HStack(alignment: .center, spacing: 10) {
+                        Image(systemName: "arrow.clockwise.circle.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Palette.gold)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("炉石正在运行，但本次启动还没有读取新的日志配置")
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(Palette.textPrimary)
+                            Text("炉石只在启动时读取 log.config。请完全退出炉石（菜单栏「炉石传说 → 退出」或 ⌘Q）后重新打开；重启后会同时写 Power + Decks 日志，进入对局和点击开始匹配都会自动识别。")
+                                .font(.system(size: 11))
+                                .foregroundStyle(Palette.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 6)
+                    }
+                    .padding(11)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.gold.opacity(0.08)))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Palette.gold.opacity(0.24), lineWidth: 1))
+                } else {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Palette.green)
+                        Text("Power + Decks 日志已开启：重启炉石后，对局会实时写入日志；点击「开始」时自动读取整套卡组。")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Palette.textSecondary)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 9)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.green.opacity(0.07)))
+                }
+
+                if let notice = model.logNotice {
+                    Text(notice)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Palette.accentSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text("当前日志文件")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundStyle(Palette.textTertiary)
+                        Spacer()
+                        Button("选择日志目录…") { chooseLogsDirectory(model) }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(Palette.accentSoft)
+                        if model.logsDirectory != nil {
+                            Text("·").foregroundStyle(Palette.textTertiary)
+                            Button("恢复默认") { model.setLogsDirectory(nil) }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(Palette.textSecondary)
+                        }
+                    }
+                    Text(pathText)
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundStyle(Palette.textSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(model.currentLogPath ?? "")
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x0A0F19)))
+                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x263249), lineWidth: 1))
+
+                HStack(spacing: 8) {
+                    Button {
+                        model.toggleDemo()
+                    } label: {
+                        Label(model.isDemoRunning ? "停止演示" : "开始演示对局", systemImage: model.isDemoRunning ? "stop.fill" : "play.fill")
+                    }
+                    .buttonStyle(PrimaryButtonStyle(height: 34))
+
+                    Button("重新检测") { model.rescanLogs() }
+                        .buttonStyle(SecondaryButtonStyle(height: 34))
+
+                    Spacer(minLength: 0)
+
+                    Text("演示模式按真实日志格式播放一整局，不依赖炉石运行")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Palette.textTertiary)
+                        .lineLimit(1)
+                }
+
+                if model.isDemoRunning {
+                    HStack(spacing: 7) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Palette.accent)
+                        Text("演示进行中：悬浮窗会实时更新；对局结束后自动重播，演示结果不会写入战绩。")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Palette.textSecondary)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Palette.accent.opacity(0.09)))
+                }
+            }
+        }
+    }
+}
+
+@MainActor
+private func chooseLogsDirectory(_ model: AppModel) {
+    let panel = NSOpenPanel()
+    panel.canChooseDirectories = true
+    panel.canChooseFiles = false
+    panel.allowsMultipleSelection = false
+    panel.canCreateDirectories = false
+    panel.prompt = "选择"
+    panel.message = "选择炉石的 Logs 目录（或炉石安装目录）"
+    panel.directoryURL = model.logsDirectory ?? LogLocator.defaultLogsDirectory
+    if panel.runModal() == .OK, let url = panel.url {
+        model.setLogsDirectory(url)
+    }
+}
+
+// MARK: - Import card
+
+struct ImportCard: View {
+    @ObservedObject var model: AppModel
+    @Binding var importText: String
+    @Binding var importName: String
+    @Binding var feedback: ImportFeedback?
+    let openDeckDetail: (Deck) -> Void
+
+    var body: some View {
+        CardShell("卡组导入", icon: "square.and.arrow.down", trailing: {
+            Text("卡组代码 / 卡组文本")
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(Palette.textTertiary)
+        }) {
+            VStack(alignment: .leading, spacing: 9) {
+                ZStack(alignment: .topLeading) {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Color(hex: 0x0A0F19))
+                    if importText.isEmpty {
+                        Text("粘贴卡组代码（如 AAECAZ8F...），或炉石格式卡组文本（如 2x (1) 银色侍从）")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Palette.textTertiary)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 10)
+                            .allowsHitTesting(false)
+                    }
+                    TextEditor(text: $importText)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(Palette.textPrimary)
+                        .scrollContentBackground(.hidden)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 5)
+                        .frame(height: 68)
+                }
+                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x263249), lineWidth: 1))
+
+                HStack(spacing: 8) {
+                    TextField("卡组名称（可选）", text: $importName)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.textPrimary)
+                        .padding(.horizontal, 10)
+                        .frame(height: 32)
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x0A0F19)))
+                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x263249), lineWidth: 1))
+                    Button("导入卡组") {
+                        let result = model.importDeck(text: importText, name: importName)
+                        feedback = result
+                        if result.ok {
+                            importText = ""
+                            importName = ""
+                        }
+                    }
+                    .buttonStyle(PrimaryButtonStyle(height: 32))
+                }
+
+                if let feedback {
+                    Text(feedback.message)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(feedback.ok ? (feedback.isWarning ? Palette.gold : Palette.green) : Palette.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Divider().overlay(Color.white.opacity(0.06))
+
+                HStack(spacing: 6) {
+                    Text("我的卡组")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Palette.textSecondary)
+                    Text("\(model.decks.count)")
+                        .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(Palette.textTertiary)
+                    Spacer()
+                    Text("每行显示累计胜率；点击卡组或「详情」查看卡表、代码与对局详情")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Palette.textTertiary)
+                        .lineLimit(1)
+                }
+
+                if let detected = model.autoDetectedDeck {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Palette.green)
+                        Text("本局自动识别：\(detected.name) · 已匹配 \(model.autoDetectedMatchedCount) 张")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Palette.green)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 7)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Palette.green.opacity(0.08)))
+                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Palette.green.opacity(0.24), lineWidth: 1))
+                }
+
+                if model.decks.isEmpty {
+                    Text("暂无保存的卡组。导入后会保存在本机，并在匹配到对应牌库时显示卡组名、归档历史战绩。")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Palette.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, 6)
+                } else {
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(spacing: 4) {
+                            ForEach(model.decks) { deck in
+                                SavedDeckRow(
+                                    deck: deck,
+                                    winStats: model.winStats(forDeck: deck),
+                                    isActive: deck.id == model.activeDeckID,
+                                    isDetected: deck.id == model.autoDetectedDeckID,
+                                    detail: { openDeckDetail(deck) },
+                                    use: { model.setActiveDeck(deck.id) },
+                                    delete: { model.deleteDeck(deck.id) }
+                                )
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 132)
+                }
+            }
+        }
+    }
+}
+
+struct SavedDeckRow: View {
+    let deck: Deck
+    let winStats: DeckWinStats
+    let isActive: Bool
+    var isDetected: Bool = false
+    let detail: () -> Void
+    let use: () -> Void
+    let delete: () -> Void
+
+    private var subtitle: String {
+        var parts = ["\(deck.totalCards) 张"]
+        if let fmt = deck.format, !fmt.isEmpty { parts.append(fmt) }
+        if winStats.isEmpty {
+            parts.append("胜率 —")
+        } else {
+            parts.append("胜率 \(winStats.winRateText)")
+            parts.append("\(winStats.wins)胜\(winStats.losses)负")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Button(action: detail) {
+                HStack(spacing: 9) {
+                    ClassBadge(heroClass: deck.heroClass ?? .neutral, size: 24)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(deck.name)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Palette.textPrimary)
+                            .lineLimit(1)
+                        Text(subtitle)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(Palette.textSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.72)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Spacer(minLength: 4)
+            if isDetected {
+                MiniChip(text: "本局识别", tint: Palette.green)
+            }
+            if isActive {
+                MiniChip(text: "使用中", tint: Palette.accent)
+            } else {
+                Button("使用", action: use)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(Palette.textSecondary)
+                    .padding(.horizontal, 8)
+                    .frame(height: 21)
+                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: 0x232E42)))
+            }
+            Button("详情", action: detail)
+                .buttonStyle(.plain)
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundStyle(Palette.accentSoft)
+                .padding(.horizontal, 8)
+                .frame(height: 21)
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.accent.opacity(0.16)))
+            Button(action: delete) {
+                Image(systemName: "trash")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Palette.textTertiary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("删除卡组")
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 38)
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(isActive ? Color(hex: 0x1E293C) : Color(hex: 0x161E2D)))
+        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(isActive ? Palette.accent.opacity(0.42) : Color(hex: 0x263349), lineWidth: 1))
+    }
+}
+
+// MARK: - Overlay control card
+
+struct AccentSwitch: View {
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.16)) { isOn.toggle() }
+        } label: {
+            ZStack(alignment: isOn ? .trailing : .leading) {
+                Capsule()
+                    .fill(isOn ? AnyShapeStyle(LinearGradient(colors: [Palette.accentSoft, Palette.accentDeep], startPoint: .leading, endPoint: .trailing)) : AnyShapeStyle(Color.white.opacity(0.14)))
+                    .frame(width: 42, height: 24)
+                Circle()
+                    .fill(Color.white)
+                    .frame(width: 18, height: 18)
+                    .padding(.horizontal, 3)
+                    .shadow(color: Color.black.opacity(0.28), radius: 2, x: 0, y: 1)
+            }
+            .frame(width: 42, height: 24)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct OverlayControlCard: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        CardShell("记牌器悬浮窗", icon: "macwindow.on.rectangle") {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("自动显示悬浮窗")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Palette.textPrimary)
+                        Text("对局开始后自动出现在屏幕两侧并始终置顶")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Palette.textSecondary)
+                    }
+                    Spacer(minLength: 4)
+                    AccentSwitch(isOn: $model.overlayEnabled)
+                }
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("显示全局效果面板")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Palette.textPrimary)
+                        Text("独立小窗：对战开始时效果、全局光环、牌库变化与复制")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Palette.textSecondary)
+                    }
+                    Spacer(minLength: 4)
+                    AccentSwitch(isOn: $model.showGlobalEffectsPanel)
+                }
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("自动跟随炉石选牌")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Palette.textPrimary)
+                        Text("屏幕识别选牌页右侧的当前套牌，客户端和悬浮窗同步（首次需要屏幕录制权限）")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Palette.textSecondary)
+                    }
+                    Spacer(minLength: 4)
+                    AccentSwitch(isOn: $model.followSelectedDeck)
+                }
+                if let notice = model.deckFollowNotice {
+                    Text(notice)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(Palette.gold)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: 10) {
+                    Button(model.overlayShouldShow ? "隐藏记牌器页面" : "显示记牌器页面") {
+                        model.toggleOverlayPage()
+                    }
+                    .buttonStyle(PrimaryButtonStyle(height: 32))
+                    Text("立即打开记牌器页面；悬浮在炉石之上，拖动面板边缘可调整宽高")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Palette.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Divider().overlay(Color.white.opacity(0.06))
+                HStack(alignment: .top, spacing: 7) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Palette.accentSoft)
+                    Text("左侧面板记录对手，右侧面板记录我方牌库与手牌；两块悬浮窗和「全局效果」小窗都可拖动到任意位置并各自记住位置。若炉石使用全屏时看不到它们，请把游戏改成窗口模式。")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(alignment: .top, spacing: 7) {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Palette.green)
+                    Text("默认只读取日志文本；开启「自动跟随炉石选牌」后仅 OCR 选牌页当前卡组名称。不读写游戏内存、不注入、不模拟任何操作。")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - History card
+
+struct HistoryCard: View {
+    @ObservedObject var model: AppModel
+
+    private var wins: Int { model.history.filter { $0.result == .win }.count }
+    private var losses: Int { model.history.filter { $0.result == .loss }.count }
+    private var winRateText: String {
+        let decided = wins + losses
+        guard decided > 0 else { return "—" }
+        return String(format: "%.0f%%", Double(wins) / Double(decided) * 100)
+    }
+
+    var body: some View {
+        CardShell(
+            "最近对局",
+            icon: "clock.arrow.circlepath",
+            trailing: {
+                if !model.history.isEmpty {
+                    Button("清空") { model.clearHistory() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Palette.textTertiary)
+                } else {
+                    EmptyView()
+                }
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 9) {
+                if model.history.isEmpty {
+                    VStack(spacing: 7) {
+                        Image(systemName: "chart.bar.xaxis")
+                            .font(.system(size: 22, weight: .medium))
+                            .foregroundStyle(Palette.textTertiary)
+                        Text("还没有对局记录")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Palette.textSecondary)
+                        Text("完成一局对战后，胜负、卡组和对手职业会记录在这里。演示模式不会写入历史。")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Palette.textTertiary)
+                            .multilineTextAlignment(.center)
+                            .lineSpacing(2)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 26)
+                    .padding(.horizontal, 10)
+                } else {
+                    HStack(spacing: 6) {
+                        SummaryStat(value: "\(wins)", title: "胜", tint: Palette.gold)
+                        SummaryStat(value: "\(losses)", title: "负", tint: Palette.blue)
+                        SummaryStat(value: winRateText, title: "胜率", tint: Palette.green)
+                    }
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(spacing: 5) {
+                            ForEach(model.history.prefix(30)) { record in
+                                HistoryRow(record: record)
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 300)
+                }
+            }
+        }
+    }
+}
+
+struct SummaryStat: View {
+    let value: String
+    let title: String
+    let tint: Color
+
+    var body: some View {
+        VStack(spacing: 1) {
+            Text(value)
+                .font(.system(size: 16, weight: .heavy, design: .rounded))
+                .foregroundStyle(tint)
+            Text(title)
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(Palette.textTertiary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x18212F)))
+        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x263349), lineWidth: 1))
+    }
+}
+
+struct HistoryRow: View {
+    let record: MatchRecord
+
+    private var tint: Color {
+        switch record.result {
+        case .win: return Palette.gold
+        case .loss: return Palette.blue
+        default: return Palette.textSecondary
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Text(record.resultText)
+                .font(.system(size: 12.5, weight: .heavy))
+                .foregroundStyle(tint)
+                .frame(width: 26, height: 26)
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(tint.opacity(0.16)))
+                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(tint.opacity(0.34), lineWidth: 1))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(record.heroClass.displayName) 对阵 \(record.opponentClass.displayName) · \(record.turns) 回合")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Palette.textPrimary)
+                    .lineLimit(1)
+                Text("\(record.deckName)\(record.playMode.map { " · \($0.shortName)" } ?? "") · \(formatDateTime(record.date))")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(Palette.textSecondary)
+                    .lineLimit(1)
+                if let opponentID = record.opponentIDText {
+                    Text("对手ID \(opponentID)")
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundStyle(Palette.textTertiary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+            }
+            Spacer(minLength: 4)
+            ClassBadge(heroClass: record.opponentClass, size: 22)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x161F2E)))
+        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x243046), lineWidth: 1))
+    }
+}
+
+// MARK: - Collection decks card（自动读取炉石 Decks.log 的收藏卡组）
+
+struct CollectionDecksCard: View {
+    @ObservedObject var model: AppModel
+    let openDeckDetail: (CollectionDeck) -> Void
+
+    private var selectedDate: Date? {
+        model.collectionDecks.map(\.updatedAt).max()
+    }
+
+    var body: some View {
+        CardShell(
+            "炉石卡组",
+            icon: "rectangle.stack.fill",
+            trailing: {
+                if !model.collectionDecks.isEmpty {
+                    Text("\(model.collectionDecks.count) 副 · 自动读取")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(Palette.textTertiary)
+                } else {
+                    EmptyView()
+                }
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(alignment: .top, spacing: 7) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Palette.accentSoft)
+                    Text("自动读取炉石 `Decks.log` 里的收藏卡组，不需要把卡组代码导入本工具。在选牌页选中卡组并点击「开始」时，炉石会写出本次要用的整套卡组——悬浮窗会立即显示整副牌，进入对局后直接按它补全整个牌库。")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if model.collectionDecks.isEmpty {
+                    Text("还没有读到炉石卡组。请先开启日志并完全重启炉石；进入收藏或卡组选择页后这里会自动出现你的卡组。")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    if let selectedDate {
+                        Text("最近同步：\(formatDateTime(selectedDate)) · 与炉石收藏保持同步")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(Palette.textTertiary)
+                    }
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(spacing: 4) {
+                            ForEach(model.collectionDecks) { deck in
+                                CollectionDeckRow(
+                                    deck: deck,
+                                    winStats: model.winStats(forCollectionDeck: deck),
+                                    isSelected: model.selectedCollectionDeck?.id == deck.id,
+                                    detail: { openDeckDetail(deck) },
+                                    preview: { model.previewCollectionDeck(deck.id) }
+                                )
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 160)
+                }
+            }
+        }
+    }
+}
+
+struct CollectionDeckRow: View {
+    let deck: CollectionDeck
+    let winStats: DeckWinStats
+    let isSelected: Bool
+    let detail: () -> Void
+    let preview: () -> Void
+
+    private var subtitle: String {
+        var parts = ["\(deck.totalCards) 张"]
+        if let fmt = deck.format, !fmt.isEmpty { parts.append(fmt) }
+        if winStats.isEmpty {
+            parts.append("胜率 —")
+        } else {
+            parts.append("胜率 \(winStats.winRateText)")
+            parts.append("\(winStats.wins)胜\(winStats.losses)负")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Button(action: detail) {
+                HStack(spacing: 9) {
+                    ClassBadge(heroClass: deck.heroClass ?? .neutral, size: 24)
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 5) {
+                            Text(deck.name)
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(Palette.textPrimary)
+                                .lineLimit(1)
+                            if isSelected { MiniChip(text: "已选", tint: Palette.green) }
+                        }
+                        Text(subtitle)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(Palette.textSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.72)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Spacer(minLength: 4)
+            Button("详情", action: detail)
+                .buttonStyle(.plain)
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundStyle(Palette.accentSoft)
+                .padding(.horizontal, 8)
+                .frame(height: 21)
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.accent.opacity(0.16)))
+            Button("悬浮", action: preview)
+                .buttonStyle(.plain)
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundStyle(Palette.textSecondary)
+                .padding(.horizontal, 8)
+                .frame(height: 21)
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: 0x232E42)))
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 38)
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(isSelected ? Color(hex: 0x1E293C) : Color(hex: 0x161E2D)))
+        .overlay(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .strokeBorder(isSelected ? Palette.accent.opacity(0.42) : Color(hex: 0x263349), lineWidth: 1)
+        )
+    }
+}
+
+// MARK: - Learned decks card（未导入卡组的自动学习）
+
+struct LearnedDecksCard: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        CardShell(
+            "自动学习卡组",
+            icon: "sparkle.magnifyingglass",
+            trailing: {
+                if !model.learnedDecks.isEmpty {
+                    Text("\(model.learnedDecks.count) 副")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(Palette.textTertiary)
+                } else {
+                    EmptyView()
+                }
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(alignment: .top, spacing: 7) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Palette.accentSoft)
+                    Text("没有导入卡组也能识别牌库：对局中自动记住你初始牌库揭示出的牌（不含幸运币 / 衍生牌），累计成「自动学习卡组」。没学满时先补已知的牌，学满 30 张后整副牌库直接显示；同一副牌下次开局起生效，也可点「保存」转成正式卡组。")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if model.learnedDecks.isEmpty {
+                    Text("还没有学到卡组：用一副未导入的卡组打一局，这里就会出现识别进度。")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.textTertiary)
+                } else {
+                    VStack(spacing: 6) {
+                        ForEach(model.learnedDecks) { deck in
+                            LearnedDeckRow(
+                                deck: deck,
+                                isActive: model.usingLearnedDeckID == deck.id,
+                                promote: { model.promoteLearnedDeck(deck.id) },
+                                delete: { model.deleteLearnedDeck(deck.id) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct LearnedDeckRow: View {
+    let deck: LearnedDeck
+    let isActive: Bool
+    let promote: () -> Void
+    let delete: () -> Void
+
+    private var progress: CGFloat {
+        min(1, CGFloat(deck.totalKnown) / CGFloat(LearnedDeckLearner.maxCards))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                ClassBadge(heroClass: deck.heroClass, size: 26)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text(deck.name)
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(Palette.textPrimary)
+                            .lineLimit(1)
+                        if isActive { MiniChip(text: "本局使用中", tint: Palette.green) }
+                        if deck.isComplete { MiniChip(text: "已学满", tint: Palette.gold) }
+                    }
+                    Text("已识别 \(deck.totalKnown)/30 张 · \(deck.modeTitle) · \(deck.gamesSeen) 局 · 更新 \(formatDateTime(deck.updatedAt))")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(Palette.textSecondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Button(deck.isComplete ? "存为卡组" : "保存") { promote() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Palette.accentSoft)
+                    .padding(.horizontal, 7)
+                    .frame(height: 24)
+                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.accent.opacity(0.16)))
+                Button(action: delete) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Palette.textTertiary)
+                }
+                .buttonStyle(.plain)
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous).fill(Color(hex: 0x1C283B))
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(LinearGradient(colors: [Palette.accentSoft, Palette.accent], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: max(3, geo.size.width * progress))
+                }
+            }
+            .frame(height: 4)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x161F2E)))
+        .overlay(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .strokeBorder(isActive ? Palette.green.opacity(0.45) : Color(hex: 0x243046), lineWidth: 1)
+        )
+    }
+}
+
+// MARK: - Card database card（版本更新：卡牌库 / 衍生关系 / 标准系列）
+
+struct CardDatabaseCard: View {
+    @ObservedObject var model: AppModel
+
+    private var info: CardDB.Info { model.cardDBInfo }
+    private var updatedText: String { info.updatedAt.map { formatDateTime($0) } ?? "—" }
+    private var setsText: String {
+        info.standardSets.sorted().map { CardText.setDisplayName($0) }.joined(separator: "、")
+    }
+
+    var body: some View {
+        CardShell(
+            "卡牌数据库",
+            icon: "square.stack.3d.up.fill",
+            trailing: {
+                Text(info.sourceText)
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(info.source == .downloaded ? Palette.green : Palette.textTertiary)
+                    .padding(.horizontal, 6)
+                    .frame(height: 18)
+                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill((info.source == .downloaded ? Palette.green : Palette.textTertiary).opacity(0.14)))
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 6) {
+                    SummaryStat(value: "\(info.cardCount)", title: "卡牌总数", tint: Palette.textPrimary)
+                    SummaryStat(value: "\(info.relationCount)", title: "衍生关系", tint: Palette.accentSoft)
+                    SummaryStat(value: "\(info.standardSets.count)", title: "标准系列", tint: Color(hex: 0x62B8FF))
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("全部卡牌（含未收藏令牌与衍生卡）· 数据更新 \(updatedText)")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(Palette.textSecondary)
+                    Text("标准系列：\(setsText)")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(Palette.textTertiary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(alignment: .top, spacing: 8) {
+                    Button(model.cardDBUpdating ? "更新中…" : "更新卡牌库") { model.updateCardDatabase() }
+                        .buttonStyle(PrimaryButtonStyle(height: 30))
+                        .disabled(model.cardDBUpdating)
+                    if let msg = model.cardDBMessage {
+                        Text(msg)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(msg.hasPrefix("更新失败") ? Palette.gold : Palette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 4)
+                    }
+                }
+                HStack(alignment: .top, spacing: 7) {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(Palette.accentSoft)
+                    Text("炉石版本更新后点「更新卡牌库」：从 HearthstoneJSON 拉取最新中文卡牌（新卡、平衡改动、退环境），衍生关系与标准系列随之重建；也可在 cards 目录用 card_relations.json / standard_sets.json 微调。离线时继续使用当前卡牌库。")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+}

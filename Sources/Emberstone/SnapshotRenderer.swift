@@ -1,0 +1,459 @@
+import AppKit
+import SwiftUI
+import EmberstoneCore
+
+/// 离屏渲染工具：
+///   Emberstone --snapshot <目录>     渲染悬浮窗各状态（左右面板 + 合成图上屏效果）与控制台预览 PNG
+///   Emberstone --render-icon <文件>  渲染 1024×1024 应用图标 PNG
+@MainActor
+enum SnapshotRenderer {
+
+    static func run(outputDir: String) {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+
+        let dir = URL(fileURLWithPath: outputDir, isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let script = DemoScript.standard()
+        let parser = PowerLogParser()
+        var snaps: [Int: GameSnapshot] = [:]
+        for (index, step) in script.steps.enumerated() {
+            parser.feed(step.lines)
+            if let snap = parser.snapshot() { snaps[index] = snap }
+        }
+
+        // 换牌阶段中间态：发牌与换牌已读取，但还没进入第 1 回合
+        var mulliganSnap: GameSnapshot?
+        do {
+            let mulliganParser = PowerLogParser()
+            mulliganParser.feed(script.steps[0].lines)
+            let partial = script.steps[1].lines.filter { !$0.contains("tag=STEP value=MAIN_READY") && !$0.contains("tag=CURRENT_PLAYER") }
+            mulliganParser.feed(partial)
+            mulliganSnap = mulliganParser.snapshot()
+        }
+
+        // 预热卡图（下载 / 读取本地缓存），保证离屏渲染时行内配图已就绪；离线时等待超时后按无图渲染
+        var artIDs = script.deck.cards.map(\.cardID)
+        for snap in snaps.values { artIDs.append(contentsOf: CardArtStore.cardIDs(in: snap)) }
+        if let m = mulliganSnap { artIDs.append(contentsOf: CardArtStore.cardIDs(in: m)) }
+        CardArtStore.shared.prefetchAndWait(artIDs)
+
+        let overlayModel = AppModel(preview: true)
+        let width = TrackerTheme.width
+        let previewTitle = "报告骑"
+
+        // 预览用历史战绩：胜负分布与演示样例一致（套牌 14-6 / 各职业对阵），让统计表截图与真实对局同构
+        let previewHistory: [MatchRecord] = {
+            let demo = DeckWinStats.demo(deckName: previewTitle)
+            var out: [MatchRecord] = []
+            var t: TimeInterval = 0
+            let base = Date().addingTimeInterval(-86_400)
+            for m in demo.matchups {
+                for r in m.recent {
+                    t += 600
+                    out.append(MatchRecord(
+                        date: base.addingTimeInterval(t),
+                        deckName: previewTitle,
+                        heroClassRaw: "PALADIN",
+                        opponentClassRaw: m.heroClass.rawValue,
+                        resultRaw: r.rawValue,
+                        turns: 12
+                    ))
+                }
+            }
+            return out
+        }()
+
+        func show(_ snap: GameSnapshot?, title: String) {
+            overlayModel.setPreviewState(
+                snapshot: snap,
+                deckTitle: title,
+                decks: [script.deck],
+                history: previewHistory,
+                logStatus: .tracking,
+                logConfigEnabled: true,
+                isDemo: false
+            )
+            overlayModel.autoDetectedDeckID = snap == nil ? nil : script.deck.id
+            overlayModel.autoDetectedMatchedCount = 30
+            overlayModel.autoDetectedEvidenceCount = 30
+        }
+
+        func renderPanels(_ prefix: String) {
+            let oppView = TrackerPanelView(model: overlayModel, side: .opponent)
+            let locView = TrackerPanelView(model: overlayModel, side: .local)
+            let hOpp = fittingHeight(oppView, width: width)
+            let hLoc = fittingHeight(locView, width: width)
+            render(oppView, size: CGSize(width: width, height: hOpp), name: "\(prefix)_opponent", dir: dir)
+            render(locView, size: CGSize(width: width, height: hLoc), name: "\(prefix)_local", dir: dir)
+            // 左右同屏效果（模拟 16:9 桌面上的两栏布局）
+            let compHeight = min(max(max(hOpp, hLoc) + 52, 520), 1000)
+            let stage = DuoStageView(left: AnyView(oppView), right: AnyView(locView))
+            render(stage, size: CGSize(width: 1200, height: compHeight), name: "\(prefix)_duo", dir: dir)
+        }
+
+        // 换牌阶段
+        show(mulliganSnap, title: previewTitle)
+        renderPanels("overlay_mulligan")
+
+        // 第 7 回合结束：法术反制触发
+        if let snap = snaps[8] {
+            show(snap, title: previewTitle)
+            renderPanels("overlay_turn7")
+        }
+
+        // 第 13 回合：王者祝福后的军需官、列王守卫、新兵
+        if let snap = snaps[14] {
+            show(snap, title: previewTitle)
+            renderPanels("overlay_turn13")
+        }
+
+        // 终局结算
+        if let snap = snaps[22] {
+            show(snap, title: previewTitle)
+            renderPanels("overlay_recap")
+        }
+
+        // 演示模式（标题栏带「演示」标记、标题为演示卡组）
+        if let snap = snaps[14] {
+            overlayModel.setPreviewState(
+                snapshot: snap,
+                deckTitle: previewTitle,
+                decks: [],
+                history: [],
+                logStatus: .demo,
+                logConfigEnabled: true,
+                isDemo: true
+            )
+            let oppView = TrackerPanelView(model: overlayModel, side: .opponent)
+            let locView = TrackerPanelView(model: overlayModel, side: .local)
+            let hOpp = fittingHeight(oppView, width: width)
+            let hLoc = fittingHeight(locView, width: width)
+            let compHeight = min(max(max(hOpp, hLoc) + 52, 520), 1000)
+            let stage = DuoStageView(left: AnyView(oppView), right: AnyView(locView))
+            render(stage, size: CGSize(width: 1200, height: compHeight), name: "overlay_demo_duo", dir: dir)
+        }
+
+        // 卡牌详情（悬停浮窗）预览：完整卡牌大图 + 衍生牌 / 生成来源，按模式筛选
+        CardArtStore.shared.prefetchRendersAndWait(["CORE_GVG_061", "CS2_101t", "TIME_020"])
+        for (cardID, mode, name) in [
+            ("CORE_GVG_061", PlayMode.standard, "tooltip_derived_standard"),
+            ("TIME_020", PlayMode.wild, "tooltip_derived_wild"),
+            ("CS2_101t", PlayMode.wild, "tooltip_sources_wild"),
+        ] {
+            guard let content = CardTooltipContent.build(cardID: cardID, mode: mode) else {
+                print("tooltip 预览缺少卡牌：\(cardID)")
+                continue
+            }
+            let view = CardTooltipBody(content: content)
+            let height = fittingHeight(view, width: CardTooltipController.panelWidth)
+            print("TOOLTIP PREVIEW \(name): \(Int(height))pt derived=\(content.derived.map(\.name)) hidden=\(content.hiddenDerived) gens=\(content.generators.count)")
+            render(view, size: CGSize(width: CardTooltipController.panelWidth, height: max(120, height)), name: name, dir: dir)
+        }
+
+        // 法力水晶样式预览（炉石 / Firestone 同款：可用 / 已用 / 过载）
+        render(ManaCrystalShowcase(), size: CGSize(width: 300, height: 176), name: "mana_crystals", dir: dir)
+
+        // 控制台预览
+        let dashModel = AppModel(preview: true)
+        var decks: [Deck] = [script.deck]
+        if let extra = try? DecklistImporter.importDeck(from: "AAEBAZ/HAgKRvAK79wMOoQSRD+mwA7q2A9fOA633A42BBN2kBZWqBcSoBvyoBte6BtXBBtzzBgAA") {
+            decks.append(extra.deck)
+        }
+        let now = Date()
+        let history: [MatchRecord] = [
+            MatchRecord(date: now.addingTimeInterval(-3600 * 2), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "MAGE", resultRaw: "win", turns: 21),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 5), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "WARLOCK", resultRaw: "loss", turns: 9),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 26), deckName: "牧师卡组", heroClassRaw: "PRIEST", opponentClassRaw: "WARRIOR", resultRaw: "win", turns: 14),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 30), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "DRUID", resultRaw: "win", turns: 11),
+        ]
+        dashModel.setPreviewState(
+            snapshot: snaps[14],
+            deckTitle: script.deckName,
+            decks: decks,
+            history: history,
+            logStatus: .tracking,
+            logConfigEnabled: true,
+            isDemo: false
+        )
+        dashModel.activeDeckID = script.deck.id
+        render(DashboardView(model: dashModel), size: CGSize(width: 960, height: 700), name: "dashboard_main", dir: dir)
+
+        // 卡组详情页预览：左侧两列卡组、右侧卡牌详情 / 对阵职业
+        if let deck = decks.first {
+            CardArtStore.shared.prefetchRendersAndWait(["CORE_GVG_061"])
+            render(
+                DeckDetailView(model: dashModel, target: .imported(deck), initialSelectedCardID: "CORE_GVG_061"),
+                size: CGSize(width: 960, height: 700),
+                name: "deck_detail_main",
+                dir: dir
+            )
+            render(
+                DeckDetailView(model: dashModel, target: .imported(deck)),
+                size: CGSize(width: 960, height: 700),
+                name: "deck_detail_matchups",
+                dir: dir
+            )
+        }
+
+        // 全局效果小面板预览：对战开始时效果、全局光环/本局持续、牌库变化与复制
+        if let snap = makeEffectsPreviewSnapshot() {
+            CardArtStore.shared.prefetchAndWait(["TIME_875t", "TIME_064", "TLC_EVENT_402", "EDR_522", "BE_EVENT_108"])
+            let effectsModel = AppModel(preview: true)
+            effectsModel.setPreviewState(
+                snapshot: snap,
+                deckTitle: "自定义 潜行者",
+                decks: [],
+                history: [],
+                logStatus: .tracking,
+                logConfigEnabled: true,
+                isDemo: false
+            )
+            render(
+                GlobalEffectsPanelView(model: effectsModel)
+                    .frame(width: GlobalEffectsPanelMetrics.width, height: GlobalEffectsPanelMetrics.height),
+                size: CGSize(width: GlobalEffectsPanelMetrics.width, height: GlobalEffectsPanelMetrics.height),
+                name: "global_effects",
+                dir: dir
+            )
+        }
+
+        // 控制台：首次使用（日志未开启）
+        let setupModel = AppModel(preview: true)
+        setupModel.setPreviewState(
+            snapshot: nil,
+            deckTitle: "等待对局",
+            decks: [],
+            history: [],
+            logStatus: .waitingForLog,
+            logConfigEnabled: false,
+            isDemo: false
+        )
+        render(DashboardView(model: setupModel), size: CGSize(width: 960, height: 700), name: "dashboard_firstrun", dir: dir)
+
+        print("渲染完成：\(dir.path)")
+    }
+
+    // MARK: - Layout / render helpers
+
+    /// 构造一个带对战开始时效果、全局光环、本局持续效果和复制的示例快照，用于渲染全局效果面板。
+    private static func makeEffectsPreviewSnapshot() -> GameSnapshot? {
+        func line(_ payload: String) -> String {
+            "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)"
+        }
+        let parser = PowerLogParser()
+        parser.setPreferredLocalAccount(hi: 1, lo: 20)
+        parser.feed([
+            line("CREATE_GAME"),
+            line("    GameEntity EntityID=1"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=20]"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=10]"),
+            line("FULL_ENTITY - Creating ID=13 CardID=TIME_875t"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=ZONE value=DECK"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("    tag=START_OF_GAME_KEYWORD value=1"),
+            line("BLOCK_START BlockType=TRIGGER Entity=[entityName=莱恩国王 id=13 zone=DECK zonePos=0 cardId=TIME_875t player=1] EffectCardId=List TriggerKeyword=START_OF_GAME_KEYWORD"),
+            line("    FULL_ENTITY - Creating ID=77 CardID="),
+            line("        tag=ZONE value=DECK"),
+            line("        tag=CONTROLLER value=2"),
+            line("        tag=ENTITY_ID value=77"),
+            line("    TAG_CHANGE Entity=13 tag=ZONE value=SETASIDE"),
+            line("BLOCK_END"),
+            line("FULL_ENTITY - Creating ID=71 CardID="),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=2"),
+            line("FULL_ENTITY - Creating ID=151 CardID=TIME_064"),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("FULL_ENTITY - Creating ID=65 CardID="),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=2"),
+            line("FULL_ENTITY - Creating ID=152 CardID=TLC_EVENT_402"),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=WEAPON"),
+            line("FULL_ENTITY - Creating ID=23 CardID=EDR_522"),
+            line("    tag=ZONE value=GRAVEYARD"),
+            line("    tag=CONTROLLER value=1"),
+            line("TAG_CHANGE Entity=151 tag=COPIED_FROM_ENTITY_ID value=71"),
+            line("TAG_CHANGE Entity=151 tag=CREATOR value=23"),
+            line("TAG_CHANGE Entity=151 tag=CREATOR_DBID value=114508"),
+            line("TAG_CHANGE Entity=152 tag=COPIED_FROM_ENTITY_ID value=65"),
+            line("TAG_CHANGE Entity=152 tag=CREATOR value=23"),
+            line("TAG_CHANGE Entity=152 tag=CREATOR_DBID value=114508"),
+            line("FULL_ENTITY - Creating ID=201 CardID=TIME_064"),
+            line("    tag=ZONE value=PLAY"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("FULL_ENTITY - Creating ID=202 CardID=BE_EVENT_108"),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=SPELL"),
+            line("TAG_CHANGE Entity=202 tag=ZONE value=PLAY"),
+            line("TAG_CHANGE Entity=202 tag=ZONE value=GRAVEYARD"),
+            line("TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY"),
+        ])
+        return parser.snapshot()
+    }
+
+    static func fittingHeight<V: View>(_ view: V, width: CGFloat) -> CGFloat {
+        let host = NSHostingView(rootView: view.frame(width: width))
+        host.frame = NSRect(x: 0, y: 0, width: width, height: 120)
+        host.layoutSubtreeIfNeeded()
+        let height = host.fittingSize.height
+        return height > 40 ? height.rounded(.up) : 260
+    }
+
+    static func render<V: View>(_ view: V, size: CGSize, name: String, dir: URL) {
+        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+        host.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.backgroundColor = .clear
+        window.isOpaque = false
+        window.hasShadow = false
+        window.contentView = host
+        window.setFrameOrigin(NSPoint(x: -30000, y: -30000))
+        window.orderFrontRegardless()
+        host.layoutSubtreeIfNeeded()
+        // 让 SwiftUI 完成布局（ScrollView 内容需要布局周期）
+        let deadline = Date().addingTimeInterval(0.45)
+        while Date() < deadline {
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+        host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
+
+        let scale: CGFloat = 2
+        let pixelWidth = Int(size.width * scale)
+        let pixelHeight = Int(size.height * scale)
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pixelWidth,
+            pixelsHigh: pixelHeight,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else {
+            print("渲染失败：\(name)")
+            window.orderOut(nil)
+            return
+        }
+        rep.size = NSSize(width: size.width, height: size.height)
+        host.cacheDisplay(in: host.bounds, to: rep)
+        window.orderOut(nil)
+        guard let png = rep.representation(using: .png, properties: [:]) else {
+            print("渲染失败：\(name)")
+            return
+        }
+        do {
+            try png.write(to: dir.appendingPathComponent(name + ".png"))
+        } catch {
+            print("写入失败：\(name) \(error)")
+        }
+    }
+
+    // MARK: - App icon
+
+    static func renderAppIcon(to path: String) {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        let renderer = ImageRenderer(content: AppIconView())
+        renderer.scale = 1
+        guard let nsImage = renderer.nsImage,
+              let tiff = nsImage.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else {
+            print("图标渲染失败")
+            return
+        }
+        do {
+            try png.write(to: URL(fileURLWithPath: path))
+            print("图标已写入 \(path)")
+        } catch {
+            print("图标写入失败：\(error)")
+        }
+    }
+}
+
+/// 法力水晶样式展示（文档 / 视觉检查用）
+struct ManaCrystalShowcase: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            row(Array(repeating: .ready, count: 10))
+            row([.ready, .ready, .ready, .ready, .ready, .spent, .spent, .spent])
+            row([.ready, .ready, .ready, .overloaded, .overloaded, .spent, .spent])
+            row(Array(repeating: .spent, count: 1))
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(LinearGradient(colors: [TrackerTheme.panelTop, TrackerTheme.panelBottom], startPoint: .top, endPoint: .bottom))
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func row(_ states: [ManaCrystal.State]) -> some View {
+        HStack(spacing: 2) {
+            ForEach(Array(states.enumerated()), id: \.offset) { _, state in
+                ManaCrystal(state: state).frame(width: 19, height: 20)
+            }
+        }
+    }
+}
+
+/// 模拟「16:9 游戏画面上左右两栏悬浮」的合成预览（仅用于截图/文档）。
+struct DuoStageView: View {
+    let left: AnyView
+    let right: AnyView
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color(hex: 0x3A2E22), Color(hex: 0x1A1613), Color(hex: 0x0D121B)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            RadialGradient(colors: [Color(hex: 0x6E5636).opacity(0.50), Color.clear], center: UnitPoint(x: 0.5, y: 0.44), startRadius: 10, endRadius: 430)
+            RadialGradient(colors: [Color(hex: 0x24415F).opacity(0.45), Color.clear], center: UnitPoint(x: 0.5, y: 0.5), startRadius: 140, endRadius: 660)
+            HStack(alignment: .top, spacing: 0) {
+                left.fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                right.fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 22)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+struct AppIconView: View {
+    var body: some View {
+        ZStack {
+            Color.clear
+            ZStack {
+                RoundedRectangle(cornerRadius: 188, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(hex: 0x2D3446), Color(hex: 0x11141D)], startPoint: .top, endPoint: .bottom))
+                RoundedRectangle(cornerRadius: 188, style: .continuous)
+                    .fill(RadialGradient(colors: [Palette.accent.opacity(0.55), Color.clear], center: UnitPoint(x: 0.5, y: 0.82), startRadius: 10, endRadius: 430))
+                RoundedRectangle(cornerRadius: 188, style: .continuous)
+                    .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.38), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 9)
+                ZStack {
+                    Circle()
+                        .fill(LinearGradient(colors: [Color(hex: 0xFFC06A), Color(hex: 0xFF8B2E), Color(hex: 0xEA4A24)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .frame(width: 430, height: 430)
+                    Image(systemName: "flame.fill")
+                        .font(.system(size: 228, weight: .bold))
+                        .foregroundStyle(LinearGradient(colors: [Color.white, Color(hex: 0xFFE9C9)], startPoint: .top, endPoint: .bottom))
+                }
+                .shadow(color: Color.black.opacity(0.35), radius: 28, x: 0, y: 16)
+            }
+            .frame(width: 824, height: 824)
+            .shadow(color: Color.black.opacity(0.35), radius: 26, x: 0, y: 14)
+        }
+        .frame(width: 1024, height: 1024)
+    }
+}

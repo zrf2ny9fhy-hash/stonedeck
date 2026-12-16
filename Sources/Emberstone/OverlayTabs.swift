@@ -1,0 +1,632 @@
+import SwiftUI
+import EmberstoneCore
+
+// MARK: - Row model
+
+struct TrackerRowModel: Identifiable {
+    enum Kind {
+        case card
+        case unknown
+        case empty
+    }
+
+    let id: String
+    var kind: Kind = .card
+    var cost: Int = 0
+    var cardID: String? = nil
+    var name: String = ""
+    var count: Int = 1
+    var flag: String? = nil
+    var flagTint: Color = Palette.gold
+    var trailing: String? = nil
+    var trailingTint: Color = TrackerTheme.textFaint
+    var tooltip: String? = nil
+    var muted: Bool = false
+    var showCount: Bool = false
+    var artTint: Color = Color(hex: 0x5A667E)
+    /// 覆盖左侧方块的内容（场面随从显示攻击力，而不是费用）
+    var tileText: String? = nil
+    var tileColors: [Color]? = nil
+}
+
+struct TrackerSectionData: Identifiable {
+    let id: String
+    let title: String
+    let count: Int
+    let rows: [TrackerRowModel]
+}
+
+// MARK: - Panel body (sections)
+
+struct TrackerBody: View {
+    let snapshot: GameSnapshot
+    let side: TrackerSide
+
+    var body: some View {
+        let sections = TrackerRows.sections(snapshot: snapshot, side: side)
+        TrackerSectionsBody(sections: sections, mode: snapshot.mode)
+    }
+}
+
+/// 通用的可折叠分节列表（对局面板与开局前卡组预览共用）。
+struct TrackerSectionsBody: View {
+    let sections: [TrackerSectionData]
+    var mode: PlayMode = .unknown
+    /// 选牌页的整套牌预览不需要「牌库中 (30)」这行分节标题，直接展示卡牌。
+    var showsSectionHeaders: Bool = true
+    @State private var collapsed: Set<String> = []
+
+    var body: some View {
+        VStack(spacing: 2) {
+            ForEach(sections) { section in
+                if showsSectionHeaders {
+                    TrackerSectionView(
+                        section: section,
+                        mode: mode,
+                        expanded: !collapsed.contains(section.id),
+                        toggle: { toggle(section.id) }
+                    )
+                } else {
+                    TrackerRowsListView(rows: section.rows, mode: mode)
+                }
+            }
+        }
+    }
+
+    private func toggle(_ id: String) {
+        withAnimation(.easeInOut(duration: 0.14)) {
+            if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
+        }
+    }
+}
+
+struct TrackerSectionView: View {
+    let section: TrackerSectionData
+    var mode: PlayMode = .unknown
+    let expanded: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Button(action: toggle) {
+                ZStack {
+                    Text("\(section.title) (\(section.count))")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(TrackerTheme.text.opacity(0.95))
+                    HStack {
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 8.5, weight: .heavy))
+                            .foregroundStyle(TrackerTheme.textFaint)
+                            .rotationEffect(.degrees(expanded ? 0 : -90))
+                    }
+                    .padding(.trailing, 7)
+                }
+                .frame(height: TrackerTheme.sectionHeight)
+                .frame(maxWidth: .infinity)
+                .background(
+                    LinearGradient(colors: [TrackerTheme.sectionTop, TrackerTheme.sectionBottom], startPoint: .top, endPoint: .bottom)
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if expanded && !section.rows.isEmpty {
+                rowsView
+            }
+        }
+    }
+
+    private var rowsView: some View {
+        TrackerRowsListView(rows: section.rows, mode: mode)
+    }
+}
+
+/// 纯卡牌行列表（不带分节标题），供选牌页整套牌预览使用。
+struct TrackerRowsListView: View {
+    let rows: [TrackerRowModel]
+    var mode: PlayMode = .unknown
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                TrackerRowView(row: row, mode: mode)
+                if index < rows.count - 1 {
+                    Rectangle().fill(TrackerTheme.rowLine).frame(height: 1)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Row view
+
+struct TrackerRowView: View {
+    let row: TrackerRowModel
+    var mode: PlayMode = .unknown
+    /// 卡组详情页的卡牌行用点击查看详情，不需要局内那种悬浮浮窗。
+    var enableHover: Bool = true
+
+    /// 悬停时展示完整卡牌 + 衍生牌的卡牌 ID（未知卡牌 / 占位行没有）
+    private var hoverCardID: String? {
+        guard row.kind == .card, let id = row.cardID, !id.isEmpty else { return nil }
+        return id
+    }
+
+    private var tint: Color {
+        row.kind == .card ? row.artTint : Color(hex: 0x5A667E)
+    }
+
+    /// 行右侧的卡图缩略图宽度（256×59 的 tile 在 23pt 行高下约 100pt 宽）
+    static let artWidth: CGFloat = 102
+
+    private var background: some View {
+        ZStack {
+            row.kind == .unknown ? TrackerTheme.rowUnknown : TrackerTheme.rowBase
+            LinearGradient(
+                colors: [
+                    tint.opacity(row.muted ? 0.16 : (row.kind == .card ? 0.44 : 0.22)),
+                    tint.opacity(row.muted ? 0.04 : 0.08),
+                    Color.clear,
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            // Firestone 风格：右侧渐隐的宽幅卡图（离线/未加载时透明，保持原有色条 + 文字）
+            if row.kind == .card, let cardID = row.cardID, !cardID.isEmpty {
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    CardArtThumb(cardID: cardID)
+                        .frame(width: Self.artWidth, height: TrackerTheme.rowHeight)
+                        .mask(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .white.opacity(0.0), location: 0.0),
+                                    .init(color: .white.opacity(0.55), location: 0.24),
+                                    .init(color: .white, location: 0.52),
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .opacity(row.muted ? 0.55 : 0.96)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+    }
+
+    private static let textShadow = Color.black.opacity(0.85)
+
+    var body: some View {
+        HStack(spacing: 0) {
+            TrackerCostTile(cost: row.cost, cardID: row.cardID, unknown: row.kind == .unknown, muted: row.muted, overrideText: row.tileText, palette: row.tileColors)
+            if row.kind == .empty {
+                Text(row.name)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(TrackerTheme.textFaint)
+                    .lineLimit(1)
+                    .padding(.leading, 4)
+                Spacer(minLength: 2)
+            } else {
+                Text(row.name)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(row.muted ? TrackerTheme.textDim : TrackerTheme.text)
+                    .lineLimit(1)
+                    .padding(.leading, 5)
+                    .shadow(color: Self.textShadow, radius: 1.1, x: 0, y: 0.5)
+                if let flag = row.flag {
+                    Text(flag)
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(row.flagTint)
+                        .padding(.horizontal, 3)
+                        .frame(height: 13)
+                        .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(row.flagTint.opacity(0.18)))
+                        .padding(.leading, 4)
+                        .fixedSize()
+                }
+                Spacer(minLength: 3)
+                if let trailing = row.trailing {
+                    Text(trailing)
+                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .foregroundStyle(row.trailingTint)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.trailing, 4)
+                        .shadow(color: Self.textShadow, radius: 1.1, x: 0, y: 0.5)
+                }
+                if row.count > 1 || row.showCount {
+                    TrackerCountBadge(count: row.count)
+                        .padding(.trailing, 3)
+                }
+            }
+        }
+        .frame(height: TrackerTheme.rowHeight)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(background)
+        .background {
+            if enableHover {
+                CardHoverArea(cardID: hoverCardID, mode: mode)
+            }
+        }
+        .help(row.tooltip ?? row.name)
+    }
+}
+
+/// 方形费用宝石：随从琥珀色、法术蓝色、武器钢色；未知牌显示 “?”。
+struct TrackerCostTile: View {
+    let cost: Int
+    var cardID: String? = nil
+    var unknown: Bool = false
+    var muted: Bool = false
+    /// 自定义方块文字/配色（如场面随从的攻击力方块）
+    var overrideText: String? = nil
+    var palette: [Color]? = nil
+
+    private static let size: CGFloat = 20
+
+    private var cardType: String {
+        guard let cardID else { return "" }
+        return (CardDB.shared.card(id: cardID)?.type ?? "").uppercased()
+    }
+
+    private var colors: [Color] {
+        if let palette { return palette }
+        if unknown { return [Color(hex: 0x3B455B), Color(hex: 0x232B3C)] }
+        if muted { return [Color(hex: 0x6B7790), Color(hex: 0x404A62)] }
+        switch cardType {
+        case "SPELL": return [Color(hex: 0x5CAAFF), Color(hex: 0x1E55C6)]
+        case "WEAPON", "LOCATION": return [Color(hex: 0xC8D4E3), Color(hex: 0x64758C)]
+        default: return [Color(hex: 0xE8B356), Color(hex: 0x95641F)]
+        }
+    }
+
+    private var textColor: String {
+        if palette != nil { return "white" }
+        if unknown { return "unknown" }
+        if !muted && (cardType == "WEAPON" || cardType == "LOCATION") { return "dark" }
+        return "white"
+    }
+
+    private var label: String {
+        if let overrideText { return overrideText }
+        return unknown ? "?" : "\(cost)"
+    }
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                .fill(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom))
+            RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                .strokeBorder(Color.black.opacity(0.5), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.20), lineWidth: 0.6)
+                .padding(1.2)
+            Text(label)
+                .font(.system(size: 11.5, weight: .heavy, design: .rounded))
+                .foregroundStyle(tileTextColor)
+                .shadow(color: .black.opacity(unknown ? 0 : 0.45), radius: 0.5, x: 0, y: 0.6)
+        }
+        .frame(width: Self.size, height: Self.size)
+        .padding(.leading, 2)
+    }
+
+    private var tileTextColor: Color {
+        switch textColor {
+        case "unknown": return Color(hex: 0xCDD7E8)
+        case "dark": return Color(hex: 0x161D2B)
+        default: return .white
+        }
+    }
+}
+
+struct TrackerCountBadge: View {
+    let count: Int
+
+    var body: some View {
+        Text("\(count)")
+            .font(.system(size: 9.5, weight: .heavy, design: .rounded))
+            .foregroundStyle(TrackerTheme.text.opacity(0.92))
+            .padding(.horizontal, 4)
+            .frame(height: 15)
+            .frame(minWidth: 17)
+            .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(TrackerTheme.badgeFill))
+            .overlay(
+                RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 0.8)
+            )
+    }
+}
+
+// MARK: - Section builders
+
+enum TrackerRows {
+
+    static func sections(snapshot: GameSnapshot, side: TrackerSide) -> [TrackerSectionData] {
+        side == .local ? localSections(snapshot) : opponentSections(snapshot)
+    }
+
+    /// 开局前预览：把整套卡组按费用排序放进「牌库中」分节。
+    static func previewSections(deck: Deck) -> [TrackerSectionData] {
+        [
+            TrackerSectionData(id: "preview-deck", title: "牌库中", count: deck.totalCards, rows: deckRows(deck: deck))
+        ]
+    }
+
+    /// 卡组详情页用：整套卡组按费用排序的行数据（可多列排布）。
+    static func deckRows(deck: Deck) -> [TrackerRowModel] {
+        let db = CardDB.shared
+        return deck.sortedEntries(cardDB: db).enumerated().map { index, entry in
+            let info = db.card(id: entry.cardID)
+            return TrackerRowModel(
+                id: "detail-\(entry.cardID)-\(index)",
+                cost: info?.cost ?? 0,
+                cardID: entry.cardID,
+                name: db.displayName(for: entry.cardID),
+                count: entry.count,
+                tooltip: cardTooltip(
+                    name: db.displayName(for: entry.cardID),
+                    cost: info?.cost,
+                    rarity: info?.rarity,
+                    text: info?.text
+                ),
+                artTint: rarityArtTint(info?.rarity)
+            )
+        }
+    }
+
+    // MARK: Local (right panel)
+
+    private static func localSections(_ snap: GameSnapshot) -> [TrackerSectionData] {
+        let db = CardDB.shared
+
+        // 牌库中：剩余牌（含按卡组补全的牌）→ 洗入/生成 → 尚未揭示的卡位
+        var deckRows: [TrackerRowModel] = []
+        for (i, stack) in snap.remainingDeck.enumerated() {
+            let info = db.card(id: stack.cardID)
+            deckRows.append(TrackerRowModel(
+                id: "deck-\(stack.id)-\(i)",
+                cost: stack.cost,
+                cardID: stack.cardID,
+                name: stack.name,
+                count: stack.count,
+                tooltip: cardTooltip(name: stack.name, cost: stack.cost, rarity: stack.rarity ?? info?.rarity, text: stack.text ?? info?.text),
+                artTint: rarityArtTint(stack.rarity ?? info?.rarity)
+            ))
+        }
+        for (i, stack) in snap.generatedInDeck.enumerated() {
+            let info = db.card(id: stack.cardID)
+            deckRows.append(TrackerRowModel(
+                id: "gen-\(stack.id)-\(i)",
+                cost: stack.cost,
+                cardID: stack.cardID,
+                name: stack.name,
+                count: stack.count,
+                flag: "生成",
+                flagTint: Palette.accentSoft,
+                tooltip: cardTooltip(name: stack.name, cost: stack.cost, rarity: stack.rarity ?? info?.rarity, text: stack.text ?? info?.text),
+                artTint: rarityArtTint(stack.rarity ?? info?.rarity)
+            ))
+        }
+        if snap.unknownDeckCount > 0 {
+            deckRows.append(TrackerRowModel(
+                id: "deck-unknown",
+                kind: .unknown,
+                name: "未知卡牌",
+                count: snap.unknownDeckCount,
+                tooltip: "日志里留在牌库的牌要等抽到才会揭示。\n导入你的卡组后，这里会按卡组自动补全剩余牌。",
+                showCount: true
+            ))
+        }
+        if deckRows.isEmpty {
+            deckRows.append(TrackerRowModel(
+                id: "deck-empty",
+                kind: .empty,
+                name: "牌库已空 · 下抽疲劳 +\(snap.local.fatigue + 1)",
+                tooltip: "牌库已经抽空，之后每次抽牌都会受到递增的疲劳伤害。"
+            ))
+        }
+
+        // 手牌中
+        let handRows: [TrackerRowModel] = snap.hand.map { item in
+            let info = db.card(id: item.cardID)
+            return TrackerRowModel(
+                id: "hand-\(item.id)",
+                cost: item.cost,
+                cardID: item.cardID,
+                name: item.name,
+                flag: item.isCoin ? "后手" : nil,
+                flagTint: Palette.gold,
+                tooltip: cardTooltip(name: item.name, cost: item.cost, rarity: item.rarity ?? info?.rarity, text: item.text ?? info?.text),
+                artTint: rarityArtTint(item.rarity ?? info?.rarity)
+            )
+        }
+
+        // 其他：已离开手牌 / 牌库的牌（已打出、已阵亡、被移出…）
+        let others = snap.drawnCards.filter { $0.status != "手牌中" }
+        let otherRows: [TrackerRowModel] = others.map { group in
+            let info = db.card(id: group.cardID)
+            return TrackerRowModel(
+                id: "other-\(group.id)",
+                cost: group.cost,
+                cardID: group.cardID,
+                name: group.name,
+                count: group.count,
+                trailing: group.status,
+                trailingTint: statusTint(group.status),
+                tooltip: cardTooltip(name: group.name, cost: group.cost, rarity: group.rarity ?? info?.rarity, text: group.text ?? info?.text),
+                artTint: rarityArtTint(group.rarity ?? info?.rarity)
+            )
+        }
+        let otherCount = others.reduce(0) { $0 + $1.count }
+
+        return [
+            TrackerSectionData(id: "deck", title: "牌库中", count: snap.local.deckCount, rows: deckRows),
+            TrackerSectionData(id: "hand", title: "手牌中", count: snap.hand.count, rows: handRows),
+            TrackerSectionData(id: "board", title: "场面", count: snap.localBoard.count, rows: boardRows(snap.localBoard, idPrefix: "local-board")),
+            TrackerSectionData(id: "other", title: "其他", count: otherCount, rows: otherRows),
+        ]
+    }
+
+    /// 场面随从：左侧方块显示攻击力、右侧显示生命（受伤时为 当前/最大），关键词以徽章显示。
+    private static func boardRows(_ minions: [MinionInfo], idPrefix: String) -> [TrackerRowModel] {
+        let db = CardDB.shared
+        return minions.map { m in
+            let info = db.card(id: m.cardID)
+            let hp = m.health == m.maxHealth ? "\(m.health)" : "\(m.health)/\(m.maxHealth)"
+            let badges = m.keywords.badges
+            let text = m.cardText ?? info?.text ?? ""
+            var tooltip = "\(m.name)\n攻击 \(m.attack) · 生命 \(hp)"
+            if !badges.isEmpty { tooltip += "\n\(badges.joined(separator: " · "))" }
+            if m.exhausted { tooltip += " · 本回合已攻击/疲惫" }
+            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { tooltip += "\n\(text)" }
+            let attackColors: [Color] = m.exhausted
+                ? [Color(hex: 0x6B7790), Color(hex: 0x404A62)]
+                : [Color(hex: 0xE8B356), Color(hex: 0x95641F)]
+            return TrackerRowModel(
+                id: "\(idPrefix)-\(m.id)",
+                cost: m.attack,
+                cardID: m.cardID,
+                name: m.name,
+                flag: badges.isEmpty ? nil : badges.prefix(2).joined(separator: " "),
+                flagTint: Palette.gold,
+                trailing: hp,
+                trailingTint: m.health < m.maxHealth ? Color(hex: 0xFF8B7A) : TrackerTheme.textDim,
+                tooltip: tooltip,
+                muted: m.exhausted && badges.isEmpty,
+                artTint: rarityArtTint(info?.rarity),
+                tileText: "\(m.attack)",
+                tileColors: attackColors
+            )
+        }
+    }
+
+    // MARK: Opponent (left panel)
+
+    private static func opponentSections(_ snap: GameSnapshot) -> [TrackerSectionData] {
+        let db = CardDB.shared
+
+        // 牌库中：公开/已知的牌（例如对战开始时藏进对手牌库的莱恩国王） + 其余未知卡牌数量
+        var deckRows: [TrackerRowModel] = []
+        for (i, stack) in snap.opponentKnownDeck.enumerated() {
+            let info = db.card(id: stack.cardID)
+            deckRows.append(TrackerRowModel(
+                id: "opp-deck-known-\(stack.id)-\(i)",
+                cost: stack.cost,
+                cardID: stack.cardID,
+                name: stack.name,
+                count: stack.count,
+                flag: "已知",
+                flagTint: Palette.blue,
+                tooltip: cardTooltip(
+                    name: stack.name,
+                    cost: stack.cost,
+                    rarity: stack.rarity ?? info?.rarity,
+                    text: stack.text ?? info?.text
+                ) + "\n\n这张牌因效果被放进/留在对手牌库，现已可知。",
+                artTint: rarityArtTint(stack.rarity ?? info?.rarity)
+            ))
+        }
+        let knownDeckCount = snap.opponentKnownDeck.reduce(0) { $0 + $1.count }
+        let unknownDeckCount = max(0, snap.opponent.deckCount - knownDeckCount)
+        if unknownDeckCount > 0 {
+            deckRows.append(TrackerRowModel(
+                id: "opp-deck-unknown",
+                kind: .unknown,
+                name: "未知卡牌",
+                count: unknownDeckCount,
+                tooltip: knownDeckCount > 0
+                    ? "这些牌仍未公开；上方列出的已知牌已从数量里扣除。"
+                    : "对手牌库里剩下的牌：日志不会公开，只能知道数量。",
+                showCount: true
+            ))
+        }
+
+        // 手牌中：日志里能确认的牌（例如后手幸运币、被揭示的牌）+ 其余未知手牌
+        var handRows: [TrackerRowModel] = []
+        for item in snap.opponentKnownHand {
+            let info = db.card(id: item.cardID)
+            handRows.append(TrackerRowModel(
+                id: "opp-hand-\(item.id)",
+                cost: item.cost,
+                cardID: item.cardID,
+                name: item.name,
+                flag: item.isCoin ? "后手" : "已知",
+                flagTint: item.isCoin ? Palette.gold : Palette.blue,
+                tooltip: cardTooltip(name: item.name, cost: item.cost, rarity: item.rarity ?? info?.rarity, text: item.text ?? info?.text),
+                artTint: rarityArtTint(item.rarity ?? info?.rarity)
+            ))
+        }
+        let unknownHand = max(0, snap.opponent.handCount - snap.opponentKnownHand.count)
+        if unknownHand > 0 {
+            handRows.append(TrackerRowModel(
+                id: "opp-hand-unknown",
+                kind: .unknown,
+                name: "未知卡牌",
+                count: unknownHand,
+                tooltip: "对手还有 \(unknownHand) 张手牌没有公开。",
+                showCount: true
+            ))
+        }
+
+        // 其他：奥秘 → 已打出的牌（同名合并）
+        var otherRows: [TrackerRowModel] = []
+        for secret in snap.opponentSecrets {
+            let info = db.card(id: secret.cardID)
+            otherRows.append(TrackerRowModel(
+                id: "opp-secret-\(secret.id)",
+                cost: info?.cost ?? 0,
+                cardID: secret.cardID,
+                name: secret.name,
+                flag: "奥秘",
+                flagTint: Palette.gold,
+                trailing: "T\(secret.turn) \(secret.isActive ? "未触发" : "已触发")",
+                trailingTint: secret.isActive ? Palette.gold : TrackerTheme.textFaint,
+                tooltip: cardTooltip(name: secret.name, cost: info?.cost, rarity: info?.rarity, text: info?.text),
+                muted: !secret.isActive,
+                artTint: secret.isActive ? Color(hex: 0x3F7FE8) : rarityArtTint(info?.rarity)
+            ))
+        }
+        var order: [String] = []
+        var grouped: [String: (first: PlayedCardInfo, count: Int)] = [:]
+        for played in snap.opponentPlayed {
+            if let cur = grouped[played.cardID] {
+                grouped[played.cardID] = (cur.first, cur.count + 1)
+            } else {
+                grouped[played.cardID] = (played, 1)
+                order.append(played.cardID)
+            }
+        }
+        for cardID in order {
+            guard let g = grouped[cardID] else { continue }
+            let info = db.card(id: cardID)
+            otherRows.append(TrackerRowModel(
+                id: "opp-played-\(cardID)",
+                cost: g.first.cost,
+                cardID: g.first.cardID,
+                name: g.first.name,
+                count: g.count,
+                trailing: "T\(g.first.turn)",
+                trailingTint: TrackerTheme.textFaint,
+                tooltip: cardTooltip(name: g.first.name, cost: g.first.cost, rarity: info?.rarity, text: info?.text),
+                artTint: rarityArtTint(info?.rarity)
+            ))
+        }
+
+        return [
+            TrackerSectionData(id: "opp-deck", title: "牌库中", count: snap.opponent.deckCount, rows: deckRows),
+            TrackerSectionData(id: "opp-hand", title: "手牌中", count: snap.opponent.handCount, rows: handRows),
+            TrackerSectionData(id: "opp-board", title: "场面", count: snap.opponentBoard.count, rows: boardRows(snap.opponentBoard, idPrefix: "opp-board")),
+            TrackerSectionData(id: "opp-other", title: "其他", count: snap.opponentPlayed.count + snap.opponentSecrets.count, rows: otherRows),
+        ]
+    }
+
+    private static func statusTint(_ status: String) -> Color {
+        switch status {
+        case "已打出": return TrackerTheme.textDim
+        case "已阵亡": return Color(hex: 0xFF8B7A)
+        case "被移出", "已移出": return Color(hex: 0xB99CFF)
+        case "奥秘": return Palette.gold
+        default: return TrackerTheme.textFaint
+        }
+    }
+}
