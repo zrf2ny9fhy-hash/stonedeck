@@ -289,6 +289,8 @@ public struct GameSnapshot: Equatable, Sendable {
     public let opponentBoard: [MinionInfo]
     /// 对局模式（标准 / 狂野 / 竞技场 / 乱斗…）
     public let mode: PlayMode
+    /// CREATE_GAME 时间戳，用于跨重启识别同一局、避免历史战绩重复。
+    public let gameCreatedToken: String
     /// 我方初始牌库 30 个卡位里已经揭示出来的牌（卡牌 ID → 张数）。
     /// 这些牌可以确定来自你的卡组（不是衍生/幸运币），用于「未导入卡组时自动学习卡组」。
     public let localInitialDeckRevealed: [String: Int]
@@ -641,6 +643,7 @@ public enum GameSnapshotBuilder {
             localBoard: localBoard,
             opponentBoard: oppBoard,
             mode: PlayMode.resolve(gameType: state.gameTypeRaw, formatType: state.formatTypeRaw),
+            gameCreatedToken: state.gameCreatedToken ?? "",
             localInitialDeckRevealed: state.revealedInitialDeckCards(),
             opponentKnownDeck: opponentKnownDeck,
             startOfGameEffects: startEffects,

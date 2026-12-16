@@ -1723,6 +1723,7 @@ enum CoreChecks {
         for step in script.steps.dropFirst() { parser.feed(step.lines) }
         guard let snap = parser.snapshot() else { fail("演示对局应能解析"); return }
         expect(snap.mode == .wild, "应识别为狂野模式，实际 \(snap.mode)")
+        expect(!snap.gameCreatedToken.isEmpty, "对局应有稳定的 CREATE_GAME 时间戳标识")
         expect(parser.game.buildNumberRaw == "258741")
         // 初始牌库已揭示的牌（用于自动学习）：整局打完应揭示相当一部分，且全部来自卡组、份数不超
         let revealed = snap.localInitialDeckRevealed

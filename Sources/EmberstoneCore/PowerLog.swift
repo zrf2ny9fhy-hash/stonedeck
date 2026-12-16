@@ -130,6 +130,8 @@ public final class GameLogState {
     public var gameTypeRaw: String?
     public var formatTypeRaw: String?
     public var buildNumberRaw: String?
+    /// CREATE_GAME 那一行的时间戳部分；同一局在日志回放/重启后不变，用来去重战绩。
+    public var gameCreatedToken: String?
     /// 实体第一次被揭示出的卡牌 ID：初始牌库实体用它保留「原始卡牌」（即使后来被变形/替换）
     public var firstRevealedCardID: [Int: String] = [:]
     /// 已触发的「对战开始时」效果。
@@ -279,6 +281,8 @@ public final class PowerLogParser {
     /// 同一个日志文件里可能同时存在 GameState 与 PowerTaskList 两套 DebugPrintPower 输出；
     /// 一旦见到 GameState 的实时输出，就忽略滞后重放的 PowerTaskList 行。
     private var sawGameStatePower = false
+    /// 当前正在处理的原始日志行时间戳（CREATE_GAME 时作为该局的稳定标识）。
+    private var currentLineTimestampToken = ""
     /// 旧式日志里 Player=名字 出现在抉择包头部，需结合随后 Entities[..] 的 controller 反推玩家实体。
     private var pendingChoicePlayerName: String?
     /// 当前正在解析的 BLOCK 栈；只关心是否处于 START_OF_GAME_KEYWORD 触发块。
@@ -324,6 +328,7 @@ public final class PowerLogParser {
         let payload = line[marker.upperBound...].trimmingCharacters(in: .whitespaces)
         guard !payload.isEmpty else { return }
         linesProcessed += 1
+        currentLineTimestampToken = Self.timestampToken(in: line)
         process(payload)
     }
 
@@ -337,6 +342,14 @@ public final class PowerLogParser {
         }
         let payload = line[marker.upperBound...].trimmingCharacters(in: .whitespaces)
         return payload.isEmpty ? nil : payload
+    }
+
+    /// 日志行前缀形如 `D 22:23:47.2693360 ...`；提取时间戳部分。
+    private static func timestampToken(in line: String) -> String {
+        for part in line.split(separator: " ", maxSplits: 4, omittingEmptySubsequences: true).prefix(4) {
+            if part.contains(":") { return String(part) }
+        }
+        return ""
     }
 
     public func snapshot(cardDB: CardDB = .shared) -> GameSnapshot? {
@@ -363,6 +376,7 @@ public final class PowerLogParser {
         }
         if payload == "CREATE_GAME" {
             startNewGame()
+            game.gameCreatedToken = currentLineTimestampToken
             return
         }
         if payload.hasPrefix("GameEntity ") {

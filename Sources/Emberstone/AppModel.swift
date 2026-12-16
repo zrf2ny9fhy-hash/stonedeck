@@ -20,12 +20,28 @@ struct MatchRecord: Codable, Identifiable, Equatable {
     var opponentName: String? = nil
     /// 对手的炉石 GameAccountId 低位（稳定账号数字 ID）
     var opponentAccountID: String? = nil
+    /// 稳定的对局标识（CREATE_GAME 时间戳 + 对局指纹）；旧记录没有该字段。
+    var gameID: String? = nil
 
     var heroClass: HeroClass { HeroClass(rawValue: heroClassRaw) ?? .neutral }
     var opponentClass: HeroClass { HeroClass(rawValue: opponentClassRaw) ?? .neutral }
     var result: MatchResult { MatchResult(rawValue: resultRaw) ?? .unknown }
     /// 历史记录里的 turns 仍保存玩家回合数；展示时换算为完整回合（双方各行动一次）。
     var roundCount: Int { max(1, (turns + 1) / 2) }
+    /// 兼容旧历史的指纹（不含日期），用于清理同一局被多次回放写下的重复记录。
+    var legacyDedupeKey: String {
+        [
+            deckKey ?? "",
+            deckName,
+            heroClassRaw,
+            opponentClassRaw,
+            resultRaw,
+            String(turns),
+            modeRaw ?? "",
+            opponentName ?? "",
+            opponentAccountID ?? ""
+        ].joined(separator: "|")
+    }
     var playMode: PlayMode? {
         guard let modeRaw, let m = PlayMode(rawValue: modeRaw), m != .unknown else { return nil }
         return m
@@ -1235,6 +1251,7 @@ final class AppModel: ObservableObject {
         if let data = try? Data(contentsOf: AppPaths.historyURL),
            let saved = try? decoder.decode([MatchRecord].self, from: data) {
             history = saved
+            deduplicateHistory()
         }
         if let data = try? Data(contentsOf: AppPaths.learnedDecksURL),
            let saved = try? decoder.decode([LearnedDeck].self, from: data) {
@@ -1370,7 +1387,7 @@ final class AppModel: ObservableObject {
     // MARK: - History
 
     private func recordMatch(_ snap: GameSnapshot) {
-        let record = MatchRecord(
+        var record = MatchRecord(
             date: Date(),
             deckName: deckTitle,
             heroClassRaw: snap.local.heroClass.rawValue,
@@ -1382,9 +1399,44 @@ final class AppModel: ObservableObject {
             opponentName: snap.opponent.realName,
             opponentAccountID: snap.opponent.accountID
         )
+        let fingerprint = record.legacyDedupeKey
+        let token = snap.gameCreatedToken
+        let gameID = token.isEmpty ? fingerprint : "\(token)|\(fingerprint)"
+        if history.contains(where: { $0.gameID == gameID }) { return }
+        // 旧版本没有 gameID 的历史记录：如果它就是这一局（日志回放），直接把 gameID 补上，
+        // 不再新增一条；之后所有重启/回放都能按同一个 gameID 去重。
+        if let legacyIndex = history.firstIndex(where: {
+            $0.gameID == nil && $0.legacyDedupeKey == fingerprint
+        }) {
+            history[legacyIndex].gameID = gameID
+            saveHistory()
+            return
+        }
+        record.gameID = gameID
         history.insert(record, at: 0)
         if history.count > 80 { history = Array(history.prefix(80)) }
         saveHistory()
+    }
+
+    /// 清理旧历史里同一局被日志回放多次写下的重复记录；保留最早一条。
+    private func deduplicateHistory() {
+        let original = history
+        var seenGameIDs = Set<String>()
+        var seenLegacyKeys = Set<String>()
+        var kept: [MatchRecord] = []
+        for record in history.sorted(by: { $0.date < $1.date }) {
+            if let gameID = record.gameID, !gameID.isEmpty {
+                if seenGameIDs.insert(gameID).inserted { kept.append(record) }
+            } else {
+                let key = record.legacyDedupeKey
+                if seenLegacyKeys.insert(key).inserted { kept.append(record) }
+            }
+        }
+        let cleaned = kept.sorted { $0.date > $1.date }
+        if cleaned != original {
+            history = cleaned
+            saveHistory()
+        }
     }
 
     func clearHistory() {
