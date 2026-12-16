@@ -82,11 +82,12 @@ Firestone 是 Windows 上（Overwolf 平台）非常流行的炉石伴侣，核�
 - **跨玩家复制**：解析复制牌的 `COPIED_FROM_ENTITY_ID / CREATOR`（如拟态：对手抽牌，你获得复制）；原牌即使仍是隐藏牌，也会被复制牌揭示并显示到对手已知手牌里，面板记录「谁复制了谁的哪张牌」
 - **全局光环 / 本局持续**：场上带 `AURA` 机制的光环牌（如时空领主戴奥伊斯）、已打出且真正影响整局的「本局对战 / 整局对战 / 整场对战」效果（如上古之神的低语、死亡骑士“亚历山德罗斯·莫格莱尼”），以及永久替换/强化英雄技能的效果（如「灵魂献祭」变为坍缩之星）会列在「全局影响」；自身减费/成长的「本牌」文本（如恩佐斯）不会被误判
 - **疲劳值**：只有至少一方 `FATIGUE` 标签大于 0（真正进入疲劳）时才显示「疲劳」分区，列出双方当前疲劳值与下一抽将受到的疲劳伤害（仅进入疲劳阶段后出现）
+- **撕牌 / 爆牌**：牌库中的牌被效果直接移除（`DECK → GRAVEYARD / REMOVEDFROMGAME`，且没有 `BURNED_CARD` 标记）记为「撕牌」；`META_DATA - Meta=BURNED_CARD`（手牌已满时抽牌）记为「爆牌」。面板分别列出双方、被撕/被爆的牌和触发效果来源，并避免同一张爆牌重复出现在撕牌里；目前只跟踪牌库中的牌
 - **独立可调面板**：全局效果小面板可单独开关（控制台开关 / 菜单栏），可拖动并用四边、四角调整宽高，位置与尺寸持久化；右上角有最小化按钮，可折叠到标题栏、再次点击展开；关闭后可在控制台或菜单栏重新打开
 
 **解析与追踪（EmberstoneCore）**
 - 同时增量读取 `/Applications/Hearthstone/Logs/` 下最新会话的 `Power.log` 与 `Decks.log`：前者跟踪对局，后者读取收藏卡组与开始匹配时本次使用的卡组；炉石重启生成新会话目录时自动切换
-- 解析 `CREATE_GAME`、`FULL_ENTITY`、`SHOW_ENTITY`、`CHANGE_ENTITY`、`HIDE_ENTITY`、`TAG_CHANGE`、`DebugPrintEntityChoices`、`SendChoices`、`DebugPrintGame` 等日志
+- 解析 `CREATE_GAME`、`FULL_ENTITY`、`SHOW_ENTITY`、`CHANGE_ENTITY`、`HIDE_ENTITY`、`TAG_CHANGE`、`META_DATA`、`DebugPrintEntityChoices`、`SendChoices`、`DebugPrintGame` 等日志
 - 兼容现代（`GameState.DebugPrintPower`，命名 tag）与旧式日志：`[name=…]` / `[entityName=…]`、数字 tag、数字实体 ID、`Player=名字` 纯文本、含空格的玩家名；同一文件同时出现 `GameState` 与 `PowerTaskList` 两套输出时自动只采信实时的 `GameState` 输出（`PowerTaskList` 的滞后重放不会重置/污染当前对局）
 - **本地玩家识别**：现代日志里双方都可能带 `GameAccountId`，本地不一定是 `PlayerID=1`。解析器优先用 `DebugPrintGame` 里只属于本地玩家的真实 BattleTag（过滤掉对手的 `UNKNOWN HUMAN PLAYER` 占位名）与跨局记住的本地账号锁定我方，再退回「换牌阶段被揭示卡牌的控制者」「仅在换牌阶段采信的本地 `m_chosenEntities`」；身份明确前暂不输出快照，初始牌库按玩家分别记录卡位，本地身份晚确定时也能正确切换。正式回合中的本地抉择可能选中对手随从，已不再据此改判我方
 - 现代日志对还没抽到的牌库卡牌只给隐藏卡位、不输出卡牌 ID：解析器记录 30 个卡位并按抽牌/揭示逐步补齐；旧版日志里同样保留「未揭示的牌库卡牌」卡位并逐步揭示
@@ -171,7 +172,7 @@ stonedeck 的左右面板和全局效果面板是**独立于炉石的悬浮窗�
 要求：macOS 14+、Xcode Command Line Tools（Swift 6 工具链即可，不需要完整 Xcode）。
 
 ```bash
-# 运行核心自测（卡组解析、自动检测与牌库补全、未导入卡组的自动学习、衍生关系与标准/狂野筛选、发现/获取池与牌库底文本、牌库底跟踪、单向费用光环/共享词条语义联动、完整回合换算、胜率统计汇总、对战开始时/复制/全局效果/莫格莱尼与灵魂献祭整局效果、选牌页 OCR 名称匹配、日志解析、模式识别、演示对局端到端、日志定位与配置合并、真实日志格式兼容性、完整卡牌库解码等 41 组 / 3927 条断言）
+# 运行核心自测（卡组解析、自动检测与牌库补全、未导入卡组的自动学习、衍生关系与标准/狂野筛选、发现/获取池与牌库底文本、牌库底跟踪、单向费用光环/共享词条语义联动、完整回合换算、胜率统计汇总、对战开始时/复制/全局效果/莫格莱尼与灵魂献祭整局效果、撕牌/爆牌、选牌页 OCR 名称匹配、日志解析、模式识别、演示对局端到端、日志定位与配置合并、真实日志格式兼容性、完整卡牌库解码等 42 组 / 3936 条断言）
 swift run --disable-sandbox EmberstoneSelfTest
 
 # 开发时直接运行 App（可加 --demo 自动开始演示，--no-dashboard 只显示悬浮窗）

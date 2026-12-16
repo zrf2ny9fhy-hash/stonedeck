@@ -171,6 +171,18 @@ public struct CopyEventInfo: Identifiable, Hashable, Sendable {
     public let turn: Int
 }
 
+/// 被撕掉或爆掉的牌（面板「撕牌 / 爆牌」两节）。
+public struct CardLossInfo: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let cardID: String?
+    public let cardName: String
+    public let ownerIsLocal: Bool
+    public let fromDeck: Bool
+    public let sourceCardID: String?
+    public let sourceName: String?
+    public let turn: Int
+}
+
 public struct PlayedCardInfo: Identifiable, Hashable, Sendable {
     public let id: String
     public let cardID: String
@@ -302,6 +314,10 @@ public struct GameSnapshot: Equatable, Sendable {
     public let globalEffects: [GlobalEffectInfo]
     /// 复制对手牌的事件（拟态等）。
     public let copyEvents: [CopyEventInfo]
+    /// 手牌已满时抽牌被爆掉的牌。
+    public let burnedCards: [CardLossInfo]
+    /// 被卡牌效果直接撕掉/摧毁的牌库牌。
+    public let tornCards: [CardLossInfo]
 
     public var remainingCount: Int { remainingDeck.reduce(0) { $0 + $1.count } }
     public var generatedCount: Int { generatedInDeck.reduce(0) { $0 + $1.count } }
@@ -618,6 +634,21 @@ public enum GameSnapshotBuilder {
             return lhs.cardName < rhs.cardName
         }
 
+        let burnedCards = makeCardLossInfos(
+            events: state.burnedRemovalEvents,
+            localID: localID,
+            localPlayerID: localEntity.playerID,
+            state: state,
+            cardDB: cardDB
+        )
+        let tornCards = makeCardLossInfos(
+            events: state.cardRemovalEvents.filter { !state.burnedEntityIDs.contains($0.entityID) },
+            localID: localID,
+            localPlayerID: localEntity.playerID,
+            state: state,
+            cardDB: cardDB
+        )
+
         let localSnap = makePlayerSnapshot(entity: localEntity, isLocal: true, hero: localHero, state: state, cardDB: cardDB, handCount: handItems.count, turn: turn)
         let oppSnap = makePlayerSnapshot(entity: opponentEntity, isLocal: false, hero: opponentHero, state: state, cardDB: cardDB, handCount: countHandEntities(ownerID: oppID, state: state), turn: turn)
 
@@ -648,11 +679,50 @@ public enum GameSnapshotBuilder {
             opponentKnownDeck: opponentKnownDeck,
             startOfGameEffects: startEffects,
             globalEffects: globalEffects,
-            copyEvents: copyEvents
+            copyEvents: copyEvents,
+            burnedCards: burnedCards,
+            tornCards: tornCards
         )
     }
 
     // MARK: - Helpers
+
+    private static func makeCardLossInfos(
+        events: [CardRemovalEvent],
+        localID: Int,
+        localPlayerID: Int?,
+        state: GameLogState,
+        cardDB: CardDB
+    ) -> [CardLossInfo] {
+        var result: [CardLossInfo] = []
+        var seenBurned = Set<Int>()
+        for ev in events.sorted(by: { $0.sequence < $1.sequence }) {
+            if ev.kind == .burned, !seenBurned.insert(ev.entityID).inserted { continue }
+            let entity = state.entities[ev.entityID]
+            let rawCardID = entity.flatMap { state.effectiveCardID(for: $0) } ?? ""
+            let cardID = rawCardID.isEmpty ? nil : rawCardID
+            let ownerEntityID = ev.ownerPlayerID.flatMap { state.playerEntity(forControllerRaw: $0).map(\.id) }
+            let ownerIsLocal = ownerEntityID == localID
+                || (ownerEntityID == nil && ev.ownerPlayerID != nil && ev.ownerPlayerID == localPlayerID)
+            var sourceCardID: String?
+            if let sourceID = ev.sourceEntityID,
+               let source = state.entities[sourceID] {
+                let raw = state.effectiveCardID(for: source) ?? ""
+                if !raw.isEmpty { sourceCardID = raw }
+            }
+            result.append(CardLossInfo(
+                id: "\(ev.kind.rawValue)-\(ev.sequence)",
+                cardID: cardID,
+                cardName: cardID.map { cardDB.displayName(for: $0) } ?? "未知卡牌",
+                ownerIsLocal: ownerIsLocal,
+                fromDeck: ev.fromZone == .deck,
+                sourceCardID: sourceCardID,
+                sourceName: sourceCardID.map { cardDB.displayName(for: $0) },
+                turn: ev.turn
+            ))
+        }
+        return result
+    }
 
     private static func resolvePhase(state: GameLogState, gameEntity: Entity, local: Entity) -> GamePhase {
         if gameEntity.tag("STATE")?.uppercased() == "COMPLETE" { return .ended }

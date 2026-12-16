@@ -521,6 +521,51 @@ enum CoreChecks {
         expect(parser.game.entities[71]?.cardID == "TIME_064", "复制牌应把被复制的隐藏原牌也标记为已知")
     }
 
+    /// 牌库中的牌被效果撕掉，以及手牌已满时抽牌爆掉，都应记录到快照。
+    static func snapshotTracksTornAndBurnedCards() throws {
+        func line(_ payload: String) -> String {
+            "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)"
+        }
+        let parser = PowerLogParser()
+        parser.setPreferredLocalAccount(hi: 1, lo: 20)
+        parser.feed([
+            line("CREATE_GAME"),
+            line("    GameEntity EntityID=1"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=20]"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=10]"),
+            line("FULL_ENTITY - Creating ID=100 CardID=TEST_TORN"),
+            line("    tag=ZONE value=DECK"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("FULL_ENTITY - Creating ID=101 CardID=TEST_BURN"),
+            line("    tag=ZONE value=DECK"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("FULL_ENTITY - Creating ID=102 CardID=TEST_SOURCE"),
+            line("    tag=ZONE value=PLAY"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=SPELL"),
+            line("BLOCK_START BlockType=POWER Entity=[entityName=TEST_SOURCE id=102 zone=PLAY zonePos=0 cardId=TEST_SOURCE player=2]"),
+            line("    TAG_CHANGE Entity=100 tag=ZONE value=GRAVEYARD"),
+            line("BLOCK_END"),
+            line("BLOCK_START BlockType=POWER Entity=[entityName=TEST_SOURCE id=102 zone=PLAY zonePos=0 cardId=TEST_SOURCE player=2]"),
+            line("    TAG_CHANGE Entity=101 tag=ZONE value=GRAVEYARD"),
+            line("    META_DATA - Meta=BURNED_CARD Data=0 InfoCount=1"),
+            line("        Info[0] = [entityName=UNKNOWN ENTITY [cardType=INVALID] id=101 zone=DECK zonePos=0 cardId= player=2]"),
+            line("BLOCK_END"),
+        ])
+        guard let snap = parser.snapshot() else { fail("应生成撕牌/爆牌快照"); return }
+        expect(snap.tornCards.count == 1, "应记录 1 张撕牌，实际 \(snap.tornCards.count)")
+        expect(snap.tornCards.first?.cardID == "TEST_TORN")
+        expect(snap.tornCards.first?.ownerIsLocal == true)
+        expect(snap.tornCards.first?.sourceCardID == "TEST_SOURCE")
+        expect(snap.burnedCards.count == 1, "应记录 1 张爆牌，实际 \(snap.burnedCards.count)")
+        expect(snap.burnedCards.first?.cardID == "TEST_BURN")
+        expect(snap.burnedCards.first?.ownerIsLocal == false)
+        expect(snap.burnedCards.first?.sourceCardID == "TEST_SOURCE")
+        expect(!snap.tornCards.contains { $0.cardID == "TEST_BURN" }, "爆牌不应重复出现在撕牌中")
+    }
+
     /// 快照层：对战开始时→对手牌库已知牌、复制事件、全局效果、对手已知手牌。
     static func snapshotTracksEffectsAndKnownDeck() throws {
         func line(_ payload: String) -> String {
@@ -1940,7 +1985,7 @@ extension CoreChecks {
             return
         }
         for (i, s) in checkpoints {
-            print("REAL LOG @\(i): phase=\(s.phase) turn=\(s.turn) result=\(s.result) local=\(s.local.heroClass.displayName)(\(s.local.name)) hp=\(s.local.health)+\(s.local.armor) mana=\(s.local.mana)/\(s.local.maxMana) hand=\(s.local.handCount) deck=\(s.local.deckCount) unknownDeck=\(s.unknownDeckCount) | opp=\(s.opponent.heroClass.displayName)(\(s.opponent.name)) hp=\(s.opponent.health) hand=\(s.opponent.handCount) deck=\(s.opponent.deckCount) | initial=\(s.initialDeckCount) remaining=\(s.remainingCount) drawn=\(s.drawnCount) | boards=\(s.localBoard.count)/\(s.opponentBoard.count) played=\(s.opponentPlayed.count) secrets=\(s.opponentSecrets.count)")
+            print("REAL LOG @\(i): phase=\(s.phase) turn=\(s.turn) result=\(s.result) local=\(s.local.heroClass.displayName)(\(s.local.name)) hp=\(s.local.health)+\(s.local.armor) mana=\(s.local.mana)/\(s.local.maxMana) hand=\(s.local.handCount) deck=\(s.local.deckCount) unknownDeck=\(s.unknownDeckCount) | opp=\(s.opponent.heroClass.displayName)(\(s.opponent.name)) hp=\(s.opponent.health) hand=\(s.opponent.handCount) deck=\(s.opponent.deckCount) | initial=\(s.initialDeckCount) remaining=\(s.remainingCount) drawn=\(s.drawnCount) | boards=\(s.localBoard.count)/\(s.opponentBoard.count) played=\(s.opponentPlayed.count) secrets=\(s.opponentSecrets.count) | burned=\(s.burnedCards.map { "\($0.cardName)/\($0.ownerIsLocal ? "L" : "O")" }) torn=\(s.tornCards.map { "\($0.cardName)/\($0.ownerIsLocal ? "L" : "O")/\($0.sourceName ?? "-")" })")
         }
         print("REAL LOG FINAL: hand=\(final.hand.map { $0.name }) boardL=\(final.localBoard.map { "\($0.name) \($0.attack)/\($0.health)" }) boardO=\(final.opponentBoard.map { "\($0.name) \($0.attack)/\($0.health)" })")
         print("REAL LOG MODE: \(final.mode.displayName) (gameType=\(parser.game.gameTypeRaw ?? "nil") format=\(parser.game.formatTypeRaw ?? "nil") build=\(parser.game.buildNumberRaw ?? "nil"))")

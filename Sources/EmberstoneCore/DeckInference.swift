@@ -125,7 +125,9 @@ extension GameSnapshot {
             opponentKnownDeck: opponentKnownDeck,
             startOfGameEffects: startOfGameEffects,
             globalEffects: globalEffects,
-            copyEvents: copyEvents
+            copyEvents: copyEvents,
+            burnedCards: burnedCards,
+            tornCards: tornCards
         )
     }
 }

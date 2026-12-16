@@ -21,6 +21,9 @@ struct GlobalEffectsPanelView: View {
         (snapshot?.startOfGameEffects ?? []).filter { $0.targetIsLocalDeck || $0.targetIsOpponentDeck }
     }
 
+    private var tornCards: [CardLossInfo] { snapshot?.tornCards ?? [] }
+    private var burnedCards: [CardLossInfo] { snapshot?.burnedCards ?? [] }
+
     /// 只有至少一方真正进入疲劳（FATIGUE 标签 > 0）时才显示这一节。
     private var fatiguedPlayers: [(label: String, value: Int)] {
         guard let snap = snapshot else { return [] }
@@ -36,16 +39,23 @@ struct GlobalEffectsPanelView: View {
             if !model.globalEffectsPanelMinimized {
                 if let snap = snapshot {
                     if snap.startOfGameEffects.isEmpty && snap.globalEffects.isEmpty
-                        && snap.copyEvents.isEmpty && deckTargetEffects.isEmpty && fatiguedPlayers.isEmpty {
+                        && snap.copyEvents.isEmpty && snap.burnedCards.isEmpty && snap.tornCards.isEmpty
+                        && deckTargetEffects.isEmpty && fatiguedPlayers.isEmpty {
                         emptyState(
                             title: "本局暂无全局影响",
-                            detail: "对战开始时效果、场上光环、本局持续效果，以及牌库/复制变动会出现在这里。"
+                            detail: "对战开始时效果、场上光环、本局持续效果、撕牌/爆牌，以及牌库/复制变动会出现在这里。"
                         )
                     } else {
                         ScrollView(.vertical, showsIndicators: false) {
                             VStack(alignment: .leading, spacing: 8) {
                                 if !snap.startOfGameEffects.isEmpty {
                                     startOfGameSection(snap)
+                                }
+                                if !tornCards.isEmpty {
+                                    tornSection()
+                                }
+                                if !burnedCards.isEmpty {
+                                    burnedSection()
                                 }
                                 if !snap.globalEffects.isEmpty {
                                     globalSection(snap)
@@ -62,7 +72,7 @@ struct GlobalEffectsPanelView: View {
                         }
                     }
                 } else {
-                    emptyState(title: "等待对局开始…", detail: "开始对局后，这里会记录对战开始时效果、全局光环、牌库变化和复制。")
+                    emptyState(title: "等待对局开始…", detail: "开始对局后，这里会记录对战开始时效果、全局光环、撕牌/爆牌、牌库变化和复制。")
                 }
             }
         }
@@ -199,6 +209,52 @@ struct GlobalEffectsPanelView: View {
                 )
             }
         }
+    }
+
+    private func tornSection() -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            sectionTitle("撕牌", count: tornCards.count, icon: "scissors")
+            ForEach(tornCards) { card in
+                EffectCardRow(
+                    ownerIsLocal: card.ownerIsLocal,
+                    title: card.cardName,
+                    text: cardLossDetail(card, burned: false),
+                    cardID: card.cardID,
+                    badge: "撕牌",
+                    target: card.fromDeck ? "牌库" : "手牌",
+                    tint: Palette.gold
+                )
+            }
+        }
+    }
+
+    private func burnedSection() -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            sectionTitle("爆牌", count: burnedCards.count, icon: "flame.fill")
+            ForEach(burnedCards) { card in
+                EffectCardRow(
+                    ownerIsLocal: card.ownerIsLocal,
+                    title: card.cardName,
+                    text: cardLossDetail(card, burned: true),
+                    cardID: card.cardID,
+                    badge: "爆牌",
+                    target: "手牌已满",
+                    tint: Color(hex: 0xFFA08C)
+                )
+            }
+        }
+    }
+
+    private func cardLossDetail(_ card: CardLossInfo, burned: Bool) -> String? {
+        var parts: [String] = []
+        if burned {
+            if let source = card.sourceName { parts.append("\(source) 抽牌") }
+            parts.append("手牌已满")
+        } else {
+            parts.append(card.fromDeck ? "从牌库移除" : "从手牌移除")
+            if let source = card.sourceName { parts.append("来源：\(source)") }
+        }
+        return parts.joined(separator: " · ")
     }
 
     private func fatigueSection() -> some View {

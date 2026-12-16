@@ -18,6 +18,7 @@ let checks: [(String, () throws -> Void)] = [
     ("startOfGameTriggerTracksHiddenDeckCard", CoreChecks.startOfGameTriggerTracksHiddenDeckCard),
     ("copiedCardRevealsSource", CoreChecks.copiedCardRevealsSource),
     ("snapshotTracksEffectsAndKnownDeck", CoreChecks.snapshotTracksEffectsAndKnownDeck),
+    ("snapshotTracksTornAndBurnedCards", CoreChecks.snapshotTracksTornAndBurnedCards),
     ("deckSelectionScreenNameMatching", CoreChecks.deckSelectionScreenNameMatching),
     ("discoveryPoolsAndDeckBottomText", CoreChecks.discoveryPoolsAndDeckBottomText),
     ("deckBottomTracking", CoreChecks.deckBottomTracking),

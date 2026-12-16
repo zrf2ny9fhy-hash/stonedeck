@@ -88,6 +88,24 @@ public struct PlayEvent: Sendable {
     public let turn: Int
 }
 
+/// 一张牌从牌库消失的事件：`torn` 是卡牌效果直接摧毁/撕掉，
+/// `burned` 是手牌已满时抽牌造成的爆牌（日志 Meta=BURNED_CARD）。
+public struct CardRemovalEvent: Hashable, Sendable {
+    public enum Kind: String, Hashable, Sendable {
+        case torn
+        case burned
+    }
+
+    public let sequence: Int
+    public let entityID: Int
+    public let kind: Kind
+    /// 炉石 PlayerID 或 CONTROLLER 原始值。
+    public let ownerPlayerID: Int?
+    public let fromZone: Zone
+    public let turn: Int
+    public let sourceEntityID: Int?
+}
+
 /// 一次「对战开始时」触发。`targetDeckEntityIDs` 是这次效果放入牌库的隐藏实体
 /// （例如莱恩国王藏进对手牌库时创建的隐藏牌实体）。
 public struct StartOfGameEvent: Hashable, Sendable {
@@ -108,6 +126,11 @@ public final class GameLogState {
     /// 初始化阶段按玩家实体收集到的牌库卡位（真实日志里本地玩家不一定是 PlayerID=1，确定身份后再取对应那份）
     public var setupDeckIDsByPlayer: [Int: [Int]] = [:]
     public var playEvents: [PlayEvent] = []
+    /// 从牌库进入墓地/被移除的牌（撕牌候选）；爆牌会另外进入 `burnedRemovalEvents`。
+    public var cardRemovalEvents: [CardRemovalEvent] = []
+    public var burnedRemovalEvents: [CardRemovalEvent] = []
+    public var burnedEntityIDs: Set<Int> = []
+    public var nextCardRemovalSequence = 0
     /// 实体 ID → 玩家名（由抉择日志中的 Player=[...] 解析得到）
     public var playerNames: [Int: String] = [:]
     /// `DebugPrintGame()` 里给出的初始玩家名（只有这里能作为「本地是谁」的身份依据；
@@ -283,6 +306,10 @@ public final class PowerLogParser {
     private var sawGameStatePower = false
     /// 当前正在处理的原始日志行时间戳（CREATE_GAME 时作为该局的稳定标识）。
     private var currentLineTimestampToken = ""
+    /// 正在读取的 `META_DATA - Meta=BURNED_CARD` 的 Info 行。
+    private var pendingBurnInfoCount = 0
+    private var pendingBurnEntityIDs: [Int] = []
+    private var pendingBurnPlayers: [Int?] = []
     /// 旧式日志里 Player=名字 出现在抉择包头部，需结合随后 Entities[..] 的 controller 反推玩家实体。
     private var pendingChoicePlayerName: String?
     /// 当前正在解析的 BLOCK 栈；只关心是否处于 START_OF_GAME_KEYWORD 触发块。
@@ -372,6 +399,15 @@ public final class PowerLogParser {
         }
         if payload.hasPrefix("Entities[") {
             handleChoiceLine(payload)
+            return
+        }
+        if payload.hasPrefix("META_DATA") {
+            ensureSetupFinalized()
+            handleMetaData(payload)
+            return
+        }
+        if payload.hasPrefix("Info[") {
+            handleMetaInfo(payload)
             return
         }
         if payload == "CREATE_GAME" {
@@ -580,7 +616,11 @@ public final class PowerLogParser {
     private func handleRevealEntity(_ payload: String) {
         guard let token = PowerLogParser.entityToken(in: payload) else { return }
         guard let id = resolveEntityToken(token, allowQueue: false) else { return }
+        let wasKnown = game.entities[id] != nil
         let e = entity(id)
+        if !wasKnown, e.tags["ZONE"] == nil, let zone = PowerLogParser.bracketZone(token) {
+            e.tags["ZONE"] = zone.rawValue
+        }
         if let cr = payload.range(of: "CardID=") {
             let raw = payload[cr.upperBound...].trimmingCharacters(in: .whitespaces)
             if let cid = raw.split(separator: " ").first.map(String.init), !cid.isEmpty {
@@ -643,7 +683,11 @@ public final class PowerLogParser {
             return
         }
         guard let id = resolveEntityToken(token, allowQueue: false) else { return }
+        let wasKnown = game.entities[id] != nil
         let e = entity(id)
+        if !wasKnown, e.tags["ZONE"] == nil, token.hasPrefix("["), let zone = PowerLogParser.bracketZone(token) {
+            e.tags["ZONE"] = zone.rawValue
+        }
         // 现代日志里牌被揭示后，TAG_CHANGE 的 Entity=[... cardId=XXX ...] 会带上卡牌 ID
         if token.hasPrefix("["), let cid = PowerLogParser.bracketCardID(token) {
             e.cardID = cid
@@ -827,6 +871,9 @@ public final class PowerLogParser {
     }
 
     private func handleZoneTransition(_ e: Entity, from old: Zone, to new: Zone) {
+        if old == .deck && (new == .graveyard || new == .removed) {
+            recordDeckRemoval(e)
+        }
         // 牌回到牌库（如起手换牌）→ 清除抽到标记
         if new == .deck {
             e.drawnAtTurn = nil
@@ -844,6 +891,72 @@ public final class PowerLogParser {
                 game.playEvents.append(PlayEvent(entityID: e.id, playerEntityID: player.id, turn: game.currentTurn))
             }
         }
+    }
+
+    /// 牌从牌库进入墓地/被移除且不属于爆牌 → 撕牌。
+    /// 只跟踪牌库，避免把换牌、弃牌和变形时的旧卡实体误当成撕牌。
+    private func recordDeckRemoval(_ e: Entity) {
+        let type = e.cardType ?? ""
+        if ["HERO", "HERO_POWER", "PLAYER", "GAME", "ENCHANTMENT"].contains(type) { return }
+        let owner = e.controllerRaw ?? e.tagInt("OWNER")
+        let sequence = game.nextCardRemovalSequence
+        game.nextCardRemovalSequence += 1
+        game.cardRemovalEvents.append(CardRemovalEvent(
+            sequence: sequence,
+            entityID: e.id,
+            kind: .torn,
+            ownerPlayerID: owner,
+            fromZone: .deck,
+            turn: game.currentTurn,
+            sourceEntityID: currentSourceEntityID()
+        ))
+    }
+
+    private func currentSourceEntityID() -> Int? {
+        for frame in blockStack.reversed() {
+            if let id = frame.triggerEntityID { return id }
+        }
+        return nil
+    }
+
+    private func handleMetaData(_ payload: String) {
+        pendingBurnInfoCount = 0
+        pendingBurnEntityIDs.removeAll()
+        pendingBurnPlayers.removeAll()
+        guard payload.contains("Meta=BURNED_CARD"),
+              let count = PowerLogParser.intValue(after: "InfoCount=", in: payload),
+              count > 0 else { return }
+        pendingBurnInfoCount = count
+    }
+
+    private func handleMetaInfo(_ payload: String) {
+        guard pendingBurnInfoCount > 0,
+              let entityID = PowerLogParser.bracketID(payload) else { return }
+        pendingBurnEntityIDs.append(entityID)
+        pendingBurnPlayers.append(PowerLogParser.intValue(after: "player=", in: payload))
+        guard pendingBurnEntityIDs.count >= pendingBurnInfoCount else { return }
+
+        let source = currentSourceEntityID()
+        for (index, id) in pendingBurnEntityIDs.enumerated() {
+            let e = entity(id)
+            let player = index < pendingBurnPlayers.count ? pendingBurnPlayers[index] : nil
+            let owner = player ?? e.controllerRaw ?? e.tagInt("OWNER")
+            let sequence = game.nextCardRemovalSequence
+            game.nextCardRemovalSequence += 1
+            game.burnedRemovalEvents.append(CardRemovalEvent(
+                sequence: sequence,
+                entityID: id,
+                kind: .burned,
+                ownerPlayerID: owner,
+                fromZone: .deck,
+                turn: game.currentTurn,
+                sourceEntityID: source
+            ))
+            game.burnedEntityIDs.insert(id)
+        }
+        pendingBurnInfoCount = 0
+        pendingBurnEntityIDs.removeAll()
+        pendingBurnPlayers.removeAll()
     }
 
     /// 牌库位置在日志里恒为 0（防作弊设计），所以“牌库底”只能靠效果文本与触发来源推断：
@@ -1128,6 +1241,13 @@ public final class PowerLogParser {
             searchStart = r.upperBound
         }
         return nil
+    }
+
+    static func bracketZone(_ bracket: String) -> Zone? {
+        guard let r = bracket.range(of: "zone=") else { return nil }
+        let raw = bracket[r.upperBound...].prefix { $0 != " " && $0 != "]" }
+        guard !raw.isEmpty else { return nil }
+        return Zone(logValue: String(raw))
     }
 
     /// 从 "[name=xxx id=12 zone=HAND ...]" 里取出实体 ID。
