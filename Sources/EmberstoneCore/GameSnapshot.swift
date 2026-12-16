@@ -60,7 +60,9 @@ public enum PlayMode: String, CaseIterable, Sendable {
     public static func resolve(gameType: String?, formatType: String?) -> PlayMode {
         let gt = (gameType ?? "").uppercased()
         let ft = (formatType ?? "").uppercased()
-        if gt == "GT_ARENA" { return .arena }
+        // 新版竞技场使用 GT_UNDERGROUND_ARENA；它同时会带 FormatType=FT_WILD，
+        // 必须先按 GameType 判成竞技场，不能落到下面按 FormatType 判成狂野。
+        if gt.contains("ARENA") { return .arena }
         if gt == "GT_TAVERN_BRAWL" { return .tavernBrawl }
         if gt == "GT_BATTLEGROUNDS" { return .battlegrounds }
         if gt == "GT_FRIENDLY" { return .friendly }

@@ -1701,6 +1701,7 @@ enum CoreChecks {
         expect(PlayMode.resolve(gameType: "GT_CASUAL", formatType: "FT_STANDARD") == .standard)
         expect(PlayMode.resolve(gameType: "GT_CASUAL", formatType: "FT_WILD") == .wild)
         expect(PlayMode.resolve(gameType: "GT_ARENA", formatType: nil) == .arena)
+        expect(PlayMode.resolve(gameType: "GT_UNDERGROUND_ARENA", formatType: "FT_WILD") == .arena)
         expect(PlayMode.resolve(gameType: "GT_TAVERN_BRAWL", formatType: nil) == .tavernBrawl)
         expect(PlayMode.resolve(gameType: "GT_BATTLEGROUNDS", formatType: nil) == .battlegrounds)
         expect(PlayMode.resolve(gameType: "GT_VS_AI", formatType: nil) == .practice)
