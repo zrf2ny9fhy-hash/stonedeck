@@ -40,6 +40,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // 首次提示结束后再启动屏幕跟随，避免首次提示与屏幕录制授权弹窗叠在一起。
         deckSelectionWatcher = DeckSelectionWatcher(model: model)
         cardHoverWatcher = CardHoverWatcher(model: model)
+        // 由启动参数主动请求一次屏幕录制（正常使用仍只走控制台按钮，不自动弹）。
+        if args.contains("--request-screen") {
+            model.requestScreenCaptureAuthorization()
+        }
     }
 
     /// 第一次使用：只有在炉石已经先于我们启动时才提示重启（log.config 只会在炉石启动时读取）。

@@ -162,6 +162,7 @@ scripts/package_app.sh
 | --- | --- |
 | `--demo` | 启动后自动开始演示对局 |
 | `--no-dashboard` | 启动时不打开主控制台 |
+| `--request-screen` | 启动时主动请求一次屏幕录制授权（仅用于立刻启用选牌跟随/悬停联动；正常启动仍只通过控制台按钮请求） |
 | `--snapshot <目录>` | 离屏渲染悬浮窗各状态与控制台预览 PNG：左/右面板单图、左右同屏合成图（`overlay_*_duo.png`）等（开发/文档用） |
 | `--render-icon <png>` | 渲染 1024×1024 应用图标 |
 | `--demo-smoke <秒>` | 无界面冒烟测试：真实运行 `LogMonitor` 轮询 + `DemoRunner` 写入模拟 `Power.log` + 解析，约 6–9 秒跑完一整局并输出 `SMOKE PASS` |
