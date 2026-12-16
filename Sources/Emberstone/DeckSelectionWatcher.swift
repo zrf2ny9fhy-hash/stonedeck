@@ -43,10 +43,6 @@ final class DeckSelectionWatcher {
             }
             return
         }
-        if model.deckFollowNotice?.contains("屏幕录制") == true {
-            model.deckFollowNotice = nil
-        }
-
         busy = true
         Task { @MainActor in
             defer { self.busy = false }
@@ -76,6 +72,8 @@ final class DeckSelectionWatcher {
                 cfg.captureMicrophone = false
             }
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
+            // 截图成功说明屏幕权限已真正生效；只在成功时清除提示，避免每次轮询清空又失败重设导致页面跳动。
+            if model.deckFollowNotice != nil { model.deckFollowNotice = nil }
 
             // 右侧当前套牌名称 + 开始按钮区域（OCR 坐标原点在左上角）
             let W = CGFloat(image.width), H = CGFloat(image.height)
@@ -96,7 +94,8 @@ final class DeckSelectionWatcher {
             model.followSelectedDeckFromScreen(model.collectionDecks[index], allowWhileGameActive: true)
         } catch {
             // 权限尚未生效或窗口切换时下一次轮询重试，不刷屏。
-            if CGPreflightScreenCaptureAccess() {
+            if CGPreflightScreenCaptureAccess(),
+               model.deckFollowNotice != ScreenAccessCopy.captureFailedNotice {
                 model.deckFollowNotice = ScreenAccessCopy.captureFailedNotice
             }
         }

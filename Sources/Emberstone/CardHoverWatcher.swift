@@ -55,10 +55,6 @@ final class CardHoverWatcher {
             }
             return
         }
-        if model.deckFollowNotice?.contains("屏幕录制") == true {
-            model.deckFollowNotice = nil
-        }
-
         busy = true
         Task { @MainActor in
             defer { self.busy = false }
@@ -98,6 +94,9 @@ final class CardHoverWatcher {
                 cfg.capturesAudio = false
                 if #available(macOS 15.0, *) { cfg.captureMicrophone = false }
                 guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg) else { continue }
+                if model.deckFollowNotice == ScreenAccessCopy.permissionNotice {
+                    model.deckFollowNotice = nil
+                }
                 if let detected = detect(in: image, candidates: candidates) {
                     model.setHoveredGameCard(cardID: detected.cardID, name: detected.name)
                     misses = 0
