@@ -273,6 +273,8 @@ final class AppModel: ObservableObject {
     @Published var logStatus: LogStatus = .waitingForLog
     @Published var currentLogPath: String?
     @Published var logConfigEnabled: Bool = false
+    /// 炉石安装目录的 client.config 是否已解除 10MB 日志上限。
+    @Published var clientLogLimitEnabled: Bool = false
     @Published var logNotice: String?
     @Published var isDemoRunning: Bool = false
     @Published var decks: [Deck] = []
@@ -1115,16 +1117,32 @@ final class AppModel: ObservableObject {
         let enabled = LogConfigManager.isEnabled()
         if enabled != logConfigEnabled { logConfigEnabled = enabled }
 
+        var clientConfigURL: URL?
+        var clientEnabled = false
+        if enabled, let result = try? LogConfigManager.ensureClientLogSizeLimit() {
+            clientConfigURL = result.url
+            clientEnabled = LogConfigManager.isClientLogSizeLimitEnabled(url: result.url)
+        }
+        if clientEnabled != clientLogLimitEnabled { clientLogLimitEnabled = clientEnabled }
+
         let runningApps = NSWorkspace.shared.runningApplications.filter { HearthstoneApp.isHearthstone($0) && !$0.isTerminated }
         let running = !runningApps.isEmpty
         if running != hearthstoneRunning { hearthstoneRunning = running }
 
         // log.config 只在炉石启动时读取：若配置文件比当前炉石进程启动时间还新，说明本次启动没有生效，需要重启炉石。
         var needsRestart = false
-        if enabled, let launch = runningApps.compactMap({ $0.launchDate }).min(),
-           let attrs = try? FileManager.default.attributesOfItem(atPath: LogConfigManager.defaultConfigURL.path),
-           let configDate = attrs[.modificationDate] as? Date {
-            needsRestart = configDate > launch.addingTimeInterval(1)
+        if enabled, let launch = runningApps.compactMap({ $0.launchDate }).min() {
+            if let attrs = try? FileManager.default.attributesOfItem(atPath: LogConfigManager.defaultConfigURL.path),
+               let configDate = attrs[.modificationDate] as? Date,
+               configDate > launch.addingTimeInterval(1) {
+                needsRestart = true
+            }
+            if let clientConfigURL,
+               let attrs = try? FileManager.default.attributesOfItem(atPath: clientConfigURL.path),
+               let configDate = attrs[.modificationDate] as? Date,
+               configDate > launch.addingTimeInterval(1) {
+                needsRestart = true
+            }
         }
         if needsRestart != hearthstoneNeedsRestart { hearthstoneNeedsRestart = needsRestart }
     }
@@ -1133,9 +1151,12 @@ final class AppModel: ObservableObject {
         do {
             let changed = try LogConfigManager.enable()
             refreshLogConfig()
+            let clientNote = clientLogLimitEnabled
+                ? "已同时解除炉石 10MB 日志大小上限（写入 client.config）。"
+                : "但未能解除炉石 10MB 日志大小上限（请检查炉石安装目录权限）。"
             logNotice = changed
-                ? "已写入炉石日志配置（Power + Decks）。请完全退出并重新启动炉石；之后无需导入卡组，点开始匹配时会自动读取整套卡组。"
-                : "炉石日志配置已经处于开启状态（Power + Decks），直接重启炉石即可。"
+                ? "已写入炉石日志配置（Power + Decks）。\(clientNote)请完全退出并重新启动炉石；之后无需导入卡组，点开始匹配时会自动读取整套卡组。"
+                : "炉石日志配置已经处于开启状态（Power + Decks）。\(clientNote)直接重启炉石即可。"
         } catch {
             refreshLogConfig()
             logNotice = "写入日志配置失败：\(error.localizedDescription)"
@@ -1636,6 +1657,7 @@ final class AppModel: ObservableObject {
         self.history = history
         self.logStatus = logStatus
         self.logConfigEnabled = logConfigEnabled
+        self.clientLogLimitEnabled = logConfigEnabled
         self.isDemoRunning = isDemo
         self.recapHidden = false
         self.overlayDismissedThisGame = false

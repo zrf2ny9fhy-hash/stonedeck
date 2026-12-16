@@ -313,6 +313,21 @@ struct LogCard: View {
                     .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.green.opacity(0.07)))
                 }
 
+                if model.logConfigEnabled {
+                    HStack(spacing: 7) {
+                        Image(systemName: model.clientLogLimitEnabled ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(model.clientLogLimitEnabled ? Palette.green : Palette.gold)
+                        Text(model.clientLogLimitEnabled
+                             ? "已解除炉石 10MB 日志上限（client.config）：长对局不会在 10MB 处停止写入"
+                             : "未解除炉石 10MB 日志上限：长对局可能在中途停止写入。请确认炉石安装目录可写并重启炉石")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(model.clientLogLimitEnabled ? Palette.textSecondary : Palette.gold)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                }
+
                 if let notice = model.logNotice {
                     Text(notice)
                         .font(.system(size: 11, weight: .medium))

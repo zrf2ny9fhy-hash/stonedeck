@@ -233,6 +233,13 @@ enum CoreChecks {
         expect(powerSections.count == 1)
         let deckSections = LogConfigManager.parseSections(merged).filter { $0.name.lowercased() == "decks" }
         expect(deckSections.count == 1)
+        let clientMerged = LogConfigManager.clientMergedContent(existing: "[Log]\nFileSizeLimit.Int=10000\nCustom=1\n[Other]\nFoo=bar\n")
+        expect(clientMerged.contains("[Log]"))
+        expect(clientMerged.contains("FileSizeLimit.Int=-1"))
+        expect(!clientMerged.contains("FileSizeLimit.Int=10000"))
+        expect(clientMerged.contains("Custom=1"))
+        expect(clientMerged.contains("[Other]"))
+        expect(clientMerged.contains("Foo=bar"))
 
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("emberstone-test-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)

@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 
 /// 负责在炉石安装目录的 Logs 下寻找最新的 Power.log（每次启动游戏会生成新的会话目录）。
 public enum LogLocator {
@@ -115,7 +116,17 @@ public enum LogConfigManager {
         var sections: [Section] = existing.map { parseSections($0) } ?? []
         mergeSection(name: "Power", managed: powerSection, into: &sections)
         mergeSection(name: "Decks", managed: decksSection, into: &sections)
+        return renderSections(sections)
+    }
 
+    /// 合并炉石安装目录的 client.config：解除 10MB 日志大小上限。
+    public static func clientMergedContent(existing: String?) -> String {
+        var sections: [Section] = existing.map { parseSections($0) } ?? []
+        mergeSection(name: "Log", managed: [("FileSizeLimit.Int", "-1")], into: &sections)
+        return renderSections(sections)
+    }
+
+    private static func renderSections(_ sections: [Section]) -> String {
         // 重建文本
         var outParts: [String] = []
         for section in sections {
@@ -131,6 +142,48 @@ public enum LogConfigManager {
         var result = outParts.joined(separator: "\n\n")
         if !result.hasSuffix("\n") { result += "\n" }
         return result
+    }
+
+    public static var clientConfigCandidates: [URL] {
+        var urls: [URL] = []
+        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "unity.Blizzard Entertainment.Hearthstone") {
+            urls.append(appURL.deletingLastPathComponent().appendingPathComponent("client.config"))
+        }
+        urls.append(URL(fileURLWithPath: "/Applications/Hearthstone/client.config"))
+        urls.append(URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Applications/Hearthstone/client.config"))
+        var seen = Set<String>()
+        return urls.filter { seen.insert($0.path).inserted }
+    }
+
+    public static var clientConfigURL: URL? {
+        clientConfigCandidates.first { FileManager.default.fileExists(atPath: $0.deletingLastPathComponent().path) }
+    }
+
+    public static func isClientLogSizeLimitEnabled(url: URL) -> Bool {
+        guard let content = try? String(contentsOf: url, encoding: .utf8) else { return false }
+        let sections = parseSections(content)
+        guard let section = sections.first(where: { $0.name.lowercased() == "log" }) else { return false }
+        return (keyValues(section)["filesizelimit.int"] ?? "") == "-1"
+    }
+
+    /// 在炉石安装目录的 client.config 里写入 [Log] FileSizeLimit.Int=-1；
+    /// 保留其它设置和备份。返回 nil 表示没有找到炉石安装目录。
+    @discardableResult
+    public static func ensureClientLogSizeLimit() throws -> (url: URL, changed: Bool)? {
+        guard let url = clientConfigURL else { return nil }
+        let fm = FileManager.default
+        let existing = try? String(contentsOf: url, encoding: .utf8)
+        let merged = clientMergedContent(existing: existing)
+        if let existing, existing == merged, fm.fileExists(atPath: url.path) {
+            return (url, false)
+        }
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let backupURL = url.deletingLastPathComponent().appendingPathComponent("client.config.emberstone-backup")
+        if let existing, !fm.fileExists(atPath: backupURL.path) {
+            try? existing.write(to: backupURL, atomically: true, encoding: .utf8)
+        }
+        try merged.write(to: url, atomically: true, encoding: .utf8)
+        return (url, true)
     }
 
     private static func mergeSection(
