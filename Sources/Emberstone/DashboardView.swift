@@ -126,7 +126,13 @@ func dashboardStatus(_ model: AppModel) -> (text: String, color: Color) {
     if model.hearthstoneNeedsRestart && model.logStatus != .tracking { return ("重启炉石后生效", Palette.gold) }
     switch model.logStatus {
     case .waitingForGame: return ("日志已连接 · 等待开局", Palette.blue)
-    case .waitingForLog: return ("等待炉石写入日志", Palette.gold)
+    case .waitingForLog:
+        // 刚启动炉石、还没进入第一局时 Power.log 尚未创建；只要日志配置已启用且炉石已运行，
+        // 点击「开始」后就会生成，不应让用户误以为日志没开。
+        if model.logConfigEnabled, model.hearthstoneRunning {
+            return ("日志已启用 · 等待开局", Palette.blue)
+        }
+        return ("等待炉石写入日志", Palette.gold)
     case .demo: return ("演示对局进行中", Palette.accent)
     case .idle: return ("未启动", Palette.textSecondary)
     case .tracking: return ("实时追踪中", Palette.green)
