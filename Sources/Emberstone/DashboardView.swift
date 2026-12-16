@@ -477,7 +477,9 @@ struct ImportCard: View {
                         .font(.system(size: 10.5, weight: .bold, design: .rounded))
                         .foregroundStyle(Palette.textTertiary)
                     Spacer()
-                    Text("每行显示累计胜率；点击卡组或「详情」查看卡表、代码与对局详情")
+                    Text(model.historyModeFilter == .all
+                         ? "每行显示累计胜率；点击卡组或「详情」查看卡表、代码与对局详情"
+                         : "每行显示「\(model.historyModeFilter.title)」累计胜率；点击卡组或「详情」查看卡表、代码")
                         .font(.system(size: 10.5))
                         .foregroundStyle(Palette.textTertiary)
                         .lineLimit(1)
@@ -745,8 +747,11 @@ struct OverlayControlCard: View {
 struct HistoryCard: View {
     @ObservedObject var model: AppModel
 
-    private var wins: Int { model.history.filter { $0.result == .win }.count }
-    private var losses: Int { model.history.filter { $0.result == .loss }.count }
+    private var filteredHistory: [MatchRecord] {
+        model.history.filter { model.historyModeFilter.matches($0) }
+    }
+    private var wins: Int { filteredHistory.filter { $0.result == .win }.count }
+    private var losses: Int { filteredHistory.filter { $0.result == .loss }.count }
     private var winRateText: String {
         let decided = wins + losses
         guard decided > 0 else { return "—" }
@@ -759,7 +764,7 @@ struct HistoryCard: View {
             icon: "clock.arrow.circlepath",
             trailing: {
                 if !model.history.isEmpty {
-                    Button("清空") { model.clearHistory() }
+                    Button("清空全部") { model.clearHistory() }
                         .buttonStyle(.plain)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Palette.textTertiary)
@@ -787,6 +792,15 @@ struct HistoryCard: View {
                     .padding(.vertical, 26)
                     .padding(.horizontal, 10)
                 } else {
+                    modeFilterRow
+                    if filteredHistory.isEmpty {
+                        Text("「\(model.historyModeFilter.title)」暂时没有对局记录，切换上方模式查看其它对局。")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Palette.textTertiary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .padding(.horizontal, 10)
+                    } else {
                     HStack(spacing: 6) {
                         SummaryStat(value: "\(wins)", title: "胜", tint: Palette.gold)
                         SummaryStat(value: "\(losses)", title: "负", tint: Palette.blue)
@@ -794,14 +808,45 @@ struct HistoryCard: View {
                     }
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(spacing: 5) {
-                            ForEach(model.history.prefix(30)) { record in
+                            ForEach(filteredHistory.prefix(30)) { record in
                                 HistoryRow(record: record)
                             }
                         }
                     }
                     .frame(maxHeight: 300)
+                    }
                 }
             }
+        }
+    }
+
+    private var modeFilterRow: some View {
+        HStack(spacing: 4) {
+            ForEach(HistoryModeFilter.allCases) { filter in
+                let count = model.history.filter { filter.matches($0) }.count
+                Button {
+                    model.historyModeFilter = filter
+                } label: {
+                    Text(count > 0 ? "\(filter.title) \(count)" : filter.title)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(model.historyModeFilter == filter ? Palette.textPrimary : Palette.textSecondary)
+                        .padding(.horizontal, 7)
+                        .frame(height: 22)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(model.historyModeFilter == filter ? Palette.accent.opacity(0.20) : Color.clear)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .strokeBorder(
+                                    model.historyModeFilter == filter ? Palette.accent.opacity(0.34) : Color(hex: 0x263349),
+                                    lineWidth: 0.8
+                                )
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 0)
         }
     }
 }
@@ -915,6 +960,11 @@ struct CollectionDecksCard: View {
                 } else {
                     if let selectedDate {
                         Text("最近同步：\(formatDateTime(selectedDate)) · 与炉石收藏保持同步")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(Palette.textTertiary)
+                    }
+                    if model.historyModeFilter != .all {
+                        Text("胜率按「\(model.historyModeFilter.title)」筛选")
                             .font(.system(size: 10.5, weight: .medium))
                             .foregroundStyle(Palette.textTertiary)
                     }

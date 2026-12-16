@@ -51,6 +51,44 @@ struct MatchRecord: Codable, Identifiable, Equatable {
     }
 }
 
+/// 历史战绩/统计的模式分组：标准、狂野、竞技场分开记录和筛选。
+enum HistoryModeFilter: String, CaseIterable, Identifiable {
+    case all
+    case standard
+    case wild
+    case arena
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: return "全部"
+        case .standard: return "标准"
+        case .wild: return "狂野"
+        case .arena: return "竞技场"
+        }
+    }
+
+    /// 实时面板按当前对局模式强制筛选（标准/狂野/竞技场）；其它模式退回全部。
+    init(playMode: PlayMode?) {
+        switch playMode {
+        case .standard: self = .standard
+        case .wild: self = .wild
+        case .arena: self = .arena
+        default: self = .all
+        }
+    }
+
+    func matches(_ record: MatchRecord) -> Bool {
+        switch self {
+        case .all: return true
+        case .standard: return record.playMode == .standard
+        case .wild: return record.playMode == .wild
+        case .arena: return record.playMode == .arena
+        }
+    }
+}
+
 struct ImportFeedback: Equatable {
     let ok: Bool
     let isWarning: Bool
@@ -223,6 +261,13 @@ final class AppModel: ObservableObject {
         }
     }
     @Published var history: [MatchRecord] = []
+    /// 控制台历史战绩与卡组胜率当前筛选的模式。
+    @Published var historyModeFilter: HistoryModeFilter = .all {
+        didSet {
+            guard oldValue != historyModeFilter else { return }
+            if !isPreview { UserDefaults.standard.set(historyModeFilter.rawValue, forKey: "historyModeFilter") }
+        }
+    }
     @Published var deckTitle: String = "等待对局"
     @Published var logsDirectory: URL?
     /// 本局自动检测到的卡组（按日志里已揭示的牌逐步匹配）
@@ -326,6 +371,10 @@ final class AppModel: ObservableObject {
             logsDirectory = nil
         }
         loadDecksAndHistory()
+        if let raw = defaults.string(forKey: "historyModeFilter"),
+           let filter = HistoryModeFilter(rawValue: raw) {
+            historyModeFilter = filter
+        }
         // 恢复上一局可靠识别出的本地账号：以后开局直接锁定我方，减少双方读反。
         if defaults.object(forKey: "localAccountHi") != nil, defaults.object(forKey: "localAccountLo") != nil {
             let hi = defaults.integer(forKey: "localAccountHi")
@@ -1144,11 +1193,13 @@ final class AppModel: ObservableObject {
         let name = deckTitle
         let opponent = snapshot?.opponent.heroClass
         if isDemoRunning { return DeckWinStats.demo(deckName: name).focusing(on: opponent) }
-        return winStats(named: name, key: currentDeckKey).focusing(on: opponent)
+        // 局内顶部战绩按当前这一局的模式显示，标准/狂野/竞技场不混在一起。
+        let mode = HistoryModeFilter(playMode: snapshot?.mode)
+        return winStats(named: name, key: currentDeckKey, filter: mode).focusing(on: opponent)
     }
 
-    private var historyEntries: [DeckWinStats.Entry] {
-        history.map {
+    private func historyEntries(filter: HistoryModeFilter) -> [DeckWinStats.Entry] {
+        history.filter { filter.matches($0) }.map {
             DeckWinStats.Entry(
                 deckName: $0.deckName,
                 opponentClass: $0.opponentClass,
@@ -1159,18 +1210,18 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func winStats(named name: String, key: String?) -> DeckWinStats {
-        DeckWinStats.summarize(entries: historyEntries, deckName: name, deckKey: key)
+    private func winStats(named name: String, key: String?, filter: HistoryModeFilter) -> DeckWinStats {
+        DeckWinStats.summarize(entries: historyEntries(filter: filter), deckName: name, deckKey: key)
     }
 
     /// 主页面「我的卡组」用：某一副导入/卡组的历史累计胜率（按卡组身份过滤）。
     func winStats(forDeck deck: Deck) -> DeckWinStats {
-        winStats(named: deck.name, key: deckKey(for: deck))
+        winStats(named: deck.name, key: deckKey(for: deck), filter: historyModeFilter)
     }
 
     /// 主页面「炉石卡组」用：从炉石 Decks.log 读到的某副收藏卡组的累计胜率。
     func winStats(forCollectionDeck deck: CollectionDeck) -> DeckWinStats {
-        winStats(named: deck.name, key: "blizzard:\(deck.id)")
+        winStats(named: deck.name, key: "blizzard:\(deck.id)", filter: historyModeFilter)
     }
 
     // MARK: - Deck management

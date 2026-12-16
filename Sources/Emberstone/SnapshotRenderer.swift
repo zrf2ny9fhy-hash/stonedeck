@@ -185,10 +185,10 @@ enum SnapshotRenderer {
         }
         let now = Date()
         let history: [MatchRecord] = [
-            MatchRecord(date: now.addingTimeInterval(-3600 * 2), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "MAGE", resultRaw: "win", turns: 21),
-            MatchRecord(date: now.addingTimeInterval(-3600 * 5), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "WARLOCK", resultRaw: "loss", turns: 9),
-            MatchRecord(date: now.addingTimeInterval(-3600 * 26), deckName: "牧师卡组", heroClassRaw: "PRIEST", opponentClassRaw: "WARRIOR", resultRaw: "win", turns: 14),
-            MatchRecord(date: now.addingTimeInterval(-3600 * 30), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "DRUID", resultRaw: "win", turns: 11),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 2), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "MAGE", resultRaw: "win", turns: 21, modeRaw: PlayMode.standard.rawValue),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 5), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "WARLOCK", resultRaw: "loss", turns: 9, modeRaw: PlayMode.wild.rawValue),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 26), deckName: "牧师卡组", heroClassRaw: "PRIEST", opponentClassRaw: "WARRIOR", resultRaw: "win", turns: 14, modeRaw: PlayMode.arena.rawValue),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 30), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "DRUID", resultRaw: "win", turns: 11, modeRaw: PlayMode.standard.rawValue),
         ]
         dashModel.setPreviewState(
             snapshot: snaps[14],
@@ -201,6 +201,8 @@ enum SnapshotRenderer {
         )
         dashModel.activeDeckID = script.deck.id
         render(DashboardView(model: dashModel), size: CGSize(width: 960, height: 700), name: "dashboard_main", dir: dir)
+        let historyView = HistoryCard(model: dashModel)
+        render(historyView, size: CGSize(width: 340, height: max(240, fittingHeight(historyView, width: 340))), name: "history_modes", dir: dir)
 
         // 卡组详情页预览：左侧两列卡组、右侧卡牌详情 / 对阵职业
         if let deck = decks.first {
