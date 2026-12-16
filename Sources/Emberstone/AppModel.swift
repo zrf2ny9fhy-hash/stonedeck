@@ -218,6 +218,13 @@ final class AppModel: ObservableObject {
             recomputeOverlayVisibility()
         }
     }
+    /// 直播模式：切到 B站直播姬等直播软件时，对局悬浮窗仍保留，便于显示器捕获一起直播。
+    @Published var streamMode: Bool = (UserDefaults.standard.object(forKey: "streamMode") as? Bool) ?? false {
+        didSet {
+            guard oldValue != streamMode else { return }
+            if !isPreview { UserDefaults.standard.set(streamMode, forKey: "streamMode") }
+        }
+    }
     /// 仿 Firestone 的「显示全局效果」：独立的小浮窗，列出对战开始时效果、光环/本局持续效果、
     /// 牌库变化与跨玩家复制。默认开启。
     @Published var showGlobalEffectsPanel: Bool = (UserDefaults.standard.object(forKey: "showGlobalEffectsPanel") as? Bool) ?? true {

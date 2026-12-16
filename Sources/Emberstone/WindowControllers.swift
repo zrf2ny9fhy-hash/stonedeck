@@ -221,6 +221,10 @@ final class OverlayWindowController {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refreshVisibility() }
             .store(in: &cancellables)
+        model.$streamMode
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refreshVisibility() }
+            .store(in: &cancellables)
 
         // 快照变化 → 面板高度随内容自适应 + 必要时刷新显隐
         model.$snapshot
@@ -331,6 +335,7 @@ final class OverlayWindowController {
     private var shouldBeVisible: Bool {
         guard model.overlayShouldShow else { return false }
         if model.isDemoRunning { return true }
+        if model.streamMode { return true }
         let front = NSWorkspace.shared.frontmostApplication
         let ourOwnFront = NSApp.isActive || front?.processIdentifier == ProcessInfo.processInfo.processIdentifier
         // 「显示记牌器页面」用于查看/调整：只在本应用或炉石位于前台时保留。
@@ -758,6 +763,10 @@ final class GlobalEffectsPanelController {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refreshVisibility() }
             .store(in: &cancellables)
+        model.$streamMode
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refreshVisibility() }
+            .store(in: &cancellables)
         model.$showGlobalEffectsPanel
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refreshVisibility() }
@@ -815,6 +824,7 @@ final class GlobalEffectsPanelController {
         guard model.overlayShouldShow, model.showGlobalEffectsPanel else { return false }
         guard model.snapshot != nil, !model.isShowingDeckPreview else { return false }
         if model.isDemoRunning { return true }
+        if model.streamMode { return true }
         let front = NSWorkspace.shared.frontmostApplication
         let ourOwnFront = NSApp.isActive || front?.processIdentifier == ProcessInfo.processInfo.processIdentifier
         if model.manualOverlayVisible { return ourOwnFront || HearthstoneApp.isFrontmost }

@@ -657,6 +657,18 @@ struct OverlayControlCard: View {
                 }
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
+                        Text("直播模式")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Palette.textPrimary)
+                        Text("切到 B站直播姬等直播软件时仍保留对局悬浮窗，方便显示器捕获把插件一起直播出去")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Palette.textSecondary)
+                    }
+                    Spacer(minLength: 4)
+                    AccentSwitch(isOn: $model.streamMode)
+                }
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text("显示全局效果面板")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(Palette.textPrimary)

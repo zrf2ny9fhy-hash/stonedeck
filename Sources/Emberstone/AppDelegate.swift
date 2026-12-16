@@ -206,6 +206,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         toggleEffects.target = self
         menu.addItem(toggleEffects)
 
+        let stream = NSMenuItem(
+            title: model.streamMode ? "关闭直播模式" : "开启直播模式（切到直播软件也显示悬浮窗）",
+            action: #selector(toggleStreamMode),
+            keyEquivalent: ""
+        )
+        stream.state = model.streamMode ? .on : .off
+        stream.target = self
+        menu.addItem(stream)
+
         let demoTitle = model.isDemoRunning ? "停止演示对局" : "开始演示对局"
         let demo = NSMenuItem(title: demoTitle, action: #selector(toggleDemo), keyEquivalent: "d")
         demo.target = self
@@ -240,6 +249,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleEffectsPanel() {
         model.showGlobalEffectsPanel.toggle()
+    }
+
+    @objc private func toggleStreamMode() {
+        model.streamMode.toggle()
     }
 
     @objc private func toggleDemo() {
