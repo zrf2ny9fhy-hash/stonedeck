@@ -68,8 +68,10 @@ final class PanelResizeHandleView: NSView {
     var onUserResizeEnd: (() -> Void)?
     /// 左上角由关闭键占用时保留；默认保留（左右记牌器），全局效果面板可关闭。
     var reservedTopLeft: Bool = true
-    /// 右上角由 SwiftUI 按钮（如全局效果面板的关闭键）占用时保留，不当作缩放热区。
+    /// 右上角由 SwiftUI 按钮（如全局效果面板的最小化/关闭键）占用时保留，不当作缩放热区。
     var reservedTopRight: Bool = false
+    /// 右上角保留宽度；全局效果面板有最小化和关闭两个按钮，需要比默认 34 更宽。
+    var reservedTopRightWidth: CGFloat = 34
 
     private let zone: CGFloat = 6
     private let closeCorner: CGFloat = 34
@@ -91,7 +93,7 @@ final class PanelResizeHandleView: NSView {
         guard w > 0, h > 0 else { return [] }
         // 左上角留给关闭键 / 拖动窗口
         if reservedTopLeft, p.x < closeCorner, p.y > h - closeCorner { return [] }
-        if reservedTopRight, p.x > w - closeCorner, p.y > h - closeCorner { return [] }
+        if reservedTopRight, p.x > w - reservedTopRightWidth, p.y > h - closeCorner { return [] }
         var mask: EdgeMask = []
         if p.x <= zone { mask.insert(.left) }
         if p.x >= w - zone { mask.insert(.right) }
@@ -718,16 +720,21 @@ final class GlobalEffectsPanelController {
     private let resizeHandle: PanelResizeHandleView
     private var isShown = false
     private var visibilityTimer: Timer?
+    /// 展开状态下的面板高度；最小化只改窗口高度，不丢失用户拖出来的尺寸。
+    private var expandedHeight: CGFloat = 0
+    private var isMinimized = false
 
     init(model: AppModel) {
         self.model = model
         let initialSize = Self.initialPanelSize()
+        self.expandedHeight = initialSize.height
         let host = NSHostingView(rootView: GlobalEffectsPanelView(model: model))
         host.frame = NSRect(origin: .zero, size: initialSize)
         self.host = host
         let handle = PanelResizeHandleView()
         handle.reservedTopLeft = false
         handle.reservedTopRight = true
+        handle.reservedTopRightWidth = 60
         self.resizeHandle = handle
 
         let p = TrackerPanel(
@@ -762,6 +769,9 @@ final class GlobalEffectsPanelController {
         }
         panel.setFrameOrigin(initialOrigin())
         saveGeometry()
+        if model.globalEffectsPanelMinimized {
+            applyMinimizedState(animated: false)
+        }
 
         model.$overlayShouldShow
             .receive(on: RunLoop.main)
@@ -774,6 +784,10 @@ final class GlobalEffectsPanelController {
         model.$showGlobalEffectsPanel
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refreshVisibility() }
+            .store(in: &cancellables)
+        model.$globalEffectsPanelMinimized
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.applyMinimizedState(animated: true) }
             .store(in: &cancellables)
         model.$snapshot
             .receive(on: RunLoop.main)
@@ -836,6 +850,37 @@ final class GlobalEffectsPanelController {
         return HearthstoneApp.isFrontmost || ourOwnFront
     }
 
+    private func applyMinimizedState(animated: Bool) {
+        let wantMinimized = model.globalEffectsPanelMinimized
+        guard wantMinimized != isMinimized else { return }
+
+        let top = panel.frame.maxY
+        let width = panel.frame.width
+        if wantMinimized {
+            if panel.frame.height > GlobalEffectsPanelMetrics.collapsedHeight + 1 {
+                expandedHeight = panel.frame.height
+            }
+            isMinimized = true
+            panel.minSize = NSSize(width: 200, height: GlobalEffectsPanelMetrics.collapsedHeight)
+            resizeHandle.isHidden = true
+            var frame = panel.frame
+            frame.origin.y = top - GlobalEffectsPanelMetrics.collapsedHeight
+            frame.size = NSSize(width: width, height: GlobalEffectsPanelMetrics.collapsedHeight)
+            panel.setFrame(frame, display: true, animate: animated)
+        } else {
+            isMinimized = false
+            panel.minSize = NSSize(width: 200, height: 240)
+            resizeHandle.isHidden = false
+            let height = max(240, expandedHeight)
+            var frame = panel.frame
+            frame.origin.y = top - height
+            frame.size = NSSize(width: width, height: height)
+            panel.setFrame(frame, display: true, animate: animated)
+        }
+        ensureOnScreen()
+        saveGeometry()
+    }
+
     private func refreshVisibility() {
         if shouldBeVisible {
             show()
@@ -896,7 +941,8 @@ final class GlobalEffectsPanelController {
         let vf = visibleFrame
         var frame = panel.frame
         frame.size.width = max(200, min(frame.size.width, vf.width))
-        frame.size.height = max(240, min(frame.size.height, vf.height))
+        let minHeight = isMinimized ? GlobalEffectsPanelMetrics.collapsedHeight : 240
+        frame.size.height = max(minHeight, min(frame.size.height, vf.height))
         let anyVisible = NSScreen.screens.contains { $0.visibleFrame.intersects(frame) }
         if !anyVisible {
             frame.origin = NSPoint(x: vf.midX - frame.width / 2, y: vf.maxY - frame.height - 70)
@@ -916,8 +962,16 @@ final class GlobalEffectsPanelController {
         let frame = panel.frame
         let defaults = UserDefaults.standard
         defaults.set(frame.origin.x, forKey: "globalEffectsPanelX")
-        defaults.set(frame.origin.y, forKey: "globalEffectsPanelY")
         defaults.set(frame.size.width, forKey: "globalEffectsPanelWidth")
-        defaults.set(frame.size.height, forKey: "globalEffectsPanelHeight")
+        if isMinimized {
+            // 最小化时不把 28pt 标题栏高度当成展开高度保存。
+            // Y 也按展开后的 frame 保存，保证下次启动时顶部位置不变。
+            defaults.set(frame.maxY - expandedHeight, forKey: "globalEffectsPanelY")
+            defaults.set(expandedHeight, forKey: "globalEffectsPanelHeight")
+        } else {
+            defaults.set(frame.origin.y, forKey: "globalEffectsPanelY")
+            expandedHeight = frame.size.height
+            defaults.set(frame.size.height, forKey: "globalEffectsPanelHeight")
+        }
     }
 }

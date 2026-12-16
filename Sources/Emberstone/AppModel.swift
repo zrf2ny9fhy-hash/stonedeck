@@ -233,6 +233,13 @@ final class AppModel: ObservableObject {
             if !isPreview { UserDefaults.standard.set(showGlobalEffectsPanel, forKey: "showGlobalEffectsPanel") }
         }
     }
+    /// 全局效果小面板是否折叠到标题栏（最小化）；位置不变，再次点击按钮恢复展开高度。
+    @Published var globalEffectsPanelMinimized: Bool = (UserDefaults.standard.object(forKey: "globalEffectsPanelMinimized") as? Bool) ?? false {
+        didSet {
+            guard oldValue != globalEffectsPanelMinimized else { return }
+            if !isPreview { UserDefaults.standard.set(globalEffectsPanelMinimized, forKey: "globalEffectsPanelMinimized") }
+        }
+    }
     /// 通过屏幕 OCR 跟随炉石选牌页当前选中的卡组（代理日志不记录点选牌，需要屏幕录制权限）。
     @Published var followSelectedDeck: Bool = (UserDefaults.standard.object(forKey: "followSelectedDeck") as? Bool) ?? true {
         didSet {
@@ -1658,6 +1665,7 @@ final class AppModel: ObservableObject {
         self.logStatus = logStatus
         self.logConfigEnabled = logConfigEnabled
         self.clientLogLimitEnabled = logConfigEnabled
+        self.globalEffectsPanelMinimized = false
         self.isDemoRunning = isDemo
         self.recapHidden = false
         self.overlayDismissedThisGame = false

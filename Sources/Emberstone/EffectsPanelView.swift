@@ -4,6 +4,8 @@ import EmberstoneCore
 enum GlobalEffectsPanelMetrics {
     static let width: CGFloat = 300
     static let height: CGFloat = 380
+    /// 最小化时只保留标题栏的高度。
+    static let collapsedHeight: CGFloat = 28
 }
 
 /// 仿 Firestone 的「显示全局效果」小面板：
@@ -11,6 +13,7 @@ enum GlobalEffectsPanelMetrics {
 struct GlobalEffectsPanelView: View {
     @ObservedObject var model: AppModel
     @State private var closeHovering = false
+    @State private var minimizeHovering = false
 
     private var snapshot: GameSnapshot? { model.snapshot }
 
@@ -30,35 +33,37 @@ struct GlobalEffectsPanelView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            if let snap = snapshot {
-                if snap.startOfGameEffects.isEmpty && snap.globalEffects.isEmpty
-                    && snap.copyEvents.isEmpty && deckTargetEffects.isEmpty && fatiguedPlayers.isEmpty {
-                    emptyState(
-                        title: "本局暂无全局影响",
-                        detail: "对战开始时效果、场上光环、本局持续效果，以及牌库/复制变动会出现在这里。"
-                    )
-                } else {
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            if !snap.startOfGameEffects.isEmpty {
-                                startOfGameSection(snap)
+            if !model.globalEffectsPanelMinimized {
+                if let snap = snapshot {
+                    if snap.startOfGameEffects.isEmpty && snap.globalEffects.isEmpty
+                        && snap.copyEvents.isEmpty && deckTargetEffects.isEmpty && fatiguedPlayers.isEmpty {
+                        emptyState(
+                            title: "本局暂无全局影响",
+                            detail: "对战开始时效果、场上光环、本局持续效果，以及牌库/复制变动会出现在这里。"
+                        )
+                    } else {
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                if !snap.startOfGameEffects.isEmpty {
+                                    startOfGameSection(snap)
+                                }
+                                if !snap.globalEffects.isEmpty {
+                                    globalSection(snap)
+                                }
+                                if !fatiguedPlayers.isEmpty {
+                                    fatigueSection()
+                                }
+                                if !deckTargetEffects.isEmpty || !snap.copyEvents.isEmpty {
+                                    changeSection(snap)
+                                }
                             }
-                            if !snap.globalEffects.isEmpty {
-                                globalSection(snap)
-                            }
-                            if !fatiguedPlayers.isEmpty {
-                                fatigueSection()
-                            }
-                            if !deckTargetEffects.isEmpty || !snap.copyEvents.isEmpty {
-                                changeSection(snap)
-                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 8)
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 8)
                     }
+                } else {
+                    emptyState(title: "等待对局开始…", detail: "开始对局后，这里会记录对战开始时效果、全局光环、牌库变化和复制。")
                 }
-            } else {
-                emptyState(title: "等待对局开始…", detail: "开始对局后，这里会记录对战开始时效果、全局光环、牌库变化和复制。")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -87,6 +92,19 @@ struct GlobalEffectsPanelView: View {
                 .font(.system(size: 11, weight: .heavy))
                 .foregroundStyle(TrackerTheme.text)
             Spacer()
+            Button {
+                model.globalEffectsPanelMinimized.toggle()
+            } label: {
+                Image(systemName: model.globalEffectsPanelMinimized ? "plus" : "minus")
+                    .font(.system(size: 8.5, weight: .heavy))
+                    .foregroundStyle(minimizeHovering ? Palette.accentSoft : TrackerTheme.textDim)
+                    .frame(width: 18, height: 18)
+                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.white.opacity(0.06)))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { minimizeHovering = $0 }
+            .help(model.globalEffectsPanelMinimized ? "展开全局效果面板" : "最小化全局效果面板")
             Button {
                 model.showGlobalEffectsPanel = false
             } label: {
