@@ -210,6 +210,9 @@ final class OverlayWindowController {
         self.localHandle = locHandle
         self.opponentPanel = Self.makePanel(host: oppHost, handle: oppHandle, rect: initialRect)
         self.localPanel = Self.makePanel(host: locHost, handle: locHandle, rect: initialRect)
+        // 给无边框悬浮窗一个可被直播软件窗口列表识别的标题（不显示标题栏）。
+        opponentPanel.title = "stonedeck 对手"
+        localPanel.title = "stonedeck 我方"
         configureResizeHandles()
 
         loadSavedSizes()
@@ -750,6 +753,7 @@ final class GlobalEffectsPanelController {
         let container = PanelContentView(hostingView: host, resizeHandle: handle)
         container.frame = NSRect(origin: .zero, size: initialSize)
         p.contentView = container
+        p.title = "stonedeck 全局效果"
         self.panel = p
         handle.onUserResizeEnd = { [weak self] in
             guard let self else { return }
