@@ -86,8 +86,20 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
-echo "==> 临时签名（ad-hoc）"
-codesign --force --deep --sign - "$APP" >/dev/null
+# 优先使用本机的 Apple Development 证书：同一签名重新打包后，macOS 屏幕录制授权
+# 不会因为 cdhash 变化而失效。没有可用证书的环境再退回 ad-hoc。
+SIGN_IDENTITY="${SIGN_IDENTITY:-}"
+if [ -z "$SIGN_IDENTITY" ]; then
+    # 同名证书可能有两份；用 SHA-1 指纹指定第一份，避免 codesign 报 ambiguous。
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development/ { print $2; exit }')"
+fi
+if [ -n "$SIGN_IDENTITY" ]; then
+    echo "==> 签名（$SIGN_IDENTITY）"
+    codesign --force --deep --sign "$SIGN_IDENTITY" "$APP" >/dev/null
+else
+    echo "==> 临时签名（ad-hoc）"
+    codesign --force --deep --sign - "$APP" >/dev/null
+fi
 codesign --verify --deep --strict "$APP" >/dev/null
 echo "签名校验通过"
 
