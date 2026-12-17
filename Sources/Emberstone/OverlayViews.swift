@@ -309,7 +309,7 @@ struct TrackerTitleBar: View {
             Text("stonedeck")
                 .font(.system(size: 10.5, weight: .heavy))
                 .foregroundStyle(TrackerTheme.text)
-                .help("stonedeck v1.0")
+                .help(AppVersion.title)
             Rectangle()
                 .fill(Color.white.opacity(0.16))
                 .frame(width: 1, height: 10)

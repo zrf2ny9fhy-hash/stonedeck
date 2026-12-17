@@ -616,7 +616,7 @@ final class DashboardWindowController: NSObject, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        w.title = "stonedeck v1.0"
+        w.title = AppVersion.title
         w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true
         w.isMovableByWindowBackground = true

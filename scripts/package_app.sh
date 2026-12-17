@@ -106,7 +106,7 @@ codesign --verify --deep --strict "$APP" >/dev/null
 echo "签名校验通过"
 
 echo "==> 压缩分发 zip"
-ditto -c -k --keepParent "$APP" "dist/${APP_NAME}-v${VERSION}-macOS.zip"
+ditto -c -k --norsrc --keepParent "$APP" "dist/${APP_NAME}-v${VERSION}-macOS.zip"
 
 echo "完成：$ROOT/$APP"
 du -sh "$APP" "dist/${APP_NAME}-v${VERSION}-macOS.zip"

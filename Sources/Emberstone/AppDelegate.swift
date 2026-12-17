@@ -139,7 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let image = NSImage(systemSymbolName: "flame.fill", accessibilityDescription: "stonedeck")
             image?.isTemplate = true
             button.image = image
-            button.toolTip = "stonedeck v1.0 · 炉石记牌器"
+            button.toolTip = "\(AppVersion.title) · 炉石记牌器"
         }
         let menu = NSMenu()
         menu.delegate = self

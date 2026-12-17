@@ -90,7 +90,7 @@ struct DashboardHeader: View {
                     Text("stonedeck")
                         .font(.system(size: 22, weight: .heavy))
                         .foregroundStyle(Palette.textPrimary)
-                    Text("v1.0")
+                    Text(AppVersion.display)
                         .font(.system(size: 11, weight: .bold, design: .rounded))
                         .foregroundStyle(Palette.accentSoft)
                         .padding(.horizontal, 6)
