@@ -1,14 +1,14 @@
 # stonedeck 对齐 Firestone 功能开发文档（v1.0）
 
-> 版本：v1.0 · 2026-12-17（进度更新：**精确段位屏幕识别（v1.19.0：读取对局左下角段位徽章 → 铂金 9 等精确段位，自动映射 6 段分组，手动精确选择与「识别屏幕」重试）**；记牌器按局记录当前段位 v1.18.0；卡组详情独立窗口 v1.17.0；记录胜率卡片 v1.16.0；D3 卡组版本合并 v1.15.0；D2 手动段位与对手名字绑定修复 v1.14.0；A13 v1.13.0；并入《学习我的打法》v0.4；文件名沿用 v0.2 以保持已有链接）
+> 版本：v1.0 · 2026-12-17（进度更新：**精确段位屏幕识别（v1.19.1：读取对局左下角段位徽章 → 铂金 9 等精确段位，自动映射 6 段分组，手动精确选择与「识别屏幕」重试）**；记牌器按局记录当前段位 v1.18.0；卡组详情独立窗口 v1.17.0；记录胜率卡片 v1.16.0；D3 卡组版本合并 v1.15.0；D2 手动段位与对手名字绑定修复 v1.14.0；A13 v1.13.0；并入《学习我的打法》v0.4；文件名沿用 v0.2 以保持已有链接）
 > 本版并入：《stonedeck「学习我的打法」开发文档（v0.4，经审阅修订）》全文，见篇末「附篇：打法学习 / D5–D6」。附篇保留原 §0–§14 编号，文内 § 引用均指附篇。
-> 适用基线：stonedeck **v1.19.0**（2026-12-17 自测 **68 组 / 4393 条断言通过**）
+> 适用基线：stonedeck **v1.19.1**（2026-12-17 自测 **68 组 / 4393 条断言通过**）
 > 代码范围：`Sources/EmberstoneCore`（解析与快照）+ `Sources/Emberstone`（App/UI）+ `Tests/EmberstoneSelfTest` + `scripts/` + `docs/`
 > 定位：面向 Firestone 功能对齐的可执行开发文档；已实现项在 §0.0、§0.3、§1.2 和各节标题中标注，未标注的 P1 及之后项目默认尚未实现。
 
 ## 0. v0.1 审阅结论
 
-### 0.0 当前对齐到哪里（v1.19.0，2026-12-17）
+### 0.0 当前对齐到哪里（v1.19.1，2026-12-17）
 
 **一句话结论**：目前对齐到 **Firestone 的 Constructed（标准/狂野/乱斗等）局内记牌器基础盘**，**P0 与 P0.1 已收尾**，P1 的核心项 **A9、F1 绝对时间、F2、F3、A8、A10** 均已落地；另部分实现 **C19.1 竞技场轮次战绩**、**A14「上一张…牌」动态关联** 和 **D1 本地打法画像 MVP**。**尚未开始** B 组社区后端、D 组段位/导出，以及 C 组酒馆战棋、决斗、回放、成就/收藏等模块；P1 剩余主要是 C21 回放二期和动态效果扩展；C21 逐回合回放 MVP 已落地，A8 关键牌资源在线更新已补齐手动通道。
 
@@ -51,8 +51,9 @@
 | M4.11 | v1.15.0 · 2026-12-17 | **D3 卡组版本合并**：`DeckVariantGroup` / `DeckVariantMember` / `DeckVariantResolver` / `DeckVariantGroups` / `DeckVariantGroupStore`；`DeckWinStats.summarize` 与 `RankBracketStatsBuilder.buildForClass` 支持卡组身份集合 + 旧记录按名称兜底；`DeckDetailView` 版本条（合并其他版本…、管理、拆分）+ 弹层（组名、多选成员、已在其它组提示）；版本组存 `deck_variant_groups.json`，不改历史记录。**D2 段位卡片升级**：一行职业（全部 + 我方各职业场次）→ 所选职业的各段位胜率 → 该职业下各卡组胜率（最高段位、场次、胜率），点选卡组可进一步只看该副牌的段位统计 | Firestone 个人统计能力对齐；段位/职业/卡组三层下钻 |
 | M4.12 | v1.16.0 · 2026-12-17 | **记录胜率卡片重做**：第一行全部职业（11 个含死亡骑士，带该段位场次），第二行段位下拉（6 个选项由低到高）；点职业显示该职业在当前段位总胜率 + 该职业下各卡组胜率；点卡组打开卡组详情（`DeckDetailTarget.history` 支持无卡表的历史卡组，展示对战总胜率 + 对阵全职业 11 职业）；未记段位旧对局提供手动「归入当前段位」；默认同步当前段位与段位筛选；去掉误导性的「当前段位自动检测」表述 | 对齐用户指定的统计下钻流程 |
 | M4.13 | v1.17.0 · 2026-12-17 | **卡组详情独立窗口**：新增 `DeckDetailWindowManager`（`NSWindow` + `.fullSizeContentView` 隐藏标题栏，标准关闭/最小化/缩放按钮，可拖动/缩放并记住 `deckDetailFrameRect`）；移除 Dashboard 的 `.sheet` 与详情页自定义关闭栏，内边距对齐主控制台（18 / 30 / 14） | 窗口外观与主控制台一致，边缘对齐 |
-| M4.14 | v1.19.0 · 2026-12-17 | **记牌器按局记录当前段位**：新增 `RankBracket.isRankedLadder(gameTypeRaw:mode:)`（仅 `GT_RANKED`；无 GameType 时标准/狂野/经典/幻变兜底，竞技场/乱斗/休闲/好友/练习不记）；`AppModel` 开局按 `gameCreatedToken` 锁定 `currentGameRankBracket`，结算 `rankBracketForRecord` 写入历史并归类；悬浮窗我方标题栏显示段位徽章（`tinyTitle`），菜单栏新增「记录段位」子菜单快捷切换，与「记录胜率」卡片同步；客户端职业/卡组/段位胜率与卡组详情自动同步 | 记牌器自动记录并归类段位 |
-| M4.15 | v1.19.0 · 2026-12-17 | **精确段位识别**：Core 新增 `RankPosition`（联赛 + 级数 / 传说名次 → `RankBracket` 映射、编码持久化）、`RankMedalRecognizer`（2x 窗口截图左下角徽章：白色字形连通域 + 系统字体模板归一化 IoU 读 1–10，徽章金属主色判别青铜/白银/黄金/铂金/钻石）；App 新增 `RankMedalCamera` / `RankMedalWatcher`（天梯开局自动读徽章、最多 8 次重试、手动改段位后不覆盖）；`MatchRecord.rankPositionRaw`（可选）；悬浮窗徽章显示「铂金9」；「记录胜率」卡片新增当前精确段位行（青铜 10…钻石 1 / 传说名次手动选择 + 「识别屏幕」重试）；`--rank-probe` / `--rank-capture` 调试命令 | 段位来源落地：日志无 rank，改为屏幕读徽章；自动识别失败可手动精确选择 |
+| M4.14 | v1.19.1 · 2026-12-17 | **记牌器按局记录当前段位**：新增 `RankBracket.isRankedLadder(gameTypeRaw:mode:)`（仅 `GT_RANKED`；无 GameType 时标准/狂野/经典/幻变兜底，竞技场/乱斗/休闲/好友/练习不记）；`AppModel` 开局按 `gameCreatedToken` 锁定 `currentGameRankBracket`，结算 `rankBracketForRecord` 写入历史并归类；悬浮窗我方标题栏显示段位徽章（`tinyTitle`），菜单栏新增「记录段位」子菜单快捷切换，与「记录胜率」卡片同步；客户端职业/卡组/段位胜率与卡组详情自动同步 | 记牌器自动记录并归类段位 |
+| M4.15 | v1.19.1 · 2026-12-17 | **精确段位识别**：Core 新增 `RankPosition`（联赛 + 级数 / 传说名次 → `RankBracket` 映射、编码持久化）、`RankMedalRecognizer`（2x 窗口截图左下角徽章：白色字形连通域 + 系统字体模板归一化 IoU 读 1–10，徽章金属主色判别青铜/白银/黄金/铂金/钻石）；App 新增 `RankMedalCamera` / `RankMedalWatcher`（天梯开局自动读徽章、最多 8 次重试、手动改段位后不覆盖）；`MatchRecord.rankPositionRaw`（可选）；悬浮窗徽章显示「铂金9」；「记录胜率」卡片新增当前精确段位行（青铜 10…钻石 1 / 传说名次手动选择 + 「识别屏幕」重试）；`--rank-probe` / `--rank-capture` 调试命令 | 段位来源落地：日志无 rank，改为屏幕读徽章；自动识别失败可手动精确选择 |
+| M4.16 | v1.19.1 · 2026-12-17 | **记录胜率卡片：职业下直接展示卡组 + 卡组详情**：选中职业后的职业总胜率框内直接嵌卡组列表（卡组数、场次、胜率、胜/负），每行显著「卡组详情 ›」按钮进入详情（总胜率 + 对阵全职业）；切换段位后原选中职业在新段位无对局时自动改选有对局的职业，避免 0 场空面板；无卡组时提示切换职业/段位。**修复**：卡组列表的 `ScrollView` 只设 `maxHeight` 时在真实窗口塌成 0 高度（快照里正常、实机不显示卡组行）→ ≤5 副卡组直接 `VStack` 铺开，>5 副才用固定高度 180 的滚动区 | 用户反馈「这里应有卡组和卡组详情而不是只有卡组胜率」；实机复现并修复卡组行不渲染 |
 | M4.8（下一） | 待定 | 对局特征/建议引擎（D1 二期）、C21 回放二期、A14 动态生成池扩展 | 走向建议和资源化 |
 | M5（后续） | 待定 | A13 对手牌表导入、D1 个人分析、D3 卡组版本合并 | 对齐 Firestone App 的个人与手动牌表能力 |
 | M6（后续） | 待定 | F5 rank 数据源 + B 组 opt-in 后端 + B14/B15/B19 + B13/B16（rank 可用时） | 对齐社区环境/换牌/卡牌统计 |
@@ -104,7 +105,7 @@ v0.1 的分层和 A/B/C 拆分基本正确，A1–A12 的 80% 设计可以继续
 | 4 | A6 验收不准确 | 当前“入场顺序”只覆盖 `hand → play` 的 `playEvent`；召唤/衍生/开局随从无顺序 | A6.1：独立 summon 事件，统一入场序号 |
 | 5 | B 数据契约缺关键字段 | 没有 `deck.cards`（只有 deck_hash）、rank、先后手/硬币、build/patch、对局起止时间、mulligan/draw/choice 明细 | §4.2 契约 v2；F1–F3 前置 |
 | 6 | B15 公式不可直接使用 | v0.1 的 `drawnWinrate = (两个条件分子相加)/(两个条件分母相加)` 混用了不同条件概率；且未定义“抽到/起手/换后”口径 | §4.3 冻结指标定义；缺失数据不猜 |
-| 7 | B13/B16 依赖 rank，但没有采集方案 | Power.log 当前样本中没有 rank/season；Firestone 通过 MindVision 内存读取插件获取 `LeagueId/RankValue/LegendRank`（macOS 无法照搬），已改用屏幕识别徽章 + 手动精确选择（v1.19.0） | F5 数据源矩阵；D2 单独设计 rank OCR/手工/API 等来源 |
+| 7 | B13/B16 依赖 rank，但没有采集方案 | Power.log 当前样本中没有 rank/season；Firestone 通过 MindVision 内存读取插件获取 `LeagueId/RankValue/LegendRank`（macOS 无法照搬），已改用屏幕识别徽章 + 手动精确选择（v1.19.1） | F5 数据源矩阵；D2 单独设计 rank OCR/手工/API 等来源 |
 | 8 | 选择/发现记录没有落地 | `DebugPrintEntityChoices` 目前只用于本地玩家身份；`ChoiceType` 实测只有 `MULLIGAN` / `GENERAL`，发现需要额外分类 | F3 统一 ChoiceRecord；A10 只展示有把握的结果 |
 | 9 | 时间戳只被用于对局去重 | `Power.log` 每行有时间戳，但 `GameLogState` 没有存 `turnStartedAt` 等事件时间；A8/A9/回放都会被卡住 | F1 逐行时间戳 + 会话日期；A8/A9/A10/C21 共用 |
 | 10 | 历史数据模型偏薄 | `MatchRecord` 没有 `startedAt/endedAt/localIsFirst/build/rank`；当前 `date` 是写入时间，不是开局时间 | F2 MatchContext + 历史 schema 迁移 |
@@ -287,7 +288,7 @@ swift run --disable-sandbox stonedeck --snapshot /tmp/stonedeck-shots
 
 ### F2 MatchContext、历史 schema 与数据迁移
 
-**现状（v1.6.0 已落地）**：`MatchRecord` 已移到 `Sources/EmberstoneCore/MatchHistory.swift`，并增加可选 `startedAt`、`endedAt`、`localIsFirst`、`gameBuild`、`gameTypeRaw`、`formatRaw`。`MatchHistoryCodec` 写入 `{ schemaVersion: 2, matches: [...] }`，读取兼容旧的裸数组；首次从旧数组升级时 `AppModel` 保留 `history.json.bak`。记录层使用 F1 的开局/结束时间而不是写入时的 `Date()`，`localIsFirst` 只有在能够确定一方先手时才记录，否则为 nil。历史行现在展示先手/后手、开局、结束时间。`rank` 当前日志没有字段，v1.19.0 起由屏幕识别段位徽章写入可选 `rankPositionRaw`（映射到 `rankBracketRaw`），读不到时保留 6 段分组（见 F5）；v1.7.0 解析并保存 F3 选择记录，v1.8.0 落盘 `choices/<gameID>.json`；`replays` 仍待 C21。
+**现状（v1.6.0 已落地）**：`MatchRecord` 已移到 `Sources/EmberstoneCore/MatchHistory.swift`，并增加可选 `startedAt`、`endedAt`、`localIsFirst`、`gameBuild`、`gameTypeRaw`、`formatRaw`。`MatchHistoryCodec` 写入 `{ schemaVersion: 2, matches: [...] }`，读取兼容旧的裸数组；首次从旧数组升级时 `AppModel` 保留 `history.json.bak`。记录层使用 F1 的开局/结束时间而不是写入时的 `Date()`，`localIsFirst` 只有在能够确定一方先手时才记录，否则为 nil。历史行现在展示先手/后手、开局、结束时间。`rank` 当前日志没有字段，v1.19.1 起由屏幕识别段位徽章写入可选 `rankPositionRaw`（映射到 `rankBracketRaw`），读不到时保留 6 段分组（见 F5）；v1.7.0 解析并保存 F3 选择记录，v1.8.0 落盘 `choices/<gameID>.json`；`replays` 仍待 C21。
 
 **建议数据模型**（先 Core 后 App）：
 
@@ -417,7 +418,7 @@ public struct ChoiceRecord: Codable, Hashable, Sendable {
 | 对局事件、区域、标签、选择 | Power.log | 可用；但 choices/时间戳未入库 | F1/F3 解析 | A8/A9/A10/B14/B15/C21 |
 | 模式、build、先后手 | Power.log（`GameType`/`FormatType`/`BuildNumber`、`FIRST_PLAYER`） | 可用；先后手需记录 | F2 | B13/B16/D1 |
 | 换牌初始手牌/保留 | Power.log choices | 需要 F3；部分实体可能隐藏 | F3 + 样本验证；未知不统计 | B14/B15 |
-| 玩家段位/赛季/传说 | **日志无字段；屏幕徽章可读** | 段位徽章 → `RankPosition`（v1.19.0，屏幕识别 + 手动精确选择） | ① 对局左下角段位徽章 OCR（已实现，2x 截图 + 字形模板 + 金属主色）② 手动精确录入 ③ Blizzard API/OAuth（评估中）④ 未来日志字段 | D2/B13/B16 |
+| 玩家段位/赛季/传说 | **日志无字段；屏幕徽章可读** | 段位徽章 → `RankPosition`（v1.19.1，屏幕识别 + 手动精确选择） | ① 对局左下角段位徽章 OCR（已实现，2x 截图 + 字形模板 + 金属主色）② 手动精确录入 ③ Blizzard API/OAuth（评估中）④ 未来日志字段 | D2/B13/B16 |
 | 卡组列表 | Decks.log | 收藏卡组/选中/竞技场开始可用 | 现有；对手牌表需 A13 | A13/D3 |
 | 竞技场选牌/run | Power.log / 其他 logger 未验证 | 需真实样本 | 先抓 `Arena` 相关日志；再做 parser | C19/B17 |
 | 酒馆战棋 | Power.log（GameType 可识别） | 结构与 constructed 不同，未验证 | 独立 `BattlegroundsLogParser`；先抓样本 | C18 |

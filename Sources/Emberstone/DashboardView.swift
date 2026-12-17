@@ -970,8 +970,13 @@ struct RankBracketCard: View {
 
     private var selectedClass: HeroClass {
         if let previewClass { return previewClass }
-        if let raw = selectedClassRaw, let cls = HeroClass(rawValue: raw), cls != .neutral { return cls }
-        return classStats.first?.heroClass ?? .warrior
+        let stats = classStats
+        if let raw = selectedClassRaw, let cls = HeroClass(rawValue: raw), cls != .neutral {
+            // 切换段位后，如果之前选中的职业在当前段位没有对局，自动改选有对局的职业，
+            // 避免停在「0 场 · 还没有已记录的对局」的空面板上。
+            if stats.isEmpty || stats.contains(where: { $0.heroClass == cls }) { return cls }
+        }
+        return stats.first?.heroClass ?? .warrior
     }
 
     private var statsForClass: (total: (wins: Int, losses: Int, ties: Int), decks: [DeckClassWinStat]) {
@@ -1001,7 +1006,7 @@ struct RankBracketCard: View {
             }
         ) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("新结束的对局会记入下方所选段位。先选段位，再点第一行职业，查看该职业各卡组在这个段位的总胜率；点击卡组打开详情，可看该卡组对战总胜率和对阵全职业胜率。")
+                Text("新结束的对局会记入下方所选段位。选段位、点第一行职业，即可看到该职业在当前段位的**卡组列表**与该职业总胜率；点任一卡组的「卡组详情」打开详情，查看该卡组对战总胜率和对阵全职业胜率。")
                     .font(.system(size: 10))
                     .foregroundStyle(Palette.textTertiary)
                     .lineSpacing(1)
@@ -1061,76 +1066,100 @@ struct RankBracketCard: View {
 
                 Divider().overlay(Color.white.opacity(0.06))
 
-                // 所选职业在当前段位的总胜率
+                // 所选职业在当前段位的总胜率 + 该职业下各卡组（每副卡组都带「卡组详情」入口）
                 let stats = statsForClass
-                HStack(spacing: 6) {
-                    ClassBadge(heroClass: selectedClass, size: 22)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("\(selectedClass.displayName) · \(bracket.title)")
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundStyle(Palette.textPrimary)
-                            .lineLimit(1)
-                        Text("\(stats.total.wins + stats.total.losses + stats.total.ties) 场 · \(stats.total.wins) 胜 \(stats.total.losses) 负\(stats.total.ties > 0 ? " \(stats.total.ties) 平" : "")")
-                            .font(.system(size: 9.5, weight: .medium, design: .rounded))
-                            .foregroundStyle(Palette.textTertiary)
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 6) {
+                        ClassBadge(heroClass: selectedClass, size: 22)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("\(selectedClass.displayName) · \(bracket.title)")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundStyle(Palette.textPrimary)
+                                .lineLimit(1)
+                            Text("\(stats.total.wins + stats.total.losses + stats.total.ties) 场 · \(stats.total.wins) 胜 \(stats.total.losses) 负\(stats.total.ties > 0 ? " \(stats.total.ties) 平" : "")")
+                                .font(.system(size: 9.5, weight: .medium, design: .rounded))
+                                .foregroundStyle(Palette.textTertiary)
+                        }
+                        Spacer(minLength: 0)
+                        VStack(alignment: .trailing, spacing: 0) {
+                            Text(pct(wins: stats.total.wins, losses: stats.total.losses))
+                                .font(.system(size: 17, weight: .heavy, design: .rounded))
+                                .foregroundStyle(winTint(wins: stats.total.wins, losses: stats.total.losses))
+                            Text("该职业总胜率")
+                                .font(.system(size: 8.5, weight: .semibold))
+                                .foregroundStyle(Palette.textTertiary)
+                        }
                     }
-                    Spacer(minLength: 0)
-                    VStack(alignment: .trailing, spacing: 0) {
-                        Text(pct(wins: stats.total.wins, losses: stats.total.losses))
-                            .font(.system(size: 17, weight: .heavy, design: .rounded))
-                            .foregroundStyle(winTint(wins: stats.total.wins, losses: stats.total.losses))
-                        Text("该职业总胜率")
-                            .font(.system(size: 8.5, weight: .semibold))
-                            .foregroundStyle(Palette.textTertiary)
-                    }
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(hex: 0x0E1522)))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(Color(hex: 0x243047), lineWidth: 1)
-                )
+                    .padding(.horizontal, 8)
+                    .padding(.top, 7)
+                    .padding(.bottom, 6)
 
-                // 该职业在当前段位下的各卡组胜率，点击打开卡组详情
-                if stats.decks.isEmpty {
-                    Text("「\(selectedClass.displayName)」在「\(bracket.title)」还没有已记录的对局。")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Palette.textTertiary)
-                        .padding(.vertical, 3)
-                } else {
+                    Divider().overlay(Color.white.opacity(0.06)).padding(.horizontal, 8)
+
                     HStack(spacing: 4) {
                         Text("卡组")
                             .font(.system(size: 9.5, weight: .bold))
                             .foregroundStyle(Palette.textTertiary)
+                        Text("\(stats.decks.count)")
+                            .font(.system(size: 9, weight: .bold, design: .rounded))
+                            .foregroundStyle(Palette.accentSoft)
                         Spacer(minLength: 0)
                         Text("场次")
                             .font(.system(size: 9.5, weight: .bold))
                             .foregroundStyle(Palette.textTertiary)
-                            .frame(width: 36, alignment: .trailing)
+                            .frame(width: 24, alignment: .trailing)
                         Text("胜率")
                             .font(.system(size: 9.5, weight: .bold))
                             .foregroundStyle(Palette.textTertiary)
-                            .frame(width: 52, alignment: .trailing)
+                            .frame(width: 48, alignment: .trailing)
                         Text("胜 / 负")
                             .font(.system(size: 9.5, weight: .bold))
                             .foregroundStyle(Palette.textTertiary)
-                            .frame(width: 50, alignment: .trailing)
-                        Text("")
-                            .frame(width: 10)
+                            .frame(width: 36, alignment: .trailing)
+                        Text("卡组详情")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(Palette.textTertiary)
+                            .frame(width: 60, alignment: .trailing)
                     }
-                    ScrollView(.vertical, showsIndicators: false) {
+                    .padding(.horizontal, 8)
+                    .padding(.top, 6)
+                    .padding(.bottom, 4)
+
+                    if stats.decks.isEmpty {
+                        Text("\(selectedClass.displayName)在「\(bracket.title)」还没有已记录的对局；可在上方切换职业或段位查看其它卡组。")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Palette.textTertiary)
+                            .lineSpacing(1)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                    } else if stats.decks.count <= 5 {
+                        // 常见情况（≤5 副）直接铺开，不用 ScrollView：
+                        // 真实窗口里 ScrollView 只给 maxHeight 时可能塌成 0 高度，导致卡组行不显示。
                         VStack(spacing: 3) {
                             ForEach(stats.decks) { deck in
                                 deckRow(deck)
                             }
                         }
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 7)
+                    } else {
+                        ScrollView(.vertical, showsIndicators: true) {
+                            VStack(spacing: 3) {
+                                ForEach(stats.decks) { deck in
+                                    deckRow(deck)
+                                }
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.bottom, 7)
+                        }
+                        .frame(height: 180)
                     }
-                    .frame(maxHeight: 168)
-                    Text("点击卡组打开详情：该卡组对战总胜率 + 对阵全职业胜率")
-                        .font(.system(size: 9))
-                        .foregroundStyle(Palette.textTertiary)
                 }
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(hex: 0x0E1522)))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Color(hex: 0x243047), lineWidth: 1)
+                )
 
                 if unrankedCount > 0 {
                     HStack(spacing: 6) {
@@ -1306,23 +1335,37 @@ struct RankBracketCard: View {
                     .foregroundStyle(Palette.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .help("\(deck.deckName)：\(deck.games) 场 \(deck.recordText)，点击打开卡组详情")
                 Spacer(minLength: 2)
                 Text("\(deck.games)")
                     .font(.system(size: 9.5, weight: .medium, design: .rounded))
                     .foregroundStyle(Palette.textTertiary)
-                    .frame(width: 36, alignment: .trailing)
+                    .frame(width: 24, alignment: .trailing)
                 Text(deck.winRateText)
                     .font(.system(size: 11.5, weight: .bold, design: .rounded))
                     .foregroundStyle(winTint(wins: deck.wins, losses: deck.losses))
-                    .frame(width: 52, alignment: .trailing)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+                    .frame(width: 48, alignment: .trailing)
                 Text(deck.recordText)
                     .font(.system(size: 10, weight: .medium, design: .rounded))
                     .foregroundStyle(Palette.textSecondary)
-                    .frame(width: 50, alignment: .trailing)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(Palette.textTertiary)
-                    .frame(width: 10)
+                    .frame(width: 36, alignment: .trailing)
+                HStack(spacing: 2) {
+                    Text("卡组详情")
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 7.5, weight: .bold))
+                }
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(Palette.accentSoft)
+                .padding(.horizontal, 4)
+                .frame(height: 18)
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.accent.opacity(0.16)))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .strokeBorder(Palette.accent.opacity(0.30), lineWidth: 0.7)
+                )
+                .frame(width: 60, alignment: .trailing)
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 5)

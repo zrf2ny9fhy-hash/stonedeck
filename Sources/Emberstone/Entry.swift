@@ -10,6 +10,20 @@ struct EmberstoneMain {
     static func main() {
         let arguments = CommandLine.arguments
 
+        if arguments.contains("--rank-debug") {
+            let model = AppModel(preview: true)
+            print("RANK DEBUG: records=\(model.history.count) modeFilter=\(model.historyModeFilter) bracket=\(String(describing: model.currentRankBracket)) pos=\(String(describing: model.currentRankPosition))")
+            for bracket in RankBracket.ordered {
+                let stats = model.rankClassStats(in: bracket)
+                guard !stats.isEmpty else { continue }
+                print("BRACKET \(bracket.rawValue): classes=\(stats.map { "\($0.heroClass.rawValue):\($0.games)" })")
+                for c in stats {
+                    let r = model.rankClassDeckStats(heroClass: c.heroClass, bracket: bracket)
+                    print("  CLASS \(c.heroClass.rawValue) total=\(r.total) decks=\(r.decks.map { "\($0.deckName)[\($0.id):\($0.games)]" })")
+                }
+            }
+            exit(0)
+        }
         if arguments.contains("--rank-capture") {
             // 调试：直接走应用内的 ScreenCaptureKit 抓炉石窗口并识别段位。
             let app = NSApplication.shared
