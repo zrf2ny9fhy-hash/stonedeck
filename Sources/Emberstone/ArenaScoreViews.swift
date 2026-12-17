@@ -88,6 +88,7 @@ struct ArenaLossPips: View {
                 .frame(width: boxSize, height: boxSize)
             }
         }
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("竞技场 \(clampedLosses) 负"))
     }
 }
@@ -107,7 +108,7 @@ struct ArenaCompactScoreBadge: View {
         .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Color(hex: 0x431C20).opacity(0.70)))
         .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Color(hex: 0xB58A45).opacity(0.55), lineWidth: 0.7))
         .fixedSize()
-        .help("当前竞技场轮次战绩（按已结束的本地对局推断）：\(wins) 胜 \(losses) 负")
+        .help("竞技场战绩（按已结束的本地对局推断）：\(wins) 胜 \(losses) 负")
     }
 }
 
