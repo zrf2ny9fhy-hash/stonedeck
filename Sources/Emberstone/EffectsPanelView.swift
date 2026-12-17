@@ -24,12 +24,13 @@ struct GlobalEffectsPanelView: View {
     private var tornCards: [CardLossInfo] { snapshot?.tornCards ?? [] }
     private var burnedCards: [CardLossInfo] { snapshot?.burnedCards ?? [] }
 
-    /// 只有至少一方真正进入疲劳（FATIGUE 标签 > 0）时才显示这一节。
+    /// 有 FATIGUE 标签，或牌库已空（下一次抽牌即将进入疲劳）时显示这一节。
+    /// 观战从对局中途开始，有时要等下一次 FATIGUE 标签才出现；牌库为 0 就先给提示。
     private var fatiguedPlayers: [(label: String, value: Int)] {
         guard let snap = snapshot else { return [] }
         var rows: [(String, Int)] = []
-        if snap.local.fatigue > 0 { rows.append(("我方", snap.local.fatigue)) }
-        if snap.opponent.fatigue > 0 { rows.append(("对手", snap.opponent.fatigue)) }
+        if snap.local.hasFatigueWarning { rows.append(("我方", snap.local.fatigue)) }
+        if snap.opponent.hasFatigueWarning { rows.append(("对手", snap.opponent.fatigue)) }
         return rows
     }
 
@@ -265,7 +266,9 @@ struct GlobalEffectsPanelView: View {
                 EffectChangeRow(
                     icon: "person.fill",
                     tint: player.label == "我方" ? Palette.accentSoft : Color(hex: 0xFFA08C),
-                    title: "\(player.label) 疲劳值 \(player.value)",
+                    title: player.value > 0
+                        ? "\(player.label) 疲劳值 \(player.value)"
+                        : "\(player.label) 牌库已空",
                     detail: "下一抽将受到 \(player.value + 1) 点疲劳伤害"
                 )
             }

@@ -152,6 +152,12 @@ public enum CardEffectSemantics {
            !text.contains("直到回合结束"), !text.contains("直到你的下个回合") {
             return true
         }
+        // 伊莉达·寻罪（恶魔猎手 4/7/7）：把牌库送入虚空，并在之后每个回合开始取回牌；
+        // 它不会写「本局对战」，但同样是持续整局的全局效果。
+        if text.contains("从虚空中获取")
+            && (text.contains("回合开始时") || text.contains("每回合")) {
+            return true
+        }
         return false
     }
 

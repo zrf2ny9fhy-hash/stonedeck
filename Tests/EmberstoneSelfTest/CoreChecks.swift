@@ -549,6 +549,15 @@ enum CoreChecks {
         )
         expect(unknown.accountID == "1701495498")
         expect(unknown.realName == nil)
+
+        let emptyDeck = PlayerSnapshot(
+            id: 4, isLocal: true, name: "TestPlayer#1234", accountHi: 1, accountLo: 123456789,
+            heroCardID: nil, heroClass: .druid, health: 30, maxHealth: 30, armor: 0, heroAttack: 0,
+            mana: 0, maxMana: 0, overloaded: 0, handCount: 0, deckCount: 0, fatigue: 0,
+            isCurrent: false, isFirst: false, playState: "PLAYING"
+        )
+        expect(emptyDeck.hasFatigueWarning)
+        expect(!snap.hasFatigueWarning)
     }
 
     /// DebugPrintGame 中对手是占位名 UNKNOWN HUMAN PLAYER 时，不能算作「有名字」。
@@ -1185,6 +1194,15 @@ enum CoreChecks {
             line("    tag=CARDTYPE value=SPELL"),
             line("TAG_CHANGE Entity=204 tag=ZONE value=PLAY"),
             line("TAG_CHANGE Entity=204 tag=ZONE value=GRAVEYARD"),
+            line("FULL_ENTITY - Creating ID=205 CardID=JAIL_719"),
+            line("    tag=ZONE value=PLAY"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("FULL_ENTITY - Creating ID=206 CardID=JAIL_719e2"),
+            line("    tag=ZONE value=PLAY"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=ENCHANTMENT"),
+            line("    tag=CREATOR value=205"),
             line("TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY"),
         ])
         guard let snap = parser.snapshot() else { fail("应生成快照"); return }
@@ -1202,6 +1220,9 @@ enum CoreChecks {
         expect(snap.globalEffects.contains { $0.cardID == "BE_EVENT_108" && $0.kind == .persistent })
         expect(snap.globalEffects.contains { $0.cardID == "RLK_706" && $0.kind == .persistent }, "莫格莱尼的整局持续效果应被记录")
         expect(snap.globalEffects.contains { $0.cardID == "JAIL_EVENT_101" && $0.kind == .persistent }, "灵魂献祭的永久英雄技能替换应记录到全局效果")
+        expect(snap.globalEffects.contains { $0.cardID == "JAIL_719" && $0.kind == .persistent }, "伊莉达·寻罪的虚空抽牌应记录到全局效果")
+        let voidEffect = snap.globalEffects.first { $0.cardID == "JAIL_719e2" }
+        expect(voidEffect?.sourceName == "伊莉达·寻罪", "虚空效果应追溯到 4/7/7 伊莉达·寻罪")
         expect(!snap.globalEffects.contains { $0.cardID == "BE_017" }, "恩佐斯的自身减费不应被误判为全局效果")
     }
 

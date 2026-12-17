@@ -314,6 +314,9 @@ public struct PlayerSnapshot: Identifiable, Equatable, Sendable {
         guard !trimmed.uppercased().hasPrefix("UNKNOWN") else { return nil }
         return trimmed
     }
+
+    /// 已经吃到或即将吃到疲劳：有 FATIGUE 标签，或牌库已经为空。
+    public var hasFatigueWarning: Bool { fatigue > 0 || deckCount == 0 }
 }
 
 public struct GameSnapshot: Equatable, Sendable {
@@ -659,7 +662,20 @@ public enum GameSnapshotBuilder {
             let isSelfOnlyText = info.plainText.contains("本牌") || info.plainText.contains("本随从")
             let hasPersistentText = hasWholeGameEffectText(info.plainText) && !isSelfOnlyText
             guard isAura || hasPersistentText else { continue }
-            mergeGlobal(cardID: cid, ownerIsLocal: owner == localID, kind: isAura ? .aura : .persistent, turn: state.currentTurn)
+            var sourceCardID: String?
+            var sourceName: String?
+            if (info.type ?? "").uppercased() == "ENCHANTMENT",
+               let creatorID = e.tagInt("CREATOR"),
+               let creator = state.entities[creatorID],
+               let creatorCID = state.effectiveCardID(for: creator),
+               creatorCID != cid, cardDB.card(id: creatorCID) != nil {
+                sourceCardID = creatorCID
+                sourceName = cardDB.displayName(for: creatorCID)
+            }
+            mergeGlobal(
+                cardID: cid, ownerIsLocal: owner == localID, kind: isAura ? .aura : .persistent,
+                turn: state.currentTurn, sourceCardID: sourceCardID, sourceName: sourceName
+            )
         }
         for ev in state.summonEvents {
             guard let e = state.entities[ev.entityID], let cid = state.effectiveCardID(for: e), let info = cardDB.card(id: cid) else { continue }
