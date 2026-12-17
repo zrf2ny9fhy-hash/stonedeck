@@ -211,14 +211,22 @@ enum SnapshotRenderer {
             decks.append(extra.deck)
         }
         let now = Date()
+        let reportKey = dashModel.deckKey(for: script.deck)
         let history: [MatchRecord] = [
-            MatchRecord(date: now.addingTimeInterval(-3600 * 2), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "MAGE", resultRaw: "win", turns: 21, modeRaw: PlayMode.standard.rawValue, rankBracketRaw: RankBracket.diamond5ToLegend.rawValue),
-            MatchRecord(date: now.addingTimeInterval(-3600 * 5), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "WARLOCK", resultRaw: "loss", turns: 9, modeRaw: PlayMode.wild.rawValue, rankBracketRaw: RankBracket.belowDiamond5.rawValue),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 2), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "MAGE", resultRaw: "win", turns: 21, modeRaw: PlayMode.standard.rawValue, deckKey: reportKey, rankBracketRaw: RankBracket.diamond5ToLegend.rawValue),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 5), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "WARLOCK", resultRaw: "loss", turns: 9, modeRaw: PlayMode.wild.rawValue, deckKey: reportKey, rankBracketRaw: RankBracket.belowDiamond5.rawValue),
             MatchRecord(date: now.addingTimeInterval(-3600 * 26), deckName: "牧师卡组", heroClassRaw: "PRIEST", opponentClassRaw: "WARRIOR", resultRaw: "win", turns: 14, modeRaw: PlayMode.arena.rawValue),
-            MatchRecord(date: now.addingTimeInterval(-3600 * 30), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "DRUID", resultRaw: "win", turns: 11, modeRaw: PlayMode.standard.rawValue, rankBracketRaw: RankBracket.legend5000To500.rawValue),
-            MatchRecord(date: now.addingTimeInterval(-3600 * 34), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "ROGUE", resultRaw: "loss", turns: 13, modeRaw: PlayMode.standard.rawValue, rankBracketRaw: RankBracket.legend5000To500.rawValue),
-            MatchRecord(date: now.addingTimeInterval(-3600 * 38), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "SHAMAN", resultRaw: "win", turns: 15, modeRaw: PlayMode.standard.rawValue, rankBracketRaw: RankBracket.legendTop500.rawValue),
-            MatchRecord(date: now.addingTimeInterval(-3600 * 42), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "PRIEST", resultRaw: "win", turns: 17, modeRaw: PlayMode.standard.rawValue, rankBracketRaw: RankBracket.legend10000To5000.rawValue),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 30), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "DRUID", resultRaw: "win", turns: 11, modeRaw: PlayMode.standard.rawValue, deckKey: reportKey, rankBracketRaw: RankBracket.legend5000To500.rawValue),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 34), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "ROGUE", resultRaw: "loss", turns: 13, modeRaw: PlayMode.standard.rawValue, deckKey: reportKey, rankBracketRaw: RankBracket.legend5000To500.rawValue),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 38), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "SHAMAN", resultRaw: "win", turns: 15, modeRaw: PlayMode.standard.rawValue, deckKey: reportKey, rankBracketRaw: RankBracket.legendTop500.rawValue),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 42), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "PRIEST", resultRaw: "win", turns: 17, modeRaw: PlayMode.standard.rawValue, deckKey: reportKey, rankBracketRaw: RankBracket.legend10000To5000.rawValue),
+            // 另一副圣骑士卡组（用于段位卡片「职业内卡组胜率」预览）
+            MatchRecord(date: now.addingTimeInterval(-3600 * 47), deckName: "报告骑 v2", heroClassRaw: "PALADIN", opponentClassRaw: "MAGE", resultRaw: "win", turns: 12, modeRaw: PlayMode.standard.rawValue, deckKey: "deck:report-v2", rankBracketRaw: RankBracket.diamond5ToLegend.rawValue),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 49), deckName: "报告骑 v2", heroClassRaw: "PALADIN", opponentClassRaw: "DEMONHUNTER", resultRaw: "loss", turns: 8, modeRaw: PlayMode.standard.rawValue, deckKey: "deck:report-v2", rankBracketRaw: RankBracket.diamond5ToLegend.rawValue),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 52), deckName: "报告骑 v2", heroClassRaw: "PALADIN", opponentClassRaw: "WARLOCK", resultRaw: "win", turns: 16, modeRaw: PlayMode.standard.rawValue, deckKey: "deck:report-v2", rankBracketRaw: RankBracket.legendTop500.rawValue),
+            // 标准牧师卡组（用于职业筛选预览）
+            MatchRecord(date: now.addingTimeInterval(-3600 * 55), deckName: "牧师卡组", heroClassRaw: "PRIEST", opponentClassRaw: "WARRIOR", resultRaw: "win", turns: 14, modeRaw: PlayMode.standard.rawValue, deckKey: "deck:priest-std", rankBracketRaw: RankBracket.diamond5ToLegend.rawValue),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 58), deckName: "牧师卡组", heroClassRaw: "PRIEST", opponentClassRaw: "MAGE", resultRaw: "loss", turns: 10, modeRaw: PlayMode.standard.rawValue, deckKey: "deck:priest-std", rankBracketRaw: RankBracket.belowDiamond5.rawValue),
         ]
         let dashPlan = OpponentDeckPlan(name: "对手法师牌表", heroClassRaw: "MAGE", cards: DemoScript.opponentDeckCardCounts)
         dashModel.setPreviewState(
@@ -260,6 +268,21 @@ enum SnapshotRenderer {
                 name: "deck_detail_matchups",
                 dir: dir
             )
+            // D3：版本组合并状态预览
+            let key = dashModel.deckKey(for: deck)
+            dashModel.setPreviewDeckVariantGroups([
+                DeckVariantGroup(name: "报告骑（合并版本）", members: [
+                    DeckVariantMember(key: key, name: deck.name),
+                    DeckVariantMember(key: "blizzard:demo-v2", name: "报告骑 v2"),
+                ])
+            ])
+            render(
+                DeckDetailView(model: dashModel, target: .imported(deck)),
+                size: CGSize(width: 960, height: 700),
+                name: "deck_detail_variant",
+                dir: dir
+            )
+            dashModel.setPreviewDeckVariantGroups([])
         }
 
         // 全局效果小面板预览：对战开始时效果、全局光环/本局持续、牌库变化与复制

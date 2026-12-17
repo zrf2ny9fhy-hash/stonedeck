@@ -23,6 +23,9 @@ struct DeckDetailView: View {
     @State private var selectedCardID: String?
     @State private var copied = false
     @State private var copyReset: DispatchWorkItem?
+    @State private var showVariantEditor = false
+    @State private var variantSelection: Set<String> = []
+    @State private var variantGroupName = ""
 
     init(model: AppModel, target: DeckDetailTarget, initialSelectedCardID: String? = nil) {
         self.model = model
@@ -49,6 +52,48 @@ struct DeckDetailView: View {
         case .imported(let deck): return model.winStats(forDeck: deck)
         case .collection(let deck): return model.winStats(forCollectionDeck: deck)
         }
+    }
+
+    // MARK: - D3 卡组版本合并
+
+    private var currentKey: String {
+        switch target {
+        case .imported(let deck): return model.deckKey(for: deck)
+        case .collection(let deck): return model.deckKey(forCollectionDeck: deck)
+        }
+    }
+
+    private var currentName: String { displayDeck.name }
+
+    private var currentGroup: DeckVariantGroup? {
+        model.deckVariantGroup(forKey: currentKey)
+    }
+
+    private var variantCandidates: [DeckVariantCandidate] {
+        model.deckVariantCandidates().filter { $0.key != currentKey }
+    }
+
+    private func openVariantEditor() {
+        if let group = currentGroup {
+            variantSelection = Set(group.keys).subtracting([currentKey])
+            variantGroupName = group.name
+        } else {
+            variantSelection = []
+            variantGroupName = "\(currentName)（合并）"
+        }
+        showVariantEditor = true
+    }
+
+    private func applyVariantMerge() {
+        let selected = variantCandidates.filter { variantSelection.contains($0.key) }
+        guard !selected.isEmpty else { return }
+        model.mergeDeckVariants(
+            key: currentKey,
+            name: currentName,
+            otherKeys: selected.map(\.key),
+            groupName: variantGroupName
+        )
+        showVariantEditor = false
     }
 
     private var sourceTitle: String {
@@ -81,6 +126,7 @@ struct DeckDetailView: View {
                 topBar
                 header
                 codeBar
+                variantBar
                 Divider().overlay(Color.white.opacity(0.07))
                 HStack(alignment: .top, spacing: 12) {
                     deckList
@@ -189,6 +235,187 @@ struct DeckDetailView: View {
         var parts = ["\(stats.wins) 胜", "\(stats.losses) 负"]
         if stats.ties > 0 { parts.append("\(stats.ties) 平") }
         return parts.joined(separator: " · ")
+    }
+
+    // MARK: - Deck variant merge bar
+
+    private var variantBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "square.stack.3d.up.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Palette.accentSoft)
+            if let group = currentGroup {
+                Text("版本组：\(group.name)")
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundStyle(Palette.textPrimary)
+                    .lineLimit(1)
+                Text("合并 \(group.members.count) 个版本 · \(group.members.map(\.name).joined(separator: " / "))")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(Palette.textTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 0)
+                Button("管理") { openVariantEditor() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(Palette.accentSoft)
+                    .padding(.horizontal, 8)
+                    .frame(height: 22)
+                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.accent.opacity(0.16)))
+                Button("拆分") {
+                    if let g = currentGroup { model.splitDeckVariantGroup(g.id) }
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundStyle(Palette.gold)
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.gold.opacity(0.14)))
+            } else {
+                Text("卡组版本")
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundStyle(Palette.textPrimary)
+                Text("未合并 · 同一副牌改了牌、换了卡组 ID 时可以合并统计胜率（不改动历史记录）")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(Palette.textTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 0)
+                Button("合并其他版本…") { openVariantEditor() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(variantCandidates.isEmpty ? Palette.textTertiary : Palette.accentSoft)
+                    .padding(.horizontal, 8)
+                    .frame(height: 22)
+                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.accent.opacity(variantCandidates.isEmpty ? 0.05 : 0.16)))
+                    .disabled(variantCandidates.isEmpty)
+            }
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(hex: 0x0E1522)))
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(Color(hex: 0x243047), lineWidth: 1)
+        )
+        .popover(isPresented: $showVariantEditor, arrowEdge: .bottom) {
+            variantEditor
+        }
+    }
+
+    private var variantEditor: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("合并卡组版本")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Palette.textPrimary)
+            Text("把同一副牌的不同版本（例如改了一张牌、炉石里新建了一套）合并到一组，胜率、对阵职业与段位统计会一起计算。历史记录仍保留原来的卡组身份，拆分后自动恢复独立统计；旧记录没有卡组 ID 时按卡组名兜底。")
+                .font(.system(size: 10.5))
+                .foregroundStyle(Palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                Text("版本组名")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize()
+                TextField("版本组名称", text: $variantGroupName)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Palette.textPrimary)
+                    .padding(.horizontal, 7)
+                    .frame(height: 26)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x0B111C)))
+                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x2A3A52), lineWidth: 1))
+            }
+            Text("选择要合并的其它版本")
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundStyle(Palette.textSecondary)
+            if variantCandidates.isEmpty {
+                Text("还没有其它卡组。先导入或让炉石读取到另一套卡组后再来合并。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.textTertiary)
+            } else {
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(variantCandidates) { cand in
+                            variantCandidateRow(cand)
+                        }
+                    }
+                }
+                .frame(maxHeight: 190)
+            }
+            HStack(spacing: 8) {
+                Text("当前：\(currentName)")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Palette.textTertiary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if let group = currentGroup {
+                    Button("拆分版本组") {
+                        model.splitDeckVariantGroup(group.id)
+                        showVariantEditor = false
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(Palette.gold)
+                    .padding(.horizontal, 9)
+                    .frame(height: 24)
+                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.gold.opacity(0.14)))
+                }
+                Button("取消") { showVariantEditor = false }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Palette.textSecondary)
+                    .padding(.horizontal, 9)
+                    .frame(height: 24)
+                Button(currentGroup == nil ? "合并" : "保存合并") { applyVariantMerge() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(variantSelection.isEmpty ? Palette.textTertiary : Palette.accentSoft)
+                    .padding(.horizontal, 10)
+                    .frame(height: 24)
+                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.accent.opacity(variantSelection.isEmpty ? 0.06 : 0.18)))
+                    .disabled(variantSelection.isEmpty)
+            }
+        }
+        .padding(14)
+        .frame(width: 380)
+        .background(Color(hex: 0x121A29))
+    }
+
+    private func variantCandidateRow(_ cand: DeckVariantCandidate) -> some View {
+        let selected = variantSelection.contains(cand.key)
+        let otherGroup = model.deckVariantGroup(forKey: cand.key)
+        return Button {
+            if selected { variantSelection.remove(cand.key) } else { variantSelection.insert(cand.key) }
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: selected ? "checkmark.square.fill" : "square")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(selected ? Palette.accentSoft : Palette.textTertiary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(cand.name)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Palette.textPrimary)
+                        .lineLimit(1)
+                    Text(otherGroup.map { "已在版本组「\($0.name)」· 合并后移入本组" } ?? "\(cand.sourceLabel)卡组")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(Palette.textTertiary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Text(cand.key.hasPrefix("blizzard:") ? "炉石 ID" : (cand.key.hasPrefix("learned:") ? "自动学习" : "本机导入"))
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Palette.textTertiary)
+                    .padding(.horizontal, 5)
+                    .frame(height: 15)
+                    .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Color.white.opacity(0.06)))
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(selected ? Palette.accent.opacity(0.12) : Color(hex: 0x172132)))
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(selected ? Palette.accent.opacity(0.5) : Color(hex: 0x25334A), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Copyable deck code

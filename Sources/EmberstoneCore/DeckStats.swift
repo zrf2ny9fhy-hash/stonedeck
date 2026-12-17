@@ -96,18 +96,33 @@ public struct DeckWinStats: Equatable, Sendable {
     /// - 优先按 `deckKey` 过滤，保证「套牌胜率」是这一副牌的胜率，而不是同职业其他套牌的；
     /// - 旧记录没有 `deckKey` 时退回按卡组名匹配。
     public static func summarize(entries: [Entry], deckName: String, deckKey: String? = nil, recentLimit: Int = 12) -> DeckWinStats {
+        if let deckKey {
+            return summarize(entries: entries, deckName: deckName, deckKeys: [deckKey], legacyNames: [deckName], recentLimit: recentLimit)
+        }
+        let limit = max(1, recentLimit)
+        let mine = entries
+            .filter { $0.result != .unknown && $0.deckName == deckName }
+            .sorted { $0.date < $1.date }
+        return aggregate(entries: mine, deckName: deckName, limit: limit)
+    }
+
+    /// D3：按「一组卡组身份」汇总（卡组版本合并）。历史记录本身不改，查询时把组内所有版本一起算。
+    /// - `deckKeys`：参与的卡组身份（`deckKey`）。
+    /// - `legacyNames`：旧历史没有 `deckKey` 时按名字兜底匹配的名称集合。
+    public static func summarize(entries: [Entry], deckName: String, deckKeys: Set<String>, legacyNames: Set<String> = [], recentLimit: Int = 12) -> DeckWinStats {
         let limit = max(1, recentLimit)
         let mine = entries
             .filter { entry in
                 guard entry.result != .unknown else { return false }
-                if let deckKey {
-                    if let entryKey = entry.deckKey { return entryKey == deckKey }
-                    // 旧记录没有身份信息，只能按名字兜底
-                    return entry.deckName == deckName
-                }
-                return entry.deckName == deckName
+                if let entryKey = entry.deckKey { return deckKeys.contains(entryKey) }
+                // 旧记录没有身份信息，只能按名字兜底
+                return legacyNames.contains(entry.deckName) || entry.deckName == deckName
             }
             .sorted { $0.date < $1.date }
+        return aggregate(entries: mine, deckName: deckName, limit: limit)
+    }
+
+    private static func aggregate(entries mine: [Entry], deckName: String, limit: Int) -> DeckWinStats {
 
         var wins = 0, losses = 0, ties = 0
         var buckets: [HeroClass: (w: Int, l: Int, t: Int, recent: [MatchResult])] = [:]

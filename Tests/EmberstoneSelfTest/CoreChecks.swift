@@ -2808,6 +2808,151 @@ extension CoreChecks {
     }
 
     /// D2：段位分段胜率（手动段位）：分段口径、平局分母、未记段位不混入、旧记录兼容。
+    /// 段位卡片：职业一行 + 该职业段位胜率 + 职业内各卡组胜率。
+    static func rankClassBreakdown() throws {
+        func rec(_ deck: String, _ key: String?, _ cls: HeroClass, _ result: MatchResult, _ rank: RankBracket?) -> MatchRecord {
+            MatchRecord(date: Date(), deckName: deck, heroClassRaw: cls.rawValue, opponentClassRaw: "MAGE", resultRaw: result.rawValue, turns: 8, modeRaw: PlayMode.standard.rawValue, deckKey: key, rankBracketRaw: rank?.rawValue)
+        }
+        let records = [
+            rec("报告骑 A", "p1", .paladin, .win, .diamond5ToLegend),
+            rec("报告骑 A", "p1", .paladin, .loss, .diamond5ToLegend),
+            rec("报告骑 B", "p2", .paladin, .win, .legendTop500),
+            rec("报告骑 B", "p2", .paladin, .win, .diamond5ToLegend),
+            rec("报告骑旧", nil, .paladin, .loss, .diamond5ToLegend),
+            rec("控制牧", "pr1", .priest, .win, .belowDiamond5),
+            rec("控制牧", "pr1", .priest, .win, .belowDiamond5),
+            rec("控制牧", "pr1", .priest, .win, .belowDiamond5),
+            rec("报告骑 A", "p1", .paladin, .unknown, .diamond5ToLegend), // 结果未知忽略
+            rec("无职业", "n1", .neutral, .win, .belowDiamond5),          // 中立职业不参与
+        ]
+
+        let classes = RankBracketStatsBuilder.classBreakdown(records: records)
+        expect(classes.map(\.heroClass) == [.paladin, .priest], "职业按场次从多到少，且排除中立")
+        expect(classes.first?.wins == 3 && classes.first?.losses == 2, "圣骑士应为 3 胜 2 负")
+        expect(classes.last?.games == 3 && classes.last?.winRateText == "100.0%")
+
+        // 只看某职业的段位
+        let paladin = RankBracketStatsBuilder.buildForClass(records: records, localClass: .paladin)
+        expect(paladin.brackets.first { $0.bracket == .diamond5ToLegend }?.wins == 2 && paladin.brackets.first { $0.bracket == .diamond5ToLegend }?.losses == 2)
+        expect(paladin.brackets.first { $0.bracket == .legendTop500 }?.wins == 1)
+        expect(paladin.brackets.first { $0.bracket == .belowDiamond5 }?.games == 0, "牧师与中立记录不应进入圣骑士段位")
+        expect(paladin.unrankedGames == 0)
+
+        // 职业内卡组胜率（旧记录无 key 按名归并；最高段位取最高）
+        let decks = RankBracketStatsBuilder.deckBreakdown(records: records, localClass: .paladin)
+        expect(decks.count == 3, "圣骑士下应有 2 副有 key 的卡组 + 1 副旧记录")
+        let a = decks.first { $0.deckKey == "p1" }
+        expect(a?.wins == 1 && a?.losses == 1, "报告骑 A 应为 1 胜 1 负")
+        expect(a?.bestRank == .diamond5ToLegend)
+        let b = decks.first { $0.deckKey == "p2" }
+        expect(b?.wins == 2 && b?.losses == 0)
+        expect(b?.bestRank == .legendTop500, "最高段位取传说前 500")
+        let legacy = decks.first { $0.deckKey == nil }
+        expect(legacy?.deckName == "报告骑旧" && legacy?.losses == 1)
+        let allDecks = RankBracketStatsBuilder.deckBreakdown(records: records)
+        expect(allDecks.contains { $0.deckKey == "pr1" }, "不传职业时列出全部职业卡组")
+        expect(allDecks.count == 4 && !allDecks.contains { $0.deckName == "无职业" }, "中立职业不进入卡组列表")
+
+        // 职业 + 单卡组组合筛选段位
+        let onlyB = RankBracketStatsBuilder.buildForClass(records: records, localClass: .paladin, deckName: "报告骑 B", deckKeys: ["p2"], legacyNames: ["报告骑 B"])
+        expect(onlyB.brackets.first { $0.bracket == .diamond5ToLegend }?.wins == 1)
+        expect(onlyB.brackets.first { $0.bracket == .diamond5ToLegend }?.losses == 0)
+        expect(onlyB.brackets.first { $0.bracket == .legendTop500 }?.wins == 1)
+    }
+
+    /// D3：卡组版本合并（不改历史、按 key 集合汇总、旧记录按名兜底、组不冲突、持久化）。
+    static func deckVariantGroups() throws {
+        let a = DeckVariantMember(key: "deck-a", name: "报告骑v1")
+        let b = DeckVariantMember(key: "deck-b", name: "报告骑v2")
+        let c = DeckVariantMember(key: "deck-c", name: "另一套牌")
+
+        // 合并 A+B
+        let m1 = DeckVariantGroups.merge(members: [a, b], groupName: "报告骑", into: [])
+        expect(m1.groups.count == 1 && m1.group?.members.count == 2, "合并后应有 1 个 2 成员版本组")
+        expect(m1.groups[0].name == "报告骑")
+        let resA = DeckVariantResolver.resolution(forKey: "deck-a", name: "报告骑v1", groups: m1.groups)
+        expect(resA.keys == ["deck-a", "deck-b"], "版本组内任意成员应解析到全部成员")
+        expect(resA.legacyNames == ["报告骑v1", "报告骑v2"], "旧记录按名称兜底时应包含所有成员名")
+        expect(resA.group?.id == m1.group?.id)
+        let resC = DeckVariantResolver.resolution(forKey: "deck-c", name: "另一套牌", groups: m1.groups)
+        expect(resC.keys == ["deck-c"] && resC.group == nil, "未分组卡组只统计自己")
+
+        // 合并后统计 = 成员合计（含旧记录按名称兜底）
+        let entries: [DeckWinStats.Entry] = [
+            .init(deckName: "报告骑v1", opponentClass: .mage, result: .win, date: Date(timeIntervalSince1970: 1), deckKey: "deck-a"),
+            .init(deckName: "报告骑v2", opponentClass: .mage, result: .loss, date: Date(timeIntervalSince1970: 2), deckKey: "deck-b"),
+            .init(deckName: "另一套牌", opponentClass: .mage, result: .win, date: Date(timeIntervalSince1970: 3), deckKey: "deck-c"),
+            .init(deckName: "报告骑v1", opponentClass: .rogue, result: .win, date: Date(timeIntervalSince1970: 4), deckKey: nil),
+        ]
+        let merged = DeckWinStats.summarize(entries: entries, deckName: "报告骑v1", deckKeys: resA.keys, legacyNames: resA.legacyNames)
+        expect(merged.wins == 2 && merged.losses == 1, "合并统计应为 2 胜 1 负（A 胜 + B 负 + 旧记录胜）")
+        expect(merged.games == 3)
+        let solo = DeckWinStats.summarize(entries: entries, deckName: "报告骑v1", deckKey: "deck-a")
+        expect(solo.wins == 2 && solo.losses == 0, "未合并时只算 A 自己与旧记录（2 胜 0 负）")
+        expect(!merged.matchups.contains { $0.heroClass == .rogue } == false, "合并后应包含旧记录的对阵职业")
+
+        // 段位统计同样支持合并
+        func rec(_ key: String?, _ name: String, _ result: MatchResult, _ bracket: RankBracket) -> MatchRecord {
+            MatchRecord(date: Date(), deckName: name, heroClassRaw: "PALADIN", opponentClassRaw: "MAGE", resultRaw: result.rawValue, turns: 9, modeRaw: PlayMode.standard.rawValue, deckKey: key, rankBracketRaw: bracket.rawValue)
+        }
+        let recs = [
+            rec("deck-a", "报告骑v1", .win, .diamond5ToLegend),
+            rec("deck-b", "报告骑v2", .loss, .diamond5ToLegend),
+            rec("deck-c", "另一套牌", .win, .diamond5ToLegend),
+            rec(nil, "报告骑v2", .win, .legendTop500),
+        ]
+        let mergedRank = RankBracketStatsBuilder.build(records: recs, deckName: "报告骑v1", deckKeys: resA.keys, legacyNames: resA.legacyNames)
+        expect(mergedRank.brackets.first { $0.bracket == .diamond5ToLegend }?.wins == 1 && mergedRank.brackets.first { $0.bracket == .diamond5ToLegend }?.losses == 1)
+        expect(mergedRank.brackets.first { $0.bracket == .legendTop500 }?.wins == 1, "旧记录按版本组内成员名兜底")
+        let soloRank = RankBracketStatsBuilder.build(records: recs, deckName: "报告骑v1", deckKey: "deck-a")
+        expect(soloRank.brackets.first { $0.bracket == .legendTop500 }?.wins == 0, "未合并时不包含 B 版本名下的旧记录")
+
+        // 同一 key 不能同时属于两个组：把 B+C 合并后旧组（A+B）自动解散
+        let m2 = DeckVariantGroups.merge(members: [b, c], groupName: "骑兵", into: m1.groups)
+        expect(m2.groups.count == 1, "被移走成员的旧组只剩 1 个版本应自动解散")
+        expect(Set(m2.groups[0].keys) == ["deck-b", "deck-c"])
+        let allKeys = m2.groups.flatMap(\.keys)
+        expect(allKeys.count == Set(allKeys).count, "同一 deckKey 不能同时属于多个组")
+        expect(DeckVariantResolver.resolution(forKey: "deck-a", name: "报告骑v1", groups: m2.groups).group == nil)
+
+        // 重命名
+        let renamed = DeckVariantGroups.rename(groupID: m2.groups[0].id, to: "报告骑·改", in: m2.groups)
+        expect(renamed.first?.name == "报告骑·改")
+        expect(DeckVariantGroups.rename(groupID: m2.groups[0].id, to: "   ", in: m2.groups).first?.name == "骑兵", "空名不覆盖原组名")
+
+        // 移除单个版本（3 成员组移走 1 个剩 2 个；再移 1 个自动解散）
+        let m3 = DeckVariantGroups.merge(members: [a, b, c], groupName: "三版本", into: [])
+        let afterRemove = DeckVariantGroups.remove(key: "deck-c", from: m3.groups)
+        expect(afterRemove.count == 1 && Set(afterRemove[0].keys) == ["deck-a", "deck-b"], "3 成员组移走 1 个应剩 2 个")
+        let dissolved = DeckVariantGroups.remove(key: "deck-b", from: afterRemove)
+        expect(dissolved.isEmpty, "剩 1 个版本时组自动解散")
+
+        // 拆分整个组
+        expect(DeckVariantGroups.split(groupID: m2.groups[0].id, from: m2.groups).isEmpty)
+
+        // 单成员合并不成立
+        let single = DeckVariantGroups.merge(members: [a], groupName: "x", into: [])
+        expect(single.group == nil && single.groups.isEmpty, "少于 2 个版本不能成组")
+        // 重复 key 去重
+        let dup = DeckVariantGroups.merge(members: [a, a, b], groupName: "", into: [])
+        expect(dup.group?.members.count == 2 && dup.group?.name == "报告骑v1", "重复 key 去重，空组名用首个成员名")
+
+        // 持久化读入 sanitize：跨组重复 key 只保留先出现的，单成员组丢弃
+        let g1 = DeckVariantGroup(name: "G1", members: [a, b])
+        let g2 = DeckVariantGroup(name: "G2", members: [b, c])
+        let g3 = DeckVariantGroup(name: "", members: [c])
+        let clean = DeckVariantGroupStore.sanitize([g1, g2, g3])
+        expect(clean.count == 1 && clean[0].keys == ["deck-a", "deck-b"], "重复 key 归先出现的组，不足 2 成员丢弃")
+
+        // 文件往返
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("ember-variant-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try DeckVariantGroupStore.save(m1.groups, to: tmp)
+        let loaded = DeckVariantGroupStore.load(from: tmp)
+        expect(loaded.count == 1 && loaded[0].name == "报告骑" && Set(loaded[0].keys) == ["deck-a", "deck-b"], "版本组保存/读取往返一致")
+        expect(DeckVariantGroupStore.load(from: tmp.appendingPathExtension("missing")).isEmpty, "文件不存在时返回空")
+    }
+
     static func rankBracketStats() throws {
         expect(RankBracket.ordered.count == 6)
         expect(RankBracket.ordered.map(\.title) == [

@@ -42,6 +42,22 @@ enum HistoryModeFilter: String, CaseIterable, Identifiable {
     }
 }
 
+/// D3：可合并的卡组条目。
+struct DeckVariantCandidate: Identifiable, Hashable {
+    let key: String
+    let name: String
+    let source: String
+    var id: String { key }
+
+    var sourceLabel: String {
+        switch source {
+        case "炉石": return "炉石"
+        case "学习": return "学习"
+        default: return "导入"
+        }
+    }
+}
+
 struct ImportFeedback: Equatable {
     let ok: Bool
     let isWarning: Bool
@@ -69,6 +85,8 @@ enum AppPaths {
     static var learnedDecksURL: URL { supportDir.appendingPathComponent("learned_decks.json") }
     /// A13：手动导入的对手牌表（本机保存，不上传）
     static var opponentPlansURL: URL { supportDir.appendingPathComponent("opponent_plans.json") }
+    /// D3：卡组版本合并组（只存组与成员身份，不改历史记录）
+    static var deckVariantGroupsURL: URL { supportDir.appendingPathComponent("deck_variant_groups.json") }
     static var demoDir: URL { supportDir.appendingPathComponent("Demo", isDirectory: true) }
     static var demoLogURL: URL { demoDir.appendingPathComponent("Power.log") }
 }
@@ -301,6 +319,8 @@ final class AppModel: ObservableObject {
     @Published var hearthstoneNeedsRestart: Bool = false
     /// 未导入卡组时自动学习出来的卡组（跨对局累计）
     @Published var learnedDecks: [LearnedDeck] = []
+    /// D3：卡组版本组（同一副牌的不同版本合并统计；不修改历史记录）
+    @Published var deckVariantGroups: [DeckVariantGroup] = []
     /// A13：手动导入的对手牌表（最近导入在前；本机保存，不上传）
     @Published var opponentPlans: [OpponentDeckPlan] = []
     /// A13：当前生效的对手牌表 id；nil = 未导入
@@ -1030,10 +1050,15 @@ final class AppModel: ObservableObject {
     }
 
     /// 卡组身份：炉石收藏/竞技场用 Blizzard deck ID；手动导入/学习卡组用工具内 UUID。
-    private func deckKey(for deck: Deck) -> String {
+    func deckKey(for deck: Deck) -> String {
         if let historyKey = deck.historyKey, !historyKey.isEmpty { return historyKey }
         if let ext = deck.externalID, !ext.isEmpty { return "blizzard:\(ext)" }
         return "deck:\(deck.id.uuidString)"
+    }
+
+    /// 炉石收藏卡组的身份（与记录历史时一致）。
+    func deckKey(forCollectionDeck deck: CollectionDeck) -> String {
+        "blizzard:\(deck.id)"
     }
 
     /// 选哪套卡组来补全牌库：
@@ -1448,7 +1473,12 @@ final class AppModel: ObservableObject {
     }
 
     private func winStats(named name: String, key: String?, filter: HistoryModeFilter, rankFilter: RankBracket? = nil) -> DeckWinStats {
-        DeckWinStats.summarize(entries: historyEntries(filter: filter, rankFilter: rankFilter), deckName: name, deckKey: key)
+        let entries = historyEntries(filter: filter, rankFilter: rankFilter)
+        if let key {
+            let res = DeckVariantResolver.resolution(forKey: key, name: name, groups: deckVariantGroups)
+            return DeckWinStats.summarize(entries: entries, deckName: name, deckKeys: res.keys, legacyNames: res.legacyNames)
+        }
+        return DeckWinStats.summarize(entries: entries, deckName: name, deckKey: nil)
     }
 
     /// 主页面「我的卡组」用：某一副导入/卡组的历史累计胜率（按卡组身份过滤，并跟随当前模式 + 段位筛选）。
@@ -1458,16 +1488,40 @@ final class AppModel: ObservableObject {
 
     /// 主页面「炉石卡组」用：从炉石 Decks.log 读到的某副收藏卡组的累计胜率（同样跟随模式 + 段位筛选）。
     func winStats(forCollectionDeck deck: CollectionDeck) -> DeckWinStats {
-        winStats(named: deck.name, key: "blizzard:\(deck.id)", filter: historyModeFilter, rankFilter: historyRankFilter)
+        winStats(named: deck.name, key: deckKey(forCollectionDeck: deck), filter: historyModeFilter, rankFilter: historyRankFilter)
     }
 
     /// D2：当前模式筛选下的段位分段胜率（全部卡组）。传 `deck` 时按该卡组的身份过滤。
-    func rankBracketSummary(forDeck deck: Deck? = nil) -> RankBracketSummary {
+    /// 新增：可按我方职业 `heroClass` 与卡组身份 `deckKey`（`deckName`）继续收窄。
+    func rankBracketSummary(forDeck deck: Deck? = nil, heroClass: HeroClass? = nil, deckVariantKey: String? = nil, deckName: String? = nil) -> RankBracketSummary {
         let records = history.filter { historyModeFilter.matches($0) }
         if let deck {
-            return RankBracketStatsBuilder.build(records: records, deckName: deck.name, deckKey: deckKey(for: deck))
+            let key = deckKey(for: deck)
+            let res = DeckVariantResolver.resolution(forKey: key, name: deck.name, groups: deckVariantGroups)
+            return RankBracketStatsBuilder.buildForClass(records: records, localClass: heroClass, deckName: deck.name, deckKeys: res.keys, legacyNames: res.legacyNames)
         }
-        return RankBracketStatsBuilder.build(records: records)
+        if let deckVariantKey {
+            let name = deckName ?? ""
+            let res = DeckVariantResolver.resolution(forKey: deckVariantKey, name: name, groups: deckVariantGroups)
+            return RankBracketStatsBuilder.buildForClass(records: records, localClass: heroClass, deckName: name, deckKeys: res.keys, legacyNames: res.legacyNames)
+        }
+        if let deckName {
+            // 旧记录没有 deckKey，只能按卡组名过滤
+            return RankBracketStatsBuilder.buildForClass(records: records, localClass: heroClass, deckName: deckName, deckKeys: nil, legacyNames: [deckName])
+        }
+        return RankBracketStatsBuilder.buildForClass(records: records, localClass: heroClass, deckName: nil, deckKeys: nil, legacyNames: nil)
+    }
+
+    /// 段位卡片第一行：当前模式/段位筛选下，按我方职业的胜率与场次。
+    func rankClassStats() -> [ClassWinStat] {
+        let records = history.filter { historyModeFilter.matches($0) }
+        return RankBracketStatsBuilder.classBreakdown(records: records)
+    }
+
+    /// 段位卡片：某职业下的各卡组胜率（`heroClass == nil` 时列出全部职业的卡组）。
+    func rankDeckStats(heroClass: HeroClass?) -> [DeckClassWinStat] {
+        let records = history.filter { historyModeFilter.matches($0) }
+        return RankBracketStatsBuilder.deckBreakdown(records: records, localClass: heroClass)
     }
 
     /// 当前模式下、各段位筛选各自有多少场对局（用于历史筛选项的计数）。
@@ -1478,6 +1532,94 @@ final class AppModel: ObservableObject {
             out[bracket, default: 0] += 1
         }
         return out
+    }
+
+    // MARK: - D3 Deck variants
+
+    /// 可供合并的卡组条目（我的卡组 + 炉石收藏卡组 + 自动学习卡组，按身份去重）。
+    func deckVariantCandidates() -> [DeckVariantCandidate] {
+        var out: [DeckVariantCandidate] = []
+        var seen = Set<String>()
+        for deck in decks {
+            let key = deckKey(for: deck)
+            let source = (deck.historyKey?.hasPrefix("learned:") == true) ? "学习" : "导入"
+            if seen.insert(key).inserted {
+                out.append(DeckVariantCandidate(key: key, name: deck.name, source: source))
+            }
+        }
+        for deck in collectionDecks {
+            let key = deckKey(forCollectionDeck: deck)
+            if seen.insert(key).inserted {
+                out.append(DeckVariantCandidate(key: key, name: deck.name, source: "炉石"))
+            }
+        }
+        for learned in learnedDecks {
+            let key = "learned:\(learned.id.uuidString)"
+            if seen.insert(key).inserted {
+                out.append(DeckVariantCandidate(key: key, name: learned.name, source: "学习"))
+            }
+        }
+        return out
+    }
+
+    /// 某个卡组身份所在的版本组。
+    func deckVariantGroup(forKey key: String) -> DeckVariantGroup? {
+        DeckVariantResolver.group(containing: key, in: deckVariantGroups)
+    }
+
+    /// 合并若干卡组身份为一个版本组（组名留空时取第一个成员名）。
+    @discardableResult
+    func mergeDeckVariants(key: String, name: String, otherKeys: [String], groupName: String) -> DeckVariantGroup? {
+        var members: [DeckVariantMember] = [DeckVariantMember(key: key, name: name)]
+        let byKey = Dictionary(deckVariantCandidates().map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        for k in otherKeys where k != key {
+            if let cand = byKey[k] {
+                members.append(DeckVariantMember(key: k, name: cand.name))
+            } else if let existing = DeckVariantResolver.group(containing: k, in: deckVariantGroups)?.members.first(where: { $0.key == k }) {
+                members.append(existing)
+            } else {
+                members.append(DeckVariantMember(key: k, name: k))
+            }
+        }
+        let result = DeckVariantGroups.merge(members: members, groupName: groupName, into: deckVariantGroups)
+        deckVariantGroups = result.groups
+        saveDeckVariantGroups()
+        return result.group
+    }
+
+    /// 拆分整个版本组（成员恢复各自独立统计）。
+    func splitDeckVariantGroup(_ id: UUID) {
+        deckVariantGroups = DeckVariantGroups.split(groupID: id, from: deckVariantGroups)
+        saveDeckVariantGroups()
+    }
+
+    /// 把单个版本从组里移除。
+    func removeDeckVariant(key: String) {
+        deckVariantGroups = DeckVariantGroups.remove(key: key, from: deckVariantGroups)
+        saveDeckVariantGroups()
+    }
+
+    /// 重命名版本组。
+    func renameDeckVariantGroup(_ id: UUID, to name: String) {
+        deckVariantGroups = DeckVariantGroups.rename(groupID: id, to: name, in: deckVariantGroups)
+        saveDeckVariantGroups()
+    }
+
+    private func saveDeckVariantGroups() {
+        guard !isPreview else { return }
+        if let data = try? { () -> Data in
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            encoder.dateEncodingStrategy = .iso8601
+            return try encoder.encode(DeckVariantGroupStore.Envelope(groups: deckVariantGroups))
+        }() {
+            try? data.write(to: AppPaths.deckVariantGroupsURL, options: .atomic)
+        }
+    }
+
+    /// 预览/截图用：直接设置版本组（不写盘）。
+    func setPreviewDeckVariantGroups(_ groups: [DeckVariantGroup]) {
+        deckVariantGroups = groups
     }
 
     // MARK: - Deck management
@@ -1508,6 +1650,7 @@ final class AppModel: ObservableObject {
             collectionDecks = saved
         }
         loadOpponentPlans()
+        deckVariantGroups = DeckVariantGroupStore.load(from: AppPaths.deckVariantGroupsURL)
         loadChoiceArchives()
         replays = ReplayStore.loadAll()
         cardDBInfo = CardDB.shared.info()

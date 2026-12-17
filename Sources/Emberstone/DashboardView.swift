@@ -956,11 +956,39 @@ struct OverlayControlCard: View {
 
 struct RankBracketCard: View {
     @ObservedObject var model: AppModel
+    @State private var selectedClassRaw: String?
+    @State private var selectedDeckID: String?
 
-    private var summary: RankBracketSummary { model.rankBracketSummary() }
+    private var classStats: [ClassWinStat] { model.rankClassStats() }
+
+    /// 选中的职业（不在当前筛选结果里时自动回退到「全部职业」）。
+    private var selectedClass: HeroClass? {
+        guard let raw = selectedClassRaw, let cls = HeroClass(rawValue: raw) else { return nil }
+        return classStats.contains { $0.heroClass == cls } ? cls : nil
+    }
+
+    private var deckStats: [DeckClassWinStat] {
+        model.rankDeckStats(heroClass: selectedClass)
+    }
+
+    private var activeDeck: DeckClassWinStat? {
+        guard let id = selectedDeckID else { return nil }
+        return deckStats.first { $0.id == id }
+    }
+
+    private var summary: RankBracketSummary {
+        guard let deck = activeDeck else {
+            return model.rankBracketSummary(heroClass: selectedClass)
+        }
+        return model.rankBracketSummary(heroClass: selectedClass, deckVariantKey: deck.deckKey, deckName: deck.deckName)
+    }
 
     private func pct(_ stat: RankBracketStats) -> String {
         stat.games == 0 ? "—" : stat.winRateText
+    }
+
+    private var classTitle: String {
+        selectedClass?.displayName ?? "全部职业"
     }
 
     var body: some View {
@@ -976,7 +1004,7 @@ struct RankBracketCard: View {
             }
         ) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("炉石日志不提供段位，需要手动选择「当前段位」；之后结束的对局会记入该段位，胜率按段位分段统计。未选择段位的对局不混入任何分段。")
+                Text("炉石日志不提供段位，需要手动选择「当前段位」；之后结束的对局会记入该段位。先选职业，看该职业的各段位胜率；再点选职业下的卡组，只统计这一副牌。")
                     .font(.system(size: 10))
                     .foregroundStyle(Palette.textTertiary)
                     .lineSpacing(1)
@@ -994,10 +1022,35 @@ struct RankBracketCard: View {
 
                 Divider().overlay(Color.white.opacity(0.06))
 
+                // 第一行：职业（全部 + 有对局的我方职业）
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        classChip(name: "全部", heroClass: nil, selected: selectedClass == nil, games: classStats.reduce(0) { $0 + $1.games }) {
+                            selectedClassRaw = nil
+                            selectedDeckID = nil
+                        }
+                        ForEach(classStats) { stat in
+                            classChip(name: stat.heroClass.displayName, heroClass: stat.heroClass, selected: selectedClass == stat.heroClass, games: stat.games) {
+                                selectedClassRaw = stat.heroClass.rawValue
+                                selectedDeckID = nil
+                            }
+                        }
+                    }
+                    .padding(.vertical, 1)
+                }
+
+                // 第二行：所选职业（及所选卡组）的各段位胜率
                 HStack(spacing: 4) {
                     Text("段位")
                         .font(.system(size: 9.5, weight: .bold))
                         .foregroundStyle(Palette.textTertiary)
+                    if selectedClass != nil || activeDeck != nil {
+                        Text("· \(classTitle)\(activeDeck.map { " / \($0.deckName)" } ?? "")")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(Palette.accentSoft)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
                     Spacer(minLength: 0)
                     Text("胜率")
                         .font(.system(size: 9.5, weight: .bold))
@@ -1010,61 +1063,173 @@ struct RankBracketCard: View {
                 }
 
                 if !summary.hasRankedGames && summary.unrankedGames == 0 {
-                    Text("还没有已分出胜负的对局。")
+                    Text(selectedClass == nil && activeDeck == nil ? "还没有已分出胜负的对局。" : "「\(classTitle)」\(activeDeck.map { " / \($0.deckName) " } ?? "")在这个筛选条件下还没有对局。")
                         .font(.system(size: 11))
                         .foregroundStyle(Palette.textTertiary)
                         .padding(.vertical, 4)
                 } else {
                     ForEach(summary.brackets) { stat in
-                        HStack(spacing: 4) {
-                            Text(stat.bracket.title)
-                                .font(.system(size: 11, weight: stat.games > 0 ? .semibold : .regular))
-                                .foregroundStyle(stat.games > 0 ? Palette.textPrimary : Palette.textTertiary)
-                                .lineLimit(1)
-                            if stat.games > 0 {
-                                Text("\(stat.games) 场")
-                                    .font(.system(size: 9.5, weight: .medium))
-                                    .foregroundStyle(Palette.textTertiary)
-                            }
-                            Spacer(minLength: 0)
-                            Text(pct(stat))
-                                .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                                .foregroundStyle(stat.games == 0 ? Palette.textTertiary : Palette.green)
-                                .frame(width: 56, alignment: .trailing)
-                            Text(stat.games == 0 ? "—" : stat.recordText)
-                                .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                                .foregroundStyle(Palette.textSecondary)
-                                .frame(width: 58, alignment: .trailing)
-                        }
-                        .padding(.vertical, 2)
+                        bracketRow(title: stat.bracket.title, games: stat.games, winRateText: pct(stat), recordText: stat.games == 0 ? "—" : stat.recordText, active: stat.games > 0, winTint: Palette.green)
                     }
                     if summary.unrankedGames > 0 {
-                        HStack(spacing: 4) {
-                            Text("未记段位")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(Palette.textSecondary)
-                            Text("\(summary.unrankedGames) 场")
-                                .font(.system(size: 9.5, weight: .medium))
-                                .foregroundStyle(Palette.textTertiary)
-                            Spacer(minLength: 0)
-                            Text(DeckWinStats.percentText(summary.unrankedDecided > 0 ? Double(summary.unrankedWins) / Double(summary.unrankedDecided) : nil))
-                                .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                                .foregroundStyle(Palette.textSecondary)
-                                .frame(width: 56, alignment: .trailing)
-                            Text("\(summary.unrankedWins) / \(summary.unrankedLosses)")
-                                .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                                .foregroundStyle(Palette.textSecondary)
-                                .frame(width: 58, alignment: .trailing)
-                        }
-                        .padding(.vertical, 2)
+                        bracketRow(
+                            title: "未记段位",
+                            games: summary.unrankedGames,
+                            winRateText: DeckWinStats.percentText(summary.unrankedDecided > 0 ? Double(summary.unrankedWins) / Double(summary.unrankedDecided) : nil),
+                            recordText: "\(summary.unrankedWins) / \(summary.unrankedLosses)",
+                            active: false,
+                            winTint: Palette.textSecondary
+                        )
                     }
                 }
-                Text("统计范围：\(model.historyModeFilter.title) 模式下的全部卡组；主控制台的段位筛选会影响卡组胜率与历史列表。")
+
+                Divider().overlay(Color.white.opacity(0.06))
+
+                // 第三块：各职业里的卡组胜率（点击可筛选上方段位表）
+                HStack(spacing: 5) {
+                    Text(selectedClass == nil ? "各职业卡组胜率" : "「\(classTitle)」卡组胜率")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(Palette.textPrimary)
+                    if let deck = activeDeck {
+                        Text("已选：\(deck.deckName)")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(Palette.accentSoft)
+                            .lineLimit(1)
+                        Button("清除") { selectedDeckID = nil }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(Palette.textTertiary)
+                    }
+                    Spacer(minLength: 0)
+                    if !deckStats.isEmpty && activeDeck != nil {
+                        Text("再点一次卡组取消筛选")
+                            .font(.system(size: 9))
+                            .foregroundStyle(Palette.textTertiary)
+                    }
+                }
+
+                if deckStats.isEmpty {
+                    Text("当前筛选下还没有卡组记录。")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Palette.textTertiary)
+                } else {
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(spacing: 3) {
+                            ForEach(deckStats) { deck in
+                                deckStatRow(deck)
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 150)
+                }
+
+                Text("统计范围：\(model.historyModeFilter.title) 模式；点职业只看该职业，点卡组只统计这一副牌。主控制台的段位筛选会影响卡组胜率与历史列表。")
                     .font(.system(size: 9.5))
                     .foregroundStyle(Palette.textTertiary)
                     .lineSpacing(1)
             }
         }
+    }
+
+    private func bracketRow(title: String, games: Int, winRateText: String, recordText: String, active: Bool, winTint: Color) -> some View {
+        HStack(spacing: 4) {
+            Text(title)
+                .font(.system(size: 11, weight: active ? .semibold : .regular))
+                .foregroundStyle(active ? Palette.textPrimary : Palette.textTertiary)
+                .lineLimit(1)
+            if games > 0 {
+                Text("\(games) 场")
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(Palette.textTertiary)
+            }
+            Spacer(minLength: 0)
+            Text(winRateText)
+                .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                .foregroundStyle(games == 0 ? Palette.textTertiary : winTint)
+                .frame(width: 56, alignment: .trailing)
+            Text(recordText)
+                .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                .foregroundStyle(Palette.textSecondary)
+                .frame(width: 58, alignment: .trailing)
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func deckStatRow(_ deck: DeckClassWinStat) -> some View {
+        let selected = activeDeck?.id == deck.id
+        return Button {
+            selectedDeckID = selected ? nil : deck.id
+        } label: {
+            HStack(spacing: 6) {
+                ClassBadge(heroClass: deck.heroClass, size: 16)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(deck.deckName)
+                        .font(.system(size: 10.5, weight: selected ? .bold : .semibold))
+                        .foregroundStyle(selected ? Palette.textPrimary : Palette.textSecondary)
+                        .lineLimit(1)
+                    if let rank = deck.bestRank {
+                        Text("最高段位：\(rank.shortTitle)")
+                            .font(.system(size: 8.5, weight: .medium))
+                            .foregroundStyle(Palette.textTertiary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                Text("\(deck.games) 场")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(Palette.textTertiary)
+                Text(deck.winRateText)
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundStyle(deck.decisiveGames == 0 ? Palette.textTertiary : (deck.winRate ?? 0) >= 0.5 ? Palette.green : Palette.gold)
+                    .frame(width: 48, alignment: .trailing)
+                Text(deck.recordText)
+                    .font(.system(size: 9.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(Palette.textTertiary)
+                    .frame(width: 44, alignment: .trailing)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(selected ? Palette.accent.opacity(0.14) : Color(hex: 0x172132)))
+            .overlay(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .strokeBorder(selected ? Palette.accent.opacity(0.55) : Color(hex: 0x25334A), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func classChip(name: String, heroClass: HeroClass?, selected: Bool, games: Int, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if let heroClass {
+                    ClassBadge(heroClass: heroClass, size: 15)
+                } else {
+                    Image(systemName: "square.grid.2x2.fill")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(selected ? Palette.accentSoft : Palette.textTertiary)
+                }
+                Text(name)
+                    .font(.system(size: 10, weight: selected ? .bold : .semibold))
+                    .foregroundStyle(selected ? Palette.textPrimary : Palette.textSecondary)
+                    .lineLimit(1)
+                if games > 0 {
+                    Text("\(games)")
+                        .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(Palette.textTertiary)
+                }
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 22)
+            .background(
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(selected ? Palette.accent.opacity(0.20) : Color.clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .strokeBorder(selected ? Palette.accent.opacity(0.38) : Color(hex: 0x263349), lineWidth: 0.8)
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     private func rankChip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
