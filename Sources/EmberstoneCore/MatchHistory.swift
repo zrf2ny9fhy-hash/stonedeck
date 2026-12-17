@@ -28,6 +28,8 @@ public struct MatchRecord: Codable, Identifiable, Equatable, Sendable {
     public var formatRaw: String? = nil
     /// D2：记录本局时的天梯段位分段（手动选择的当前段位；旧记录 / 未选择时为 nil，不混入任何段位）
     public var rankBracketRaw: String? = nil
+    /// 记录本局时的精确段位（`platinum:9` / `legend:1234`；旧记录或未精确识别时为 nil）
+    public var rankPositionRaw: String? = nil
 
     public init(
         id: UUID = UUID(), date: Date = Date(), deckName: String,
@@ -36,7 +38,8 @@ public struct MatchRecord: Codable, Identifiable, Equatable, Sendable {
         opponentAccountID: String? = nil, gameID: String? = nil,
         startedAt: Date? = nil, endedAt: Date? = nil, localIsFirst: Bool? = nil,
         gameBuild: String? = nil, gameTypeRaw: String? = nil, formatRaw: String? = nil,
-        rankBracketRaw: String? = nil
+        rankBracketRaw: String? = nil,
+        rankPositionRaw: String? = nil
     ) {
         self.id = id
         self.date = date
@@ -57,6 +60,7 @@ public struct MatchRecord: Codable, Identifiable, Equatable, Sendable {
         self.gameTypeRaw = gameTypeRaw
         self.formatRaw = formatRaw
         self.rankBracketRaw = rankBracketRaw
+        self.rankPositionRaw = rankPositionRaw
     }
 
     public var heroClass: HeroClass { HeroClass(rawValue: heroClassRaw) ?? .neutral }
@@ -86,6 +90,15 @@ public struct MatchRecord: Codable, Identifiable, Equatable, Sendable {
     public var rankBracket: RankBracket? {
         guard let rankBracketRaw else { return nil }
         return RankBracket(rawValue: rankBracketRaw)
+    }
+    /// 本局记录的精确段位；旧记录 / 未精确识别时为 nil。
+    public var rankPosition: RankPosition? {
+        guard let rankPositionRaw else { return nil }
+        return RankPosition(encoded: rankPositionRaw)
+    }
+    /// 历史列表里展示的段位文本：优先精确段位（铂金 9），否则退回 6 段分组简称。
+    public var rankDisplayText: String? {
+        rankPosition?.title ?? rankBracket?.shortTitle
     }
 
     public var resultText: String {

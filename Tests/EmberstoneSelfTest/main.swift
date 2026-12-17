@@ -67,6 +67,7 @@ let checks: [(String, () throws -> Void)] = [
     ("randomCastGlobalEffect", CoreChecks.randomCastGlobalEffect),
     ("arenaRotationCardPool", CoreChecks.arenaRotationCardPool),
     ("formatPoolsAreIndependent", CoreChecks.formatPoolsAreIndependent),
+    ("rankPositionModel", CoreChecks.rankPositionModel),
     ("realLogSmoke", CoreChecks.realLogSmoke),
 ]
 var failedChecks: [String] = []

@@ -1,5 +1,7 @@
 import AppKit
+import CoreGraphics
 import Foundation
+import ImageIO
 import EmberstoneCore
 
 @main
@@ -8,6 +10,38 @@ struct EmberstoneMain {
     static func main() {
         let arguments = CommandLine.arguments
 
+        if arguments.contains("--rank-capture") {
+            // 调试：直接走应用内的 ScreenCaptureKit 抓炉石窗口并识别段位。
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            Task { @MainActor in
+                let guess = await RankMedalCamera.captureAndRecognize()
+                if let g = guess {
+                    print("RANK CAPTURE: \(g.position.title) (\(g.position.bracket.title)) digitConf=\(String(format: "%.3f", g.digitConfidence)) leagueConf=\(String(format: "%.2f", g.leagueConfidence))")
+                } else {
+                    print("RANK CAPTURE: nil")
+                }
+                exit(0)
+            }
+            RunLoop.main.run()
+        }
+        if let index = arguments.firstIndex(of: "--rank-probe"), index + 1 < arguments.count {
+            // 调试：对一张炉石窗口截图（PNG）运行屏幕段位识别，打印结果。
+            let path = arguments[index + 1]
+            if let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+               let image = CGImageSourceCreateImageAtIndex(src, 0, nil) {
+                let w = image.width, h = image.height
+                var buf = [UInt8](repeating: 0, count: w * h * 4)
+                let cs = CGColorSpaceCreateDeviceRGB()
+                if let ctx = CGContext(data: &buf, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+                    ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+                    print("RANK PROBE \(w)x\(h): " + RankMedalRecognizer.describe(rgba: buf, width: w, height: h))
+                }
+            } else {
+                print("RANK PROBE: 无法读取图片 \(path)")
+            }
+            exit(0)
+        }
         if let index = arguments.firstIndex(of: "--snapshot"), index + 1 < arguments.count {
             SnapshotRenderer.run(outputDir: arguments[index + 1])
             exit(0)

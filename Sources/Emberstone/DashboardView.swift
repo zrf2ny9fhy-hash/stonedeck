@@ -960,6 +960,8 @@ struct RankBracketCard: View {
     let openDeckDetail: (DeckDetailTarget) -> Void
 
     @State private var selectedClassRaw: String?
+    @State private var showLegendInput = false
+    @State private var legendText = ""
     /// 截图预览用：强制选中某个职业（普通使用保持 nil，默认选该段位场次最多的职业）。
     var previewClass: HeroClass? = nil
 
@@ -991,7 +993,7 @@ struct RankBracketCard: View {
             "记录胜率",
             icon: "chart.bar.doc.horizontal",
             trailing: {
-                Text("段位：\(bracket.title)")
+                Text(model.currentRankPosition.map { "当前段位：\($0.title)" } ?? "段位：\(bracket.title)")
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(Palette.gold)
                     .lineLimit(1)
@@ -1003,6 +1005,9 @@ struct RankBracketCard: View {
                     .font(.system(size: 10))
                     .foregroundStyle(Palette.textTertiary)
                     .lineSpacing(1)
+
+                // 当前精确段位（开机屏识别 / 手动选择）+ 重新识别按钮
+                currentRankRow
 
                 // 第一行：全部炉石职业
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 6), spacing: 3) {
@@ -1153,6 +1158,104 @@ struct RankBracketCard: View {
                     .foregroundStyle(Palette.textTertiary)
                     .lineSpacing(1)
             }
+        }
+    }
+
+    /// 当前精确段位行：显示「铂金 9」这类具体段位，可手动选择或立即识别屏幕。
+    private var currentRankRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text("当前段位")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Palette.textSecondary)
+                    .fixedSize()
+                Menu {
+                    ForEach(RankLeague.ordered.filter { $0.hasTiers }) { league in
+                        Menu(league.title) {
+                            ForEach(Array((1...10).reversed()), id: \.self) { tier in
+                                Button {
+                                    model.selectRankPosition(RankPosition(league: league, tier: tier), source: .manual)
+                                } label: {
+                                    if model.currentRankPosition == RankPosition(league: league, tier: tier) {
+                                        Label("\(league.title) \(tier)", systemImage: "checkmark")
+                                    } else {
+                                        Text("\(league.title) \(tier)")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Divider()
+                    Button("传说名次…") {
+                        legendText = "\(model.currentRankPosition?.legendRank ?? 1000)"
+                        showLegendInput = true
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "medal.fill")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Palette.gold)
+                        Text(model.currentRankPosition?.title ?? "未设置（仅按 \(bracket.title) 分组）")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Palette.textPrimary)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(Palette.textTertiary)
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 26)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x0E1522)))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .strokeBorder(Palette.gold.opacity(0.38), lineWidth: 1)
+                    )
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    model.requestRankRescan()
+                } label: {
+                    Label("识别屏幕", systemImage: "viewfinder")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Palette.accentSoft)
+                        .padding(.horizontal, 8)
+                        .frame(height: 26)
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Palette.accent.opacity(0.16)))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .strokeBorder(Palette.accent.opacity(0.34), lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .help("读取炉石窗口左下角的段位徽章（需要屏幕录制权限）")
+            }
+            if let status = model.rankDetectionStatus {
+                Text(status)
+                    .font(.system(size: 9))
+                    .foregroundStyle(status.contains("未能") || status.contains("需要") ? Palette.gold : Palette.textTertiary)
+                    .lineSpacing(1)
+            } else {
+                Text("天梯开局会自动识别屏幕左下角的段位徽章（如「铂金 9」），并归入对应的 6 段分组；识别不到时可手动选择。")
+                    .font(.system(size: 9))
+                    .foregroundStyle(Palette.textTertiary)
+                    .lineSpacing(1)
+            }
+        }
+        .alert("输入传说名次", isPresented: $showLegendInput) {
+            TextField("名次（如 1234）", text: $legendText)
+            Button("确定") {
+                let trimmed = legendText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let n = Int(trimmed), n >= 1 {
+                    model.selectRankPosition(RankPosition(legendRank: n), source: .manual)
+                }
+            }
+            Button("取消", role: .cancel) { }
+        } message: {
+            Text("传说名次决定所属胜率分段：500 名以内 / 500–5000 / 5000–10000 / 10000 开外。")
         }
     }
 
@@ -1584,7 +1687,7 @@ struct HistoryRow: View {
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(Palette.textPrimary)
                     .lineLimit(1)
-                Text("\(record.deckName)\(record.playMode.map { " · \($0.shortName)" } ?? "")\(record.rankBracket.map { " · \($0.shortTitle)" } ?? "") · \(formatDateTime(record.date))")
+                Text("\(record.deckName)\(record.playMode.map { " · \($0.shortName)" } ?? "")\(record.rankDisplayText.map { " · \($0)" } ?? "") · \(formatDateTime(record.date))")
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)

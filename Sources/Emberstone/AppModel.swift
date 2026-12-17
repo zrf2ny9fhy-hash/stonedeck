@@ -294,6 +294,27 @@ final class AppModel: ObservableObject {
             }
         }
     }
+    /// 当前精确段位（联赛 + 级数 / 传说名次）：来自屏幕识别或手动设置；nil = 只知道 6 段分组。
+    @Published var currentRankPosition: RankPosition? {
+        didSet {
+            guard oldValue != currentRankPosition else { return }
+            if !isPreview {
+                if let encoded = currentRankPosition?.encoded {
+                    UserDefaults.standard.set(encoded, forKey: "currentRankPosition")
+                } else {
+                    UserDefaults.standard.removeObject(forKey: "currentRankPosition")
+                }
+            }
+        }
+    }
+    /// 当前精确段位的来源（屏幕识别 / 手动）。
+    @Published private(set) var rankPositionSource: RankPositionSource?
+    /// 自动识别段位的状态文案（界面展示，不写盘）。
+    @Published var rankDetectionStatus: String?
+    /// 屏幕识别请求信号：Watcher 监听它做一次立即重试（控制台「识别屏幕」按钮）。
+    @Published private(set) var rankRescanNonce: Int = 0
+    /// 手动改段位时记下当时的对局 token：这一局不再被自动识别覆盖。
+    private var manualRankGameToken: String?
     /// 主控制台历史/胜率统计的段位筛选；nil = 全部段位。
     @Published var historyRankFilter: RankBracket? {
         didSet {
@@ -327,6 +348,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var activeOpponentPlanID: UUID?
     /// 本局开始时锁定的记录段位（仅天梯对局有值；非天梯为 nil）。换段位不会改写已经在打的这一局。
     @Published private(set) var currentGameRankBracket: RankBracket?
+    /// 本局开始时锁定的精确段位（用于悬浮窗显示「铂金9」与历史记录精确段位）。
+    @Published private(set) var currentGameRankPosition: RankPosition?
     private var gameRankBracketToken: String?
     /// 当前对局正用于补全牌库的自动学习卡组（若用了的话）
     @Published private(set) var usingLearnedDeckID: UUID?
@@ -441,7 +464,10 @@ final class AppModel: ObservableObject {
            let filter = HistoryModeFilter(rawValue: raw) {
             historyModeFilter = filter
         }
-        if let raw = defaults.string(forKey: "currentRankBracket"), let bracket = RankBracket(rawValue: raw) {
+        if let raw = defaults.string(forKey: "currentRankPosition"), let pos = RankPosition(encoded: raw) {
+            currentRankPosition = pos
+            currentRankBracket = pos.bracket
+        } else if let raw = defaults.string(forKey: "currentRankBracket"), let bracket = RankBracket(rawValue: raw) {
             currentRankBracket = bracket
         } else {
             // 新界面固定显示 6 个段位选项；未选择过时默认从最低段位开始，避免出现「空段位」。
@@ -628,6 +654,7 @@ final class AppModel: ObservableObject {
         if currentDeckKey != nil { currentDeckKey = nil }
         gameRankBracketToken = nil
         if currentGameRankBracket != nil { currentGameRankBracket = nil }
+        if currentGameRankPosition != nil { currentGameRankPosition = nil }
         if !isDemoRunning, overlayDismissedThisGame { overlayDismissedThisGame = false }
         if showLastDeckPreview, !isDemoRunning, let fallbackDeck {
             previewDeck = fallbackDeck
@@ -1542,9 +1569,53 @@ final class AppModel: ObservableObject {
     }
 
     /// D2：切换段位。既是之后新对局的记录段位，也是主控制台统计/卡组详情的段位筛选。
+    /// 若当前精确段位（如「铂金 9」）不属于所选分段，则清除精确段位，只保留 6 段分组。
     func selectRankBracket(_ bracket: RankBracket) {
         currentRankBracket = bracket
+        if let pos = currentRankPosition, pos.bracket != bracket {
+            currentRankPosition = nil
+            rankPositionSource = nil
+            rankDetectionStatus = nil
+        }
         historyRankFilter = bracket
+    }
+
+    /// 设置精确段位（手动选择或屏幕识别结果），并同步 6 段分组与统计筛选。
+    func selectRankPosition(_ position: RankPosition, source: RankPositionSource) {
+        currentRankPosition = position
+        currentRankBracket = position.bracket
+        rankPositionSource = source
+        historyRankFilter = position.bracket
+        rankDetectionStatus = source == .screen
+            ? "屏幕识别：\(position.title)（\(position.bracket.title)）"
+            : "手动设置：\(position.title)（\(position.bracket.title)）"
+        let token = snapshot?.gameCreatedToken ?? ""
+        if source == .manual, !token.isEmpty { manualRankGameToken = token }
+        // 正在打的天梯对局立即应用新段位（悬浮窗徽章与结算记录都用它）。
+        if let snap = snapshot, snap.phase != .ended, !token.isEmpty,
+           RankBracket.isRankedLadder(gameTypeRaw: snap.gameTypeRaw, mode: snap.mode),
+           gameRankBracketToken == token {
+            currentGameRankPosition = position
+            currentGameRankBracket = position.bracket
+        }
+    }
+
+    /// Watcher 在开局后自动识别到段位时调用。
+    func applyScreenDetectedRank(_ position: RankPosition) {
+        selectRankPosition(position, source: .screen)
+    }
+
+    /// 控制台「识别屏幕」按钮：请求 Watcher 立即重新识别一次。
+    func requestRankRescan() {
+        manualRankGameToken = nil
+        rankDetectionStatus = "正在识别屏幕上的段位徽章…"
+        rankRescanNonce &+= 1
+    }
+
+    /// 当前这一局是否已被用户手动改过段位（自动识别不再覆盖）。
+    func isManualRankLockedForCurrentGame() -> Bool {
+        let token = snapshot?.gameCreatedToken ?? ""
+        return !token.isEmpty && manualRankGameToken == token
     }
 
     /// 段位卡片：某职业在指定段位下的总胜率与各卡组胜率（只统计当前模式筛选内的对局）。
@@ -1712,6 +1783,19 @@ final class AppModel: ObservableObject {
     /// 预览/截图用：直接设置悬浮窗显示的当前记录段位。
     func setPreviewGameRankBracket(_ bracket: RankBracket?) {
         currentGameRankBracket = bracket
+        if let bracket {
+            currentRankBracket = bracket
+        }
+    }
+
+    /// 预览/截图用：直接设置精密段位（不写盘）。
+    func setPreviewGameRankPosition(_ position: RankPosition?) {
+        currentGameRankPosition = position
+        currentGameRankBracket = position?.bracket
+        if let position {
+            currentRankPosition = position
+            currentRankBracket = position.bracket
+        }
     }
 
     // MARK: - Deck management
@@ -1966,8 +2050,10 @@ final class AppModel: ObservableObject {
         guard !token.isEmpty else { return }
         if gameRankBracketToken != token {
             gameRankBracketToken = token
-            let bracket = RankBracket.isRankedLadder(gameTypeRaw: snap.gameTypeRaw, mode: snap.mode) ? currentRankBracket : nil
-            currentGameRankBracket = bracket
+            let ranked = RankBracket.isRankedLadder(gameTypeRaw: snap.gameTypeRaw, mode: snap.mode)
+            let pos = ranked ? currentRankPosition : nil
+            currentGameRankPosition = pos
+            currentGameRankBracket = ranked ? (pos?.bracket ?? currentRankBracket) : nil
         }
     }
 
@@ -1975,8 +2061,19 @@ final class AppModel: ObservableObject {
     private func rankBracketForRecord(_ snap: GameSnapshot) -> RankBracket? {
         guard RankBracket.isRankedLadder(gameTypeRaw: snap.gameTypeRaw, mode: snap.mode) else { return nil }
         let token = snap.gameCreatedToken
-        if !token.isEmpty, gameRankBracketToken == token, let locked = currentGameRankBracket { return locked }
-        return currentRankBracket
+        if !token.isEmpty, gameRankBracketToken == token {
+            if let pos = currentGameRankPosition { return pos.bracket }
+            if let locked = currentGameRankBracket { return locked }
+        }
+        return rankPositionForRecord(snap)?.bracket ?? currentRankBracket
+    }
+
+    /// 结算时写入历史的精确段位（旧逻辑 / 未精确设置时为 nil）。
+    private func rankPositionForRecord(_ snap: GameSnapshot) -> RankPosition? {
+        guard RankBracket.isRankedLadder(gameTypeRaw: snap.gameTypeRaw, mode: snap.mode) else { return nil }
+        let token = snap.gameCreatedToken
+        if !token.isEmpty, gameRankBracketToken == token, let locked = currentGameRankPosition { return locked }
+        return currentRankPosition
     }
 
     private func recordMatch(_ snap: GameSnapshot) {
@@ -1999,7 +2096,8 @@ final class AppModel: ObservableObject {
             gameBuild: snap.buildNumberRaw,
             gameTypeRaw: snap.gameTypeRaw,
             formatRaw: snap.formatTypeRaw,
-            rankBracketRaw: rankBracketForRecord(snap)?.rawValue
+            rankBracketRaw: rankBracketForRecord(snap)?.rawValue,
+            rankPositionRaw: rankPositionForRecord(snap)?.encoded
         )
         let fingerprint = record.legacyDedupeKey
         let token = snap.gameCreatedToken

@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var effectsController: GlobalEffectsPanelController?
     private var deckSelectionWatcher: DeckSelectionWatcher?
     private var cardHoverWatcher: CardHoverWatcher?
+    private var rankMedalWatcher: RankMedalWatcher?
     private var dashboardController: DashboardWindowController?
     private var quitKeyMonitor: Any?
 
@@ -41,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // 首次提示结束后再启动屏幕跟随，避免首次提示与屏幕录制授权弹窗叠在一起。
         deckSelectionWatcher = DeckSelectionWatcher(model: model)
         cardHoverWatcher = CardHoverWatcher(model: model)
+        rankMedalWatcher = RankMedalWatcher(model: model)
         // 由启动参数主动请求一次屏幕录制（正常使用仍只走控制台按钮，不自动弹）。
         if args.contains("--request-screen") {
             model.requestScreenCaptureAuthorization()
@@ -207,13 +209,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(toggleEffects)
 
         // 记录段位快捷切换：只影响之后开始的天梯对局，非天梯对局不记段位。
-        let rankRoot = NSMenuItem(title: "记录段位：\(model.currentRankBracket?.title ?? "未设置")", action: nil, keyEquivalent: "")
+        let rankTitle = model.currentRankPosition?.titledWithBracket ?? model.currentRankBracket?.title ?? "未设置"
+        let rankRoot = NSMenuItem(title: "记录段位：\(rankTitle)", action: nil, keyEquivalent: "")
         let rankMenu = NSMenu()
+        if let pos = model.currentRankPosition {
+            let info = NSMenuItem(title: "当前精确段位：\(pos.title)", action: nil, keyEquivalent: "")
+            info.isEnabled = false
+            rankMenu.addItem(info)
+            rankMenu.addItem(.separator())
+        }
         for bracket in RankBracket.ordered {
             let item = NSMenuItem(title: bracket.title, action: #selector(selectRankBracket(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = bracket.rawValue
-            item.state = model.currentRankBracket == bracket ? .on : .off
+            item.state = (model.currentRankPosition?.bracket ?? model.currentRankBracket) == bracket ? .on : .off
             rankMenu.addItem(item)
         }
         rankRoot.submenu = rankMenu

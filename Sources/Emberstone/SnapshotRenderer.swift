@@ -78,7 +78,7 @@ enum SnapshotRenderer {
             overlayModel.autoDetectedDeckID = snap == nil ? nil : script.deck.id
             overlayModel.autoDetectedMatchedCount = 30
             overlayModel.autoDetectedEvidenceCount = 30
-            overlayModel.setPreviewGameRankBracket(.diamond5ToLegend)
+            overlayModel.setPreviewGameRankPosition(RankPosition(league: .diamond, tier: 3))
         }
 
         func renderPanels(_ prefix: String) {
@@ -214,8 +214,8 @@ enum SnapshotRenderer {
         let now = Date()
         let reportKey = dashModel.deckKey(for: script.deck)
         let history: [MatchRecord] = [
-            MatchRecord(date: now.addingTimeInterval(-3600 * 2), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "MAGE", resultRaw: "win", turns: 21, modeRaw: PlayMode.standard.rawValue, deckKey: reportKey, rankBracketRaw: RankBracket.diamond5ToLegend.rawValue),
-            MatchRecord(date: now.addingTimeInterval(-3600 * 5), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "WARLOCK", resultRaw: "loss", turns: 9, modeRaw: PlayMode.wild.rawValue, deckKey: reportKey, rankBracketRaw: RankBracket.belowDiamond5.rawValue),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 2), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "MAGE", resultRaw: "win", turns: 21, modeRaw: PlayMode.standard.rawValue, deckKey: reportKey, rankBracketRaw: RankBracket.diamond5ToLegend.rawValue, rankPositionRaw: RankPosition(league: .diamond, tier: 2).encoded),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 5), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "WARLOCK", resultRaw: "loss", turns: 9, modeRaw: PlayMode.wild.rawValue, deckKey: reportKey, rankBracketRaw: RankBracket.belowDiamond5.rawValue, rankPositionRaw: RankPosition(league: .platinum, tier: 9).encoded),
             MatchRecord(date: now.addingTimeInterval(-3600 * 26), deckName: "牧师卡组", heroClassRaw: "PRIEST", opponentClassRaw: "WARRIOR", resultRaw: "win", turns: 14, modeRaw: PlayMode.arena.rawValue),
             MatchRecord(date: now.addingTimeInterval(-3600 * 30), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "DRUID", resultRaw: "win", turns: 11, modeRaw: PlayMode.standard.rawValue, deckKey: reportKey, rankBracketRaw: RankBracket.legend5000To500.rawValue),
             MatchRecord(date: now.addingTimeInterval(-3600 * 34), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "ROGUE", resultRaw: "loss", turns: 13, modeRaw: PlayMode.standard.rawValue, deckKey: reportKey, rankBracketRaw: RankBracket.legend5000To500.rawValue),
@@ -248,7 +248,7 @@ enum SnapshotRenderer {
         let planCard = OpponentPlanCard(model: dashModel)
         render(planCard, size: CGSize(width: 600, height: max(220, fittingHeight(planCard, width: 600))), name: "opponent_plan_card", dir: dir)
         // D2：段位分段卡片预览（当前段位 + 各段位胜率）
-        dashModel.selectRankBracket(.diamond5ToLegend)
+        dashModel.selectRankPosition(RankPosition(league: .diamond, tier: 2), source: .screen)
         let rankCard = RankBracketCard(model: dashModel, openDeckDetail: { _ in }, previewClass: .paladin)
         render(rankCard, size: CGSize(width: 340, height: max(260, fittingHeight(rankCard, width: 340))), name: "rank_brackets", dir: dir)
         // 历史记录卡组详情（本机没有卡表）：总胜率 + 对阵全职业

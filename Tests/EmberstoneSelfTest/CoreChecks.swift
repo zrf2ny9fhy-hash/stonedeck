@@ -1,4 +1,6 @@
 import Foundation
+import CoreGraphics
+import CoreText
 @testable import EmberstoneCore
 
 enum CoreChecks {
@@ -3521,6 +3523,116 @@ extension CoreChecks {
     }
 
     /// 用真实的 Power.log 做冒烟测试：EMBER_REAL_LOG=/path/to/Power.log swift run EmberstoneSelfTest
+
+    // MARK: - 精确段位（屏幕识别 + 手动设置）
+
+    static func rankPositionModel() throws {
+        // 具体段位 → 6 段分组的映射
+        let platinum9 = RankPosition(league: .platinum, tier: 9)
+        expect(platinum9.title == "铂金 9", "铂金 9 的显示名")
+        expect(platinum9.tinyTitle == "铂金9", "悬浮窗短标签")
+        expect(platinum9.bracket == .belowDiamond5, "铂金属于钻五以下")
+        expect(platinum9.titledWithBracket == "铂金 9（钻五以下）")
+        expect(platinum9.encoded == "platinum:9")
+        expect(RankPosition(encoded: "platinum:9") == platinum9, "持久化字符串往返")
+        expect(RankPosition(encoded: "platinum:0") == nil && RankPosition(encoded: "platinum:11") == nil, "非法级数被拒绝")
+        expect(RankPosition(encoded: "unknown:3") == nil)
+        expect(RankPosition(league: .bronze, tier: 10).bracket == .belowDiamond5)
+        expect(RankPosition(league: .silver, tier: 1).bracket == .belowDiamond5)
+        expect(RankPosition(league: .gold, tier: 5).bracket == .belowDiamond5)
+        expect(RankPosition(league: .diamond, tier: 10).bracket == .belowDiamond5)
+        expect(RankPosition(league: .diamond, tier: 6).bracket == .belowDiamond5)
+        expect(RankPosition(league: .diamond, tier: 5).bracket == .diamond5ToLegend, "钻 5 起属于钻五到传说")
+        expect(RankPosition(league: .diamond, tier: 1).bracket == .diamond5ToLegend)
+        expect(RankPosition(league: .diamond, tier: 1).title == "钻石 1")
+
+        // 传说名次分段边界
+        expect(RankPosition(legendRank: 1).bracket == .legendTop500)
+        expect(RankPosition(legendRank: 500).bracket == .legendTop500, "500 名以内含 500")
+        expect(RankPosition(legendRank: 501).bracket == .legend5000To500)
+        expect(RankPosition(legendRank: 5000).bracket == .legend5000To500, "5000 归 500–5000")
+        expect(RankPosition(legendRank: 5001).bracket == .legend10000To5000)
+        expect(RankPosition(legendRank: 10000).bracket == .legend10000To5000, "10000 归 5000–10000")
+        expect(RankPosition(legendRank: 10001).bracket == .legendOutside10000, "10000 开外")
+        expect(RankPosition(legendRank: 1234).title == "传说 1234")
+        expect(RankPosition(legendRank: 1234).tinyTitle == "传1234")
+        expect(RankPosition(legendRank: 1234).encoded == "legend:1234")
+        expect(RankPosition(encoded: "legend:1234") == RankPosition(legendRank: 1234))
+        expect(RankLeague.ordered.filter { $0.hasTiers }.map(\.title) == ["青铜", "白银", "黄金", "铂金", "钻石"])
+        expect(RankLeague.legend.hasTiers == false)
+
+        // 旧历史 JSON（没有 rankPositionRaw 字段）仍可解析，且 rankDisplayText 退回 6 段简称
+        let legacyJSON = """
+        [{"id":"11111111-1111-1111-1111-111111111111","date":"1970-01-01T00:00:00Z","deckName":"报告骑","heroClassRaw":"PALADIN","opponentClassRaw":"MAGE","resultRaw":"win","turns":9,"rankBracketRaw":"below_diamond5"}]
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let legacy = try decoder.decode([MatchRecord].self, from: Data(legacyJSON.utf8))
+        expect(legacy.count == 1 && legacy[0].rankPositionRaw == nil, "旧记录没有精确段位字段")
+        expect(legacy[0].rankDisplayText == "钻五以下", "旧记录退回 6 段简称")
+
+        // 新记录：rankPositionRaw 往返，显示优先精确段位
+        let rec = MatchRecord(
+            date: Date(timeIntervalSince1970: 0), deckName: "报告骑", heroClassRaw: "PALADIN",
+            opponentClassRaw: "MAGE", resultRaw: "win", turns: 9,
+            rankBracketRaw: RankBracket.belowDiamond5.rawValue, rankPositionRaw: platinum9.encoded
+        )
+        expect(rec.rankPosition == platinum9 && rec.rankDisplayText == "铂金 9", "新记录显示精确段位")
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(rec)
+        let back = try decoder.decode(MatchRecord.self, from: data)
+        expect(back.rankPosition == platinum9, "精确段位 JSON 往返")
+
+        // 屏幕识别：合成一张炉石窗口尺寸的徽章图，验证数字（含 10）与联赛颜色
+        expectSyntheticBadge(digit: "9", league: .platinum, color: (0.53, 0.50, 0.45))
+        expectSyntheticBadge(digit: "10", league: .platinum, color: (0.53, 0.50, 0.45))
+        expectSyntheticBadge(digit: "1", league: .gold, color: (0.80, 0.64, 0.22))
+        expectSyntheticBadge(digit: "4", league: .diamond, color: (0.48, 0.32, 0.72))
+        expectSyntheticBadge(digit: "7", league: .bronze, color: (0.55, 0.33, 0.18))
+        expectSyntheticBadge(digit: "2", league: .silver, color: (0.60, 0.64, 0.70))
+        expect(RankMedalRecognizer.recognize(rgba: [UInt8](repeating: 0, count: 100 * 100 * 4), width: 100, height: 100) == nil, "无效/过小图片不崩溃且返回 nil")
+    }
+
+    private static func expectSyntheticBadge(digit: String, league: RankLeague, color: (CGFloat, CGFloat, CGFloat)) {
+        let W = 1600, H = 940
+        var buf = [UInt8](repeating: 0, count: W * H * 4)
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: &buf, width: W, height: H, bitsPerComponent: 8, bytesPerRow: W * 4,
+            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { fail("无法创建合成测试图"); return }
+        ctx.setFillColor(red: 0.07, green: 0.08, blue: 0.12, alpha: 1)
+        ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
+        let digitH: CGFloat = 17
+        let cx: CGFloat = CGFloat(W) * 0.027
+        let cy: CGFloat = CGFloat(H) * (1 - 0.893)   // CG 坐标（原点左下）
+        // 徽章翼片（联赛颜色）
+        ctx.setFillColor(red: color.0, green: color.1, blue: color.2, alpha: 1)
+        ctx.fillEllipse(in: CGRect(x: cx - digitH * 1.45, y: cy - digitH * 0.95, width: digitH * 2.9, height: digitH * 1.9))
+        // 灰白色盾面（亮度低于白字阈值，避免与数字连成一片）
+        ctx.setFillColor(red: 0.66, green: 0.64, blue: 0.60, alpha: 1)
+        ctx.fillEllipse(in: CGRect(x: cx - digitH * 0.85, y: cy - digitH * 0.85, width: digitH * 1.7, height: digitH * 1.7))
+        // 白字数字
+        let font = CTFontCreateWithName("ArialRoundedMTBold" as CFString, 26, nil)
+        let attr = NSAttributedString(string: digit, attributes: [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1),
+        ])
+        let line = CTLineCreateWithAttributedString(attr)
+        let bounds = CTLineGetImageBounds(line, ctx)
+        ctx.textPosition = CGPoint(x: cx - bounds.width / 2 - bounds.minX, y: cy - bounds.height / 2 - bounds.minY)
+        CTLineDraw(line, ctx)
+        // 清掉 alpha 通道为 0 的不透明外区域（预乘 last：RGB 已是不透明色，无需处理）
+        if let res = RankMedalRecognizer.recognize(rgba: buf, width: W, height: H) {
+            expect(res.league == league, "合成徽章 \(digit) 联赛应为 \(league.title)，实际 \(res.league.title)")
+            expect(res.number == (Int(digit) ?? 0), "合成徽章数字应为 \(digit)，实际 \(res.number)")
+            expect(res.digitConfidence >= 0.62, "合成徽章 \(digit) 数字置信度 \(res.digitConfidence)")
+        } else {
+            fail("合成徽章 \(digit)/\(league.title) 未识别")
+        }
+    }
+
     static func realLogSmoke() throws {
         guard let path = ProcessInfo.processInfo.environment["EMBER_REAL_LOG"], !path.isEmpty else { return }
         let text = try String(contentsOfFile: path, encoding: .utf8)

@@ -8,7 +8,7 @@ cd "$ROOT"
 
 PRODUCT_NAME="stonedeck"
 APP_NAME="stonedeck"
-VERSION="1.18.0"
+VERSION="1.19.0"
 APP="dist/${APP_NAME}.app"
 BUILD_FLAGS=(--disable-sandbox)
 
@@ -100,7 +100,7 @@ if [ -z "$SIGN_IDENTITY" ]; then
     fi
 fi
 if [ -n "$SIGN_IDENTITY" ]; then
-    echo "==> 签名（$SIGN_IDENTITY）"
+    echo "==> 签名（${SIGN_IDENTITY}）"
     codesign --force --deep --sign "$SIGN_IDENTITY" --identifier app.emberstone.mac "$APP" >/dev/null
 else
     if [ "${ALLOW_ADHOC:-0}" = "1" ]; then
