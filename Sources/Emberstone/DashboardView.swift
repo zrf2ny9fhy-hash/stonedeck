@@ -9,7 +9,6 @@ struct DashboardView: View {
     @State private var importText: String = ""
     @State private var importName: String = ""
     @State private var feedback: ImportFeedback?
-    @State private var deckDetailTarget: DeckDetailTarget?
 
     var body: some View {
         ZStack {
@@ -25,10 +24,10 @@ struct DashboardView: View {
                                 importText: $importText,
                                 importName: $importName,
                                 feedback: $feedback,
-                                openDeckDetail: { deckDetailTarget = .imported($0) }
+                                openDeckDetail: { openDeckDetail(.imported($0)) }
                             )
                             OpponentPlanCard(model: model)
-                            CollectionDecksCard(model: model, openDeckDetail: { deckDetailTarget = .collection($0) })
+                            CollectionDecksCard(model: model, openDeckDetail: { openDeckDetail(.collection($0)) })
                             LearnedDecksCard(model: model)
                             ReplaySessionsCard(model: model)
                         }
@@ -37,7 +36,7 @@ struct DashboardView: View {
                         VStack(spacing: 14) {
                             OverlayControlCard(model: model)
                             CardDatabaseCard(model: model)
-                            RankBracketCard(model: model, openDeckDetail: { deckDetailTarget = $0 })
+                            RankBracketCard(model: model, openDeckDetail: { openDeckDetail($0) })
                             if !model.history.isEmpty {
                                 PlaystyleProfileCard(model: model)
                             }
@@ -58,9 +57,11 @@ struct DashboardView: View {
         .frame(minWidth: 860, minHeight: 620)
         .environment(\.colorScheme, .dark)
         .preferredColorScheme(.dark)
-        .sheet(item: $deckDetailTarget) { target in
-            DeckDetailView(model: model, target: target)
-        }
+    }
+
+    /// 卡组详情以独立 macOS 窗口打开（与主控制台同一套窗口外观和左上角红黄绿按钮）。
+    private func openDeckDetail(_ target: DeckDetailTarget) {
+        DeckDetailWindowManager.shared.show(model: model, target: target)
     }
 }
 

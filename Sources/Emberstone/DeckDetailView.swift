@@ -152,7 +152,6 @@ struct DeckDetailView: View {
         ZStack {
             DashboardBackground()
             VStack(spacing: 10) {
-                topBar
                 header
                 codeBar
                 if !isHistoryOnly { variantBar }
@@ -169,44 +168,15 @@ struct DeckDetailView: View {
                 }
             }
             .padding(.horizontal, 18)
-            .padding(.top, 12)
-            .padding(.bottom, 16)
+            .padding(.top, 30)
+            .padding(.bottom, 14)
         }
-        .frame(width: 960, height: 700)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .environment(\.colorScheme, .dark)
         .preferredColorScheme(.dark)
         .onDisappear {
             copyReset?.cancel()
             copyReset = nil
-        }
-    }
-
-    // MARK: - Top bar
-
-    private var topBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "rectangle.stack.fill")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(Palette.accentSoft)
-            Text("卡组详情")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(Palette.textSecondary)
-            Spacer(minLength: 0)
-            Button {
-                dismiss()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .heavy))
-                    Text("关闭")
-                        .font(.system(size: 11, weight: .semibold))
-                }
-                .foregroundStyle(Palette.textSecondary)
-                .padding(.horizontal, 8)
-                .frame(height: 24)
-                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: 0x1B2538)))
-            }
-            .buttonStyle(.plain)
         }
     }
 
