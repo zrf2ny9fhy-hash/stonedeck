@@ -34,6 +34,7 @@ struct ArenaWinEmblemView: View {
                 .offset(y: height * 0.045)
         }
         .frame(width: width, height: height)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("竞技场 \(wins) 胜"))
     }
 }
@@ -64,45 +65,6 @@ struct ArenaLossPips: View {
             }
         }
         .accessibilityLabel(Text("竞技场 \(clampedLosses) 负"))
-    }
-}
-
-/// 主控制台「竞技场战绩」顶部的胜场面板，按炉石竞技场画面排布：
-/// 「当前游戏胜场」→ 金色翅膀大数字 → 「失败：」→ 三个负场方格。
-struct ArenaScorePanel: View {
-    let wins: Int
-    let losses: Int
-    let isCurrent: Bool
-
-    var body: some View {
-        VStack(spacing: 4) {
-            Text(isCurrent ? "当前游戏胜场" : "最近一轮胜场")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Color(hex: 0xFFE9C1))
-                .shadow(color: .black.opacity(0.75), radius: 1, y: 1)
-            ArenaWinEmblemView(wins: wins, width: 118)
-            Text("失败：")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(Color(hex: 0xFFE9C1))
-                .shadow(color: .black.opacity(0.75), radius: 1, y: 1)
-            ArenaLossPips(losses: losses, boxSize: 20, spacing: 4)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 9)
-        .background(
-            LinearGradient(
-                colors: [Color(hex: 0x431C20), Color(hex: 0x261317)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(Color(hex: 0x6A3A30), lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text("\(isCurrent ? "当前游戏" : "最近一轮")竞技场 \(wins) 胜 \(losses) 负"))
     }
 }
 

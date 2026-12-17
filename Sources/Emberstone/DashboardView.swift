@@ -1540,10 +1540,6 @@ struct ArenaRunsCard: View {
         ArenaRunBuilder.build(from: model.history)
     }
 
-    private var featuredRun: ArenaRun? {
-        runs.first(where: { !$0.isClosed }) ?? runs.first
-    }
-
     var body: some View {
         CardShell(
             "竞技场战绩",
@@ -1555,9 +1551,6 @@ struct ArenaRunsCard: View {
             }
         ) {
             VStack(alignment: .leading, spacing: 7) {
-                if let featuredRun {
-                    ArenaScorePanel(wins: featuredRun.wins, losses: featuredRun.losses, isCurrent: !featuredRun.isClosed)
-                }
                 Text("每轮按竞技场套牌分组；3 负或 12 胜后开始下一轮。点任意一轮打开本轮详情：套牌牌表、对阵全职业胜率与详细对局记录。记录为本地推断，不冒充官方 run ID。")
                     .font(.system(size: 10))
                     .foregroundStyle(Palette.textTertiary)
@@ -1588,6 +1581,8 @@ struct ArenaRunsCard: View {
                             Text("\(run.heroClass.displayName)（\(run.recordText)）")
                                 .font(.system(size: 12.5, weight: .bold))
                                 .foregroundStyle(Palette.textPrimary)
+                            ArenaWinEmblemView(wins: run.wins, width: 34)
+                                .help("本轮 \(run.wins) 胜")
                             Text(run.isClosed ? "已结束" : "当前")
                                 .font(.system(size: 9, weight: .bold))
                                 .foregroundStyle(run.isClosed ? Palette.textTertiary : Palette.green)
