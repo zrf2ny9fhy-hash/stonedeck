@@ -58,6 +58,13 @@ public struct DemoScript: Sendable {
         ("CORE_CS2_179", 2),   // 森金持盾卫士
         ("CORE_CS2_032", 2),   // 烈焰风暴
     ]
+
+    /// 演示对手牌表的「CardID → 张数」形式（供 A13 对手牌表预览与测试使用）。
+    public static var opponentDeckCardCounts: [String: Int] {
+        var out: [String: Int] = [:]
+        for (cardID, count) in opponentDeckList { out[cardID, default: 0] += count }
+        return out
+    }
 }
 
 /// 构造与 Power.log 格式一致的演示日志。

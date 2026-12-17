@@ -384,6 +384,10 @@ public struct GameSnapshot: Equatable, Sendable {
     public var opponentPeaks: PlayerPeaks = .zero
     /// 对手有未揭晓奥秘时的可能候选（候选，非确切答案）
     public var secretCandidates: [SecretCandidate] = []
+    /// A13：用户手动导入的对手牌表（未导入时为 nil；只在对手职业匹配时生效）
+    public var opponentDeckPlan: OpponentDeckPlan? = nil
+    /// A13：按导入牌表推算的对手牌库剩余（牌表 − 已确认离开牌库的牌；不是日志确认）
+    public var opponentPlanProgress: OpponentPlanProgress? = nil
 
     /// A10：只暴露本地玩家已分类为发现、且确实做出了选择（超时不算）的记录。
     public var discoverRecords: [ChoiceRecord] {

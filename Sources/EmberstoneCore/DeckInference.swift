@@ -143,7 +143,9 @@ extension GameSnapshot {
             opponentCounters: opponentCounters,
             localPeaks: localPeaks,
             opponentPeaks: opponentPeaks,
-            secretCandidates: secretCandidates
+            secretCandidates: secretCandidates,
+            opponentDeckPlan: opponentDeckPlan,
+            opponentPlanProgress: opponentPlanProgress
         )
     }
 }

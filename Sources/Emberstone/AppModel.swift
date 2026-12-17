@@ -67,6 +67,8 @@ enum AppPaths {
         return dir
     }
     static var learnedDecksURL: URL { supportDir.appendingPathComponent("learned_decks.json") }
+    /// A13：手动导入的对手牌表（本机保存，不上传）
+    static var opponentPlansURL: URL { supportDir.appendingPathComponent("opponent_plans.json") }
     static var demoDir: URL { supportDir.appendingPathComponent("Demo", isDirectory: true) }
     static var demoLogURL: URL { demoDir.appendingPathComponent("Power.log") }
 }
@@ -273,6 +275,10 @@ final class AppModel: ObservableObject {
     @Published var hearthstoneNeedsRestart: Bool = false
     /// 未导入卡组时自动学习出来的卡组（跨对局累计）
     @Published var learnedDecks: [LearnedDeck] = []
+    /// A13：手动导入的对手牌表（最近导入在前；本机保存，不上传）
+    @Published var opponentPlans: [OpponentDeckPlan] = []
+    /// A13：当前生效的对手牌表 id；nil = 未导入
+    @Published private(set) var activeOpponentPlanID: UUID?
     /// 当前对局正用于补全牌库的自动学习卡组（若用了的话）
     @Published private(set) var usingLearnedDeckID: UUID?
     /// 从炉石 `Decks.log` 自动读取的收藏卡组（无需手动导入卡组代码）
@@ -869,7 +875,8 @@ final class AppModel: ObservableObject {
         if isDemoRunning {
             clearDeckDetection()
             if usingLearnedDeckID != nil { usingLearnedDeckID = nil }
-            if raw != snapshot { handle(snapshot: raw) }
+            let next = OpponentDeckPlanResolver.applying(plan: activeOpponentPlan, to: raw)
+            if next != snapshot { handle(snapshot: next) }
             return
         }
         let known = knownDecksForDetection
@@ -903,6 +910,8 @@ final class AppModel: ObservableObject {
             }
         }
         if usingLearnedDeckID != learnedID { usingLearnedDeckID = learnedID }
+        // A13：用户手动导入的对手牌表（只在对手职业匹配时生效；未知信息不猜）
+        display = OpponentDeckPlanResolver.applying(plan: activeOpponentPlan, to: display)
         // 记录这一局实际用的卡组身份：胜率按这副牌统计，而不是按职业或同名合并。
         let newKey: String?
         if let deck = importedDeck {
@@ -1442,6 +1451,7 @@ final class AppModel: ObservableObject {
            let saved = try? decoder.decode([CollectionDeck].self, from: data) {
             collectionDecks = saved
         }
+        loadOpponentPlans()
         loadChoiceArchives()
         replays = ReplayStore.loadAll()
         cardDBInfo = CardDB.shared.info()
@@ -1572,6 +1582,88 @@ final class AppModel: ObservableObject {
 
     func activeDeck() -> Deck? {
         decks.first(where: { $0.id == activeDeckID })
+    }
+
+    // MARK: - A13 对手牌表（手动导入）
+
+    /// 当前生效的对手牌表；nil = 未导入。
+    var activeOpponentPlan: OpponentDeckPlan? {
+        guard let id = activeOpponentPlanID else { return nil }
+        return opponentPlans.first { $0.id == id }
+    }
+
+    /// 当前对局里牌表实际生效的进度（对手职业不匹配时为 nil）。
+    var activeOpponentPlanProgress: OpponentPlanProgress? {
+        snapshot?.opponentPlanProgress
+    }
+
+    private func loadOpponentPlans() {
+        guard let data = try? Data(contentsOf: AppPaths.opponentPlansURL),
+              let file = OpponentDeckPlanStore.decode(data) else { return }
+        opponentPlans = file.plans
+        if let id = file.activePlanID, file.plans.contains(where: { $0.id == id }) {
+            activeOpponentPlanID = id
+        } else {
+            activeOpponentPlanID = nil
+        }
+    }
+
+    private func saveOpponentPlans() {
+        guard !isPreview else { return }
+        if let data = try? OpponentDeckPlanStore.encode(activePlanID: activeOpponentPlanID, plans: opponentPlans) {
+            try? data.write(to: AppPaths.opponentPlansURL, options: .atomic)
+        }
+    }
+
+    /// 导入对手牌表（卡组代码或卡组文本）。只保存到本机，不上传、不进历史战绩。
+    @discardableResult
+    func importOpponentPlan(text: String, name: String = "") -> ImportFeedback {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let outcome = try DecklistImporter.importDeck(from: text, fallbackName: trimmedName.isEmpty ? nil : trimmedName)
+            let plan = OpponentDeckPlan.make(from: outcome, name: trimmedName.isEmpty ? nil : trimmedName)
+            let existingID = opponentPlans.first(where: { $0.name == plan.name && $0.cards == plan.cards })?.id
+            opponentPlans = OpponentDeckPlanStore.upserting(plan, into: opponentPlans)
+            activeOpponentPlanID = existingID ?? plan.id
+            saveOpponentPlans()
+            CardArtStore.shared.prefetch(Array(plan.cards.keys))
+            if rawSnapshot != nil { applyDisplaySnapshot() }
+            var message = "已导入对手牌表「\(plan.name)」· \(plan.totalCards) 张"
+            if let hc = plan.heroClass { message += " · 仅在对手为\(hc.displayName)时生效" }
+            if !outcome.unknown.isEmpty {
+                let sample = outcome.unknown.prefix(3).joined(separator: "、")
+                let more = outcome.unknown.count > 3 ? " 等" : ""
+                message += "；有 \(outcome.unknown.count) 项未能识别：\(sample)\(more)"
+            }
+            return ImportFeedback(ok: true, isWarning: !outcome.unknown.isEmpty, message: message)
+        } catch {
+            let desc = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return ImportFeedback(ok: false, isWarning: false, message: desc)
+        }
+    }
+
+    /// 切换当前生效的对手牌表。
+    func useOpponentPlan(_ id: UUID) {
+        guard opponentPlans.contains(where: { $0.id == id }) else { return }
+        activeOpponentPlanID = id
+        saveOpponentPlans()
+        if rawSnapshot != nil { applyDisplaySnapshot() }
+    }
+
+    /// 停止套用对手牌表（保留已保存的牌表，可再次使用）。
+    func clearActiveOpponentPlan() {
+        guard activeOpponentPlanID != nil else { return }
+        activeOpponentPlanID = nil
+        saveOpponentPlans()
+        if rawSnapshot != nil { applyDisplaySnapshot() }
+    }
+
+    /// 从最近对手牌表列表里删除一份（若正在使用，同时停止套用）。
+    func deleteOpponentPlan(_ id: UUID) {
+        opponentPlans.removeAll { $0.id == id }
+        if activeOpponentPlanID == id { activeOpponentPlanID = nil }
+        saveOpponentPlans()
+        if rawSnapshot != nil { applyDisplaySnapshot() }
     }
 
     // MARK: - History
@@ -2002,12 +2094,21 @@ final class AppModel: ObservableObject {
 
     // MARK: - Preview support (SnapshotRenderer / tests)
 
-    func setPreviewState(snapshot: GameSnapshot?, deckTitle: String, decks: [Deck], history: [MatchRecord], logStatus: LogStatus, logConfigEnabled: Bool, isDemo: Bool, overlayEnabled: Bool = true) {
+    /// 预览用：直接设置对手牌表列表与当前生效项（不写盘）。
+    func setPreviewOpponentPlans(_ plans: [OpponentDeckPlan], activeID: UUID?) {
+        opponentPlans = plans
+        activeOpponentPlanID = activeID
+    }
+
+    func setPreviewState(snapshot: GameSnapshot?, deckTitle: String, decks: [Deck], history: [MatchRecord], logStatus: LogStatus, logConfigEnabled: Bool, isDemo: Bool, overlayEnabled: Bool = true, opponentPlan: OpponentDeckPlan? = nil) {
         clearHoveredGameCard()
         clearTrackerRowHover()
         clearRecentlyDrawnHandIDs()
         self.rawSnapshot = snapshot
-        self.snapshot = snapshot
+        let planned: GameSnapshot? = snapshot.map { OpponentDeckPlanResolver.applying(plan: opponentPlan, to: $0) }
+        self.snapshot = planned
+        self.opponentPlans = opponentPlan.map { [$0] } ?? []
+        self.activeOpponentPlanID = opponentPlan?.id
         self.deckTitle = deckTitle
         self.decks = decks
         self.history = history

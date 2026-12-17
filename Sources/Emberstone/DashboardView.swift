@@ -27,6 +27,7 @@ struct DashboardView: View {
                                 feedback: $feedback,
                                 openDeckDetail: { deckDetailTarget = .imported($0) }
                             )
+                            OpponentPlanCard(model: model)
                             CollectionDecksCard(model: model, openDeckDetail: { deckDetailTarget = .collection($0) })
                             LearnedDecksCard(model: model)
                             ReplaySessionsCard(model: model)
@@ -547,6 +548,168 @@ struct ImportCard: View {
                         }
                     }
                     .frame(maxHeight: 132)
+                }
+            }
+        }
+    }
+}
+
+/// A13：对手牌表手动导入。牌表只保存在本机，只在对手职业匹配时套用到对手面板。
+struct OpponentPlanCard: View {
+    @ObservedObject var model: AppModel
+    @State private var planText: String = ""
+    @State private var planName: String = ""
+    @State private var feedback: ImportFeedback?
+
+    var body: some View {
+        CardShell("对手牌表", icon: "person.crop.rectangle.stack", trailing: {
+            Text("手动导入 · 仅本机")
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(Palette.textTertiary)
+        }) {
+            VStack(alignment: .leading, spacing: 9) {
+                ZStack(alignment: .topLeading) {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Color(hex: 0x0A0F19))
+                    if planText.isEmpty {
+                        Text("粘贴对手卡组代码或卡组文本（如 2x (1) 银色侍从）；对手为对应职业时，左侧面板按牌表显示剩余牌")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Palette.textTertiary)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 10)
+                            .allowsHitTesting(false)
+                    }
+                    TextEditor(text: $planText)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(Palette.textPrimary)
+                        .scrollContentBackground(.hidden)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 5)
+                        .frame(height: 50)
+                }
+                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x263249), lineWidth: 1))
+
+                HStack(spacing: 8) {
+                    TextField("牌表名称（可选）", text: $planName)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.textPrimary)
+                        .padding(.horizontal, 10)
+                        .frame(height: 32)
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x0A0F19)))
+                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x263249), lineWidth: 1))
+                    Button("导入对手牌表") {
+                        let result = model.importOpponentPlan(text: planText, name: planName)
+                        feedback = result
+                        if result.ok {
+                            planText = ""
+                            planName = ""
+                        }
+                    }
+                    .buttonStyle(PrimaryButtonStyle(height: 32))
+                }
+
+                if let feedback {
+                    Text(feedback.message)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(feedback.ok ? (feedback.isWarning ? Palette.gold : Palette.green) : Palette.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if let active = model.activeOpponentPlan {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Palette.blue)
+                        if let progress = model.activeOpponentPlanProgress {
+                            Text("生效中：\(progress.planName) · 剩余 \(progress.remainingCount)/\(progress.totalCards)（已扣除打出/揭示 \(progress.seenCount) 张）")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Palette.blue)
+                                .lineLimit(1)
+                        } else if let hc = active.heroClass, model.snapshot != nil {
+                            Text("已保存「\(active.name)」· 仅在对手为\(hc.displayName)时套用")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Palette.gold)
+                                .lineLimit(1)
+                        } else {
+                            Text("已保存「\(active.name)」· 开局后套用到对手面板")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Palette.blue)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                        Button("停止套用") { model.clearActiveOpponentPlan() }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(Palette.textSecondary)
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 7)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Palette.blue.opacity(0.08)))
+                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Palette.blue.opacity(0.24), lineWidth: 1))
+                }
+
+                if model.opponentPlans.isEmpty {
+                    Text("暂无对手牌表。牌表只是你的预期清单：对手面板会标注「牌表」，并扣除对手已打出/揭示的牌；未知手牌和未知牌库仍保持未知，不会假装已确认。")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Palette.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, 4)
+                } else {
+                    Text("最近对手牌表")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Palette.textSecondary)
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(spacing: 4) {
+                            ForEach(model.opponentPlans) { plan in
+                                HStack(spacing: 8) {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        HStack(spacing: 5) {
+                                            Text(plan.name)
+                                                .font(.system(size: 12, weight: .semibold))
+                                                .foregroundStyle(Palette.textPrimary)
+                                                .lineLimit(1)
+                                            if let hc = plan.heroClass {
+                                                Text(hc.displayName)
+                                                    .font(.system(size: 9.5, weight: .bold))
+                                                    .foregroundStyle(Palette.textTertiary)
+                                                    .padding(.horizontal, 4)
+                                                    .padding(.vertical, 1)
+                                                    .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Color.white.opacity(0.05)))
+                                            }
+                                            if plan.id == model.activeOpponentPlanID {
+                                                Text("使用中")
+                                                    .font(.system(size: 9.5, weight: .bold))
+                                                    .foregroundStyle(Palette.blue)
+                                                    .padding(.horizontal, 4)
+                                                    .padding(.vertical, 1)
+                                                    .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.blue.opacity(0.14)))
+                                            }
+                                        }
+                                        Text("\(plan.totalCards) 张" + (plan.unknownCount > 0 ? " · 未识别 \(plan.unknownCount) 项" : ""))
+                                            .font(.system(size: 10.5))
+                                            .foregroundStyle(Palette.textTertiary)
+                                    }
+                                    Spacer(minLength: 0)
+                                    if plan.id != model.activeOpponentPlanID {
+                                        Button("套用") { model.useOpponentPlan(plan.id) }
+                                            .buttonStyle(.plain)
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                            .foregroundStyle(Palette.blue)
+                                    }
+                                    Button("删除") { model.deleteOpponentPlan(plan.id) }
+                                        .buttonStyle(.plain)
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .foregroundStyle(Palette.textTertiary)
+                                }
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 6)
+                                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x0E1420)))
+                                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x1E293D), lineWidth: 1))
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 112)
                 }
             }
         }

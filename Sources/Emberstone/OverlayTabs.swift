@@ -900,55 +900,86 @@ enum TrackerRows {
     private static func opponentSections(_ snap: GameSnapshot, manuallyExcludedSecretCardIDs: Set<String> = []) -> [TrackerSectionData] {
         let db = CardDB.shared
 
-        // 牌库中：公开/已知的牌（例如对战开始时藏进对手牌库的莱恩国王） + 其余未知卡牌数量
+        // 牌库中：若用户手动导入了对手牌表，优先按牌表显示剩余（标注「牌表」，不是日志确认）；
+        // 否则：公开/已知的牌（例如对战开始时藏进对手牌库的莱恩国王） + 其余未知卡牌数量
         let bottomTotal = snap.opponentDeckBottom.reduce(0) { $0 + $1.count }
         var bottomLeft = bottomDeckCounts(snap.opponentDeckBottom)
         let knownDeckCount = snap.opponentKnownDeck.reduce(0) { $0 + $1.count }
         var deckRows: [TrackerRowModel] = []
-        for (i, stack) in snap.opponentKnownDeck.enumerated() {
-            let key = "\(stack.cardID)|\(stack.cost)"
-            let taken = min(stack.count, bottomLeft[key] ?? 0)
-            if taken > 0 { bottomLeft[key] = (bottomLeft[key] ?? 0) - taken }
-            let displayCount = stack.count - taken
-            guard displayCount > 0 else { continue }
-            let info = db.card(id: stack.cardID)
-            deckRows.append(TrackerRowModel(
-                id: "opp-deck-known-\(stack.id)-\(i)",
-                cost: stack.cost,
-                cardID: stack.cardID,
-                name: stack.name,
-                count: displayCount,
-                flag: "已知",
-                flagTint: Palette.blue,
-                tooltip: cardTooltip(
-                    name: stack.name,
+        if let plan = snap.opponentPlanProgress {
+            for (i, stack) in plan.remainingStacks.enumerated() {
+                let info = db.card(id: stack.cardID)
+                deckRows.append(TrackerRowModel(
+                    id: "opp-plan-\(stack.cardID)-\(i)",
                     cost: stack.cost,
-                    rarity: stack.rarity ?? info?.rarity,
-                    text: stack.text ?? info?.text
-                ) + "\n\n这张牌因效果被放进/留在对手牌库，现已可知。",
-                artTint: rarityArtTint(stack.rarity ?? info?.rarity)
-            ))
-        }
-        let unknownDeckCount = max(0, snap.opponent.deckCount - knownDeckCount)
-        if unknownDeckCount > 0 {
-            deckRows.append(TrackerRowModel(
-                id: "opp-deck-unknown",
-                kind: .unknown,
-                name: "未知卡牌",
-                count: unknownDeckCount,
-                tooltip: knownDeckCount > 0
-                    ? "这些牌仍未公开；上方列出的已知牌已从数量里扣除。"
-                    : "对手牌库里剩下的牌：日志不会公开，只能知道数量。",
-                showCount: true
-            ))
-        }
-        if deckRows.isEmpty && bottomTotal > 0 {
-            deckRows.append(TrackerRowModel(
-                id: "opp-deck-only-bottom",
-                kind: .empty,
-                name: "其余牌均在牌库底",
-                tooltip: "对手牌库中剩余的可显示牌都已在「牌库底」分区。"
-            ))
+                    cardID: stack.cardID,
+                    name: stack.name,
+                    count: stack.count,
+                    flag: "牌表",
+                    flagTint: Palette.blue,
+                    tooltip: cardTooltip(
+                        name: stack.name,
+                        cost: stack.cost,
+                        rarity: stack.rarity ?? info?.rarity,
+                        text: stack.text ?? info?.text
+                    ) + "\n\n来自手动导入的对手牌表「\(plan.planName)」；已扣除对手已打出/揭示的牌，不是日志确认的牌库。",
+                    artTint: rarityArtTint(stack.rarity ?? info?.rarity)
+                ))
+            }
+            if deckRows.isEmpty {
+                deckRows.append(TrackerRowModel(
+                    id: "opp-plan-empty",
+                    kind: .empty,
+                    name: "牌表已全部打出",
+                    tooltip: "导入的对手牌表里所有牌都已确认离开牌库。"
+                ))
+            }
+        } else {
+            for (i, stack) in snap.opponentKnownDeck.enumerated() {
+                let key = "\(stack.cardID)|\(stack.cost)"
+                let taken = min(stack.count, bottomLeft[key] ?? 0)
+                if taken > 0 { bottomLeft[key] = (bottomLeft[key] ?? 0) - taken }
+                let displayCount = stack.count - taken
+                guard displayCount > 0 else { continue }
+                let info = db.card(id: stack.cardID)
+                deckRows.append(TrackerRowModel(
+                    id: "opp-deck-known-\(stack.id)-\(i)",
+                    cost: stack.cost,
+                    cardID: stack.cardID,
+                    name: stack.name,
+                    count: displayCount,
+                    flag: "已知",
+                    flagTint: Palette.blue,
+                    tooltip: cardTooltip(
+                        name: stack.name,
+                        cost: stack.cost,
+                        rarity: stack.rarity ?? info?.rarity,
+                        text: stack.text ?? info?.text
+                    ) + "\n\n这张牌因效果被放进/留在对手牌库，现已可知。",
+                    artTint: rarityArtTint(stack.rarity ?? info?.rarity)
+                ))
+            }
+            let unknownDeckCount = max(0, snap.opponent.deckCount - knownDeckCount)
+            if unknownDeckCount > 0 {
+                deckRows.append(TrackerRowModel(
+                    id: "opp-deck-unknown",
+                    kind: .unknown,
+                    name: "未知卡牌",
+                    count: unknownDeckCount,
+                    tooltip: knownDeckCount > 0
+                        ? "这些牌仍未公开；上方列出的已知牌已从数量里扣除。"
+                        : "对手牌库里剩下的牌：日志不会公开，只能知道数量。",
+                    showCount: true
+                ))
+            }
+            if deckRows.isEmpty && bottomTotal > 0 {
+                deckRows.append(TrackerRowModel(
+                    id: "opp-deck-only-bottom",
+                    kind: .empty,
+                    name: "其余牌均在牌库底",
+                    tooltip: "对手牌库中剩余的可显示牌都已在「牌库底」分区。"
+                ))
+            }
         }
 
         // 手牌中：日志里能确认的牌（例如后手幸运币、被揭示的牌）+ 其余未知手牌

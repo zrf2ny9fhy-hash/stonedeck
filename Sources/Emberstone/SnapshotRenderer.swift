@@ -156,6 +156,33 @@ enum SnapshotRenderer {
             render(localView, size: CGSize(width: width, height: height), name: "overlay_semantic_oneway", dir: dir)
         }
 
+        // A13 对手牌表预览：左侧对手面板按手动导入的牌表显示剩余（扣除已打出/揭示的牌），标题栏带「已导入牌表」徽章
+        if let snap = snaps[14] {
+            let plan = OpponentDeckPlan(name: "手动导入 · 对手法师牌表", heroClassRaw: "MAGE", cards: DemoScript.opponentDeckCardCounts)
+            overlayModel.setPreviewState(
+                snapshot: snap,
+                deckTitle: previewTitle,
+                decks: [script.deck],
+                history: previewHistory,
+                logStatus: .tracking,
+                logConfigEnabled: true,
+                isDemo: false,
+                opponentPlan: plan
+            )
+            overlayModel.autoDetectedDeckID = script.deck.id
+            overlayModel.autoDetectedMatchedCount = 30
+            overlayModel.autoDetectedEvidenceCount = 30
+            let oppView = TrackerPanelView(model: overlayModel, side: .opponent)
+            let hOpp = fittingHeight(oppView, width: width)
+            render(oppView, size: CGSize(width: width, height: hOpp), name: "overlay_opponent_plan", dir: dir)
+
+            // 用户手动拖动尺寸后的布局（内容填满窗口、滚动视口随实测高度收放）
+            overlayModel.overlayPanelSizes["opponent"] = CGSize(width: 280, height: 420)
+            let resized = TrackerPanelView(model: overlayModel, side: .opponent)
+            render(resized, size: CGSize(width: 280, height: 420), name: "overlay_opponent_plan_resized", dir: dir)
+            overlayModel.overlayPanelSizes.removeAll()
+        }
+
         // 卡牌详情（悬停浮窗）预览：完整卡牌大图 + 衍生牌 / 生成来源，按模式筛选
         CardArtStore.shared.prefetchRendersAndWait(["CORE_GVG_061", "CS2_101t", "TIME_020", "EDR_270"])
         for (cardID, mode, name) in [
@@ -190,6 +217,7 @@ enum SnapshotRenderer {
             MatchRecord(date: now.addingTimeInterval(-3600 * 26), deckName: "牧师卡组", heroClassRaw: "PRIEST", opponentClassRaw: "WARRIOR", resultRaw: "win", turns: 14, modeRaw: PlayMode.arena.rawValue),
             MatchRecord(date: now.addingTimeInterval(-3600 * 30), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "DRUID", resultRaw: "win", turns: 11, modeRaw: PlayMode.standard.rawValue),
         ]
+        let dashPlan = OpponentDeckPlan(name: "对手法师牌表", heroClassRaw: "MAGE", cards: DemoScript.opponentDeckCardCounts)
         dashModel.setPreviewState(
             snapshot: snaps[14],
             deckTitle: script.deckName,
@@ -197,10 +225,16 @@ enum SnapshotRenderer {
             history: history,
             logStatus: .tracking,
             logConfigEnabled: true,
-            isDemo: false
+            isDemo: false,
+            opponentPlan: dashPlan
         )
         dashModel.activeDeckID = script.deck.id
+        // A13：控制台「对手牌表」卡片预览（含一份生效中的牌表 + 另一份已保存的牌表）
+        let savedPlan = OpponentDeckPlan(name: "上局对手战士牌表", heroClassRaw: "WARRIOR", cards: DemoScript.opponentDeckCardCounts)
+        dashModel.setPreviewOpponentPlans([dashPlan, savedPlan], activeID: dashPlan.id)
         render(DashboardView(model: dashModel), size: CGSize(width: 960, height: 700), name: "dashboard_main", dir: dir)
+        let planCard = OpponentPlanCard(model: dashModel)
+        render(planCard, size: CGSize(width: 600, height: max(220, fittingHeight(planCard, width: 600))), name: "opponent_plan_card", dir: dir)
         let historyView = HistoryCard(model: dashModel)
         render(historyView, size: CGSize(width: 340, height: max(240, fittingHeight(historyView, width: 340))), name: "history_modes", dir: dir)
 

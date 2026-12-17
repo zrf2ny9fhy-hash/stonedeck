@@ -49,8 +49,9 @@ final class PanelContentView: NSView {
 
     override func layout() {
         super.layout()
-        hostingView.frame = bounds
-        resizeHandle.frame = bounds
+        let b = bounds
+        if hostingView.frame != b { hostingView.frame = b }
+        if resizeHandle.frame != b { resizeHandle.frame = b }
     }
 }
 
@@ -64,7 +65,9 @@ final class PanelResizeHandleView: NSView {
         static let bottom = EdgeMask(rawValue: 1 << 3)
     }
 
-    var onUserResize: (() -> Void)?
+    /// 拖动开始（mouseDown）时调用一次：用来把面板标记为用户手动缩放，并让 SwiftUI 内容切换到
+    /// 「填满窗口」布局。拖动过程中**不再**回调发布尺寸，避免每帧重排导致的面板抖动/闪动。
+    var onUserResizeStart: (() -> Void)?
     var onUserResizeEnd: (() -> Void)?
     /// 左上角由关闭键占用时保留；默认保留（左右记牌器），全局效果面板可关闭。
     var reservedTopLeft: Bool = true
@@ -110,6 +113,7 @@ final class PanelResizeHandleView: NSView {
         activeMask = mask
         startFrame = window.frame
         startMouse = NSEvent.mouseLocation
+        onUserResizeStart?()
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -141,8 +145,9 @@ final class PanelResizeHandleView: NSView {
         }
 
         if window.frame != frame {
+            // display: true 每次同步绘制；SwiftUI 内容在拖动期间已改为填满窗口，
+            // 由窗口尺寸驱动布局，不再等模型发布（否则会慢一拍 → 抖动）。
             window.setFrame(frame, display: true)
-            onUserResize?()
         }
     }
 
@@ -430,12 +435,14 @@ final class OverlayWindowController {
     }
 
     private func configureResizeHandle(_ handle: PanelResizeHandleView, panel: TrackerPanel) {
-        handle.onUserResize = { [weak self, weak panel] in
+        handle.onUserResizeStart = { [weak self, weak panel] in
             guard let self, let panel else { return }
             let side = self.side(for: panel)
             if !self.userSizedPanels.contains(side) {
                 self.userSizedPanels.insert(side)
             }
+            // 只在这里发布一次当前尺寸：让 SwiftUI 根视图切到「填满窗口」模式。
+            // 拖动过程中的窗口尺寸由 AppKit 直接改窗口 + 内容自适应，不再写 @Published。
             self.updateUserSize(of: panel)
         }
         handle.onUserResizeEnd = { [weak self, weak panel] in
@@ -480,12 +487,15 @@ final class OverlayWindowController {
     }
 
     private func panelDidResize(_ panel: TrackerPanel) {
+        // 系统 live resize 时（如果触发）也只标记用户缩放，不逐帧发布尺寸；
+        // 逐帧发布 @Published 会让 SwiftUI 以固定尺寸重排，与窗口尺寸差一拍造成抖动。
         guard panel.inLiveResize else { return }
         let side = side(for: panel)
         if !userSizedPanels.contains(side) {
             userSizedPanels.insert(side)
+            // 仅首次标记时发布一次，让 SwiftUI 切到填满窗口；之后等拖动结束再统一同步尺寸。
+            updateUserSize(of: panel)
         }
-        updateUserSize(of: panel)
     }
 
     private func panelDidEndResize(_ panel: TrackerPanel) {

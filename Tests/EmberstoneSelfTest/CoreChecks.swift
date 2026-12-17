@@ -2734,6 +2734,141 @@ extension CoreChecks {
         expect(fromDownloaded.first?.name == "下载测试原型")
     }
 
+    /// A13：对手牌表手动导入：牌表解析、剩余扣除、职业门槛、本地持久化。
+    static func opponentDeckPlanImport() throws {
+        let db = CardDB.shared
+
+        // 牌表解析复用卡组导入：用演示对手牌表的中文名构造文本
+        var deckLines: [String] = []
+        for (cid, count) in DemoScript.opponentDeckList {
+            deckLines.append("\(count)x \(db.displayName(for: cid))")
+        }
+        let outcome = try DecklistImporter.importDeck(from: deckLines.joined(separator: "\n"), fallbackName: "对手测试牌表")
+        let parsed = OpponentDeckPlan.make(from: outcome)
+        expect(parsed.name == "对手测试牌表")
+        expect(parsed.totalCards == DemoScript.opponentDeckList.reduce(0) { $0 + $1.1 }, "解析后的总张数应与原牌表一致，实际 \(parsed.totalCards)")
+        expect(parsed.heroClass == .mage, "纯法师牌文本导入时按职业牌推断为法师，实际 \(String(describing: parsed.heroClass))")
+        expect(outcome.unknown.isEmpty)
+
+        func map(_ list: [(String, Int)]) -> [String: Int] {
+            var m: [String: Int] = [:]
+            for (id, count) in list { m[id, default: 0] += count }
+            return m
+        }
+        let plan = OpponentDeckPlan(name: "测试对手牌表", heroClassRaw: "MAGE", cards: map(DemoScript.opponentDeckList))
+
+        func line(_ payload: String) -> String {
+            "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)"
+        }
+        let parser = PowerLogParser()
+        parser.setPreferredLocalAccount(hi: 1, lo: 20)
+        parser.feed([
+            line("CREATE_GAME"),
+            line("    GameEntity EntityID=1"),
+            line("        tag=TURN value=3"),
+            line("        tag=STEP value=MAIN_READY"),
+            line("        tag=STATE value=RUNNING"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=20]"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=10]"),
+            line("    FULL_ENTITY - Creating ID=6 CardID=HERO_04"),
+            line("        tag=ZONE value=PLAY"),
+            line("        tag=CONTROLLER value=1"),
+            line("        tag=CARDTYPE value=HERO"),
+            line("        tag=HEALTH value=30"),
+            line("    FULL_ENTITY - Creating ID=7 CardID=HERO_08"),
+            line("        tag=ZONE value=PLAY"),
+            line("        tag=CONTROLLER value=2"),
+            line("        tag=CARDTYPE value=HERO"),
+            line("        tag=HEALTH value=30"),
+            line("TAG_CHANGE Entity=[name=我 id=2 zone=PLAY zonePos=0 cardId= player=1] tag=HERO_ENTITY value=6"),
+            line("TAG_CHANGE Entity=[name=你 id=3 zone=PLAY zonePos=0 cardId= player=2] tag=HERO_ENTITY value=7"),
+            // 对手打出：法力浮龙、寒冰箭
+            line("FULL_ENTITY - Creating ID=60 CardID=NEW1_012"),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("TAG_CHANGE Entity=60 tag=ZONE value=PLAY"),
+            line("FULL_ENTITY - Creating ID=61 CardID=CORE_CS2_024"),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=SPELL"),
+            line("TAG_CHANGE Entity=61 tag=ZONE value=PLAY"),
+            // 对手已知手牌：奥术智慧（被揭示）
+            line("FULL_ENTITY - Creating ID=62 CardID=CORE_CS2_023"),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=SPELL"),
+        ])
+        guard let snap = parser.snapshot() else { fail("应生成快照"); return }
+        expect(snap.opponent.heroClass == .mage, "对手应为法师，实际 \(snap.opponent.heroClass)")
+        expect(snap.opponentPlanProgress == nil, "未导入牌表时不应有牌表进度")
+        expect(snap.opponentPlayed.count == 2, "对手应已打出 2 张牌，实际 \(snap.opponentPlayed.count)")
+
+        // 导入牌表：已打出的 2 张 + 已知手牌 1 张应从牌表扣除
+        let applied = OpponentDeckPlanResolver.applying(plan: plan, to: snap)
+        guard let progress = applied.opponentPlanProgress else { fail("应生成牌表进度"); return }
+        expect(applied.opponentDeckPlan?.id == plan.id)
+        expect(progress.totalCards == plan.totalCards)
+        expect(progress.seenCount == 3, "应扣除 2 张已打出 + 1 张已知手牌，实际 \(progress.seenCount)")
+        expect(progress.remainingCount == plan.totalCards - 3)
+        let dragon = progress.remainingStacks.first { $0.cardID == "NEW1_012" }
+        expect(dragon?.count == 1, "法力浮龙打出 1 张后应剩 1 张，实际 \(String(describing: dragon?.count))")
+        let frostbolt = progress.remainingStacks.first { $0.cardID == "CORE_CS2_024" }
+        expect(frostbolt?.count == 1, "寒冰箭打出 1 张后应剩 1 张")
+        let arcane = progress.remainingStacks.first { $0.cardID == "CORE_CS2_023" }
+        expect(arcane?.count == 1, "已知手牌的奥术智慧应从牌表扣除 1 张")
+        expect(!progress.remainingStacks.contains { $0.cardID == "HERO_08" }, "牌表剩余不应混入英雄")
+
+        // 已知牌不能被当成「已确认抽到」以外的东西：剩余张数合计 + 已扣除 = 牌表总张数
+        expect(progress.remainingCount + progress.seenCount == progress.totalCards)
+
+        // 职业不匹配 → 不套用，也不显示进度
+        let wrongClass = OpponentDeckPlan(name: "战士牌表", heroClassRaw: "WARRIOR", cards: map(DemoScript.opponentDeckList))
+        let wrongApplied = OpponentDeckPlanResolver.applying(plan: wrongClass, to: snap)
+        expect(wrongApplied.opponentPlanProgress == nil, "牌表职业与对手不一致时不应套用")
+        expect(wrongApplied.opponentDeckPlan == nil)
+
+        // 未指定职业的牌表适用于任意对手
+        let noClass = OpponentDeckPlan(name: "通用牌表", heroClassRaw: nil, cards: map(DemoScript.opponentDeckList))
+        expect(OpponentDeckPlanResolver.applying(plan: noClass, to: snap).opponentPlanProgress != nil)
+
+        // 清除（传 nil）后恢复原样
+        let cleared = OpponentDeckPlanResolver.applying(plan: nil, to: applied)
+        expect(cleared.opponentPlanProgress == nil)
+        expect(cleared.opponentDeckPlan == nil)
+
+        // 牌表里没有的牌（衍生/幸运币）不影响扣除
+        let tiny = OpponentDeckPlan(name: "小牌表", heroClassRaw: "MAGE", cards: ["CORE_CS2_023": 2])
+        let tinyProgress = OpponentDeckPlanResolver.progress(plan: tiny, snapshot: snap)
+        expect(tinyProgress.remainingCount == 1, "牌表只有 2 张奥术智慧、已知手牌 1 张 → 应剩 1 张")
+
+        // 本地持久化：信封往返
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var p1 = plan; p1.importedAt = now
+        let data = try OpponentDeckPlanStore.encode(activePlanID: p1.id, plans: [p1])
+        let decoded = OpponentDeckPlanStore.decode(data)
+        expect(decoded?.activePlanID == p1.id)
+        expect(decoded?.plans.count == 1)
+        expect(decoded?.plans.first?.cards == p1.cards)
+        expect(decoded?.plans.first?.name == "测试对手牌表")
+        expect(OpponentDeckPlanStore.decode(Data("not json".utf8)) == nil, "损坏数据应返回 nil 而不是崩溃")
+
+        // 同名同牌再次导入 → 更新原条目、保留 id、不重复
+        var p1b = p1; p1b.name = "测试对手牌表"; p1b.importedAt = now.addingTimeInterval(10)
+        let upserted = OpponentDeckPlanStore.upserting(p1b, into: [p1])
+        expect(upserted.count == 1)
+        expect(upserted.first?.id == p1.id, "同名同牌应保留原 id")
+        expect(upserted.first?.importedAt == p1b.importedAt)
+
+        // 上限裁剪：最多保留 maxSavedPlans 份，最近导入排最前
+        var list: [OpponentDeckPlan] = []
+        for i in 0..<(OpponentDeckPlanStore.maxSavedPlans + 3) {
+            list = OpponentDeckPlanStore.upserting(OpponentDeckPlan(name: "牌表\(i)", cards: ["CORE_CS2_023": 1 + i]), into: list)
+        }
+        expect(list.count == OpponentDeckPlanStore.maxSavedPlans)
+        expect(list.first?.name == "牌表\(OpponentDeckPlanStore.maxSavedPlans + 2)", "最近导入应排在最前")
+    }
+
     /// P0 快照细节：对手手牌元数据、奥秘候选、计数器、峰值、随从入场顺序。
     static func p0LocalTrackingDetails() throws {
         func line(_ payload: String) -> String {

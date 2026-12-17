@@ -97,6 +97,7 @@ final class CardArtStore: ObservableObject {
         ids.append(contentsOf: snap.localBoard.map(\.cardID))
         ids.append(contentsOf: snap.opponentBoard.map(\.cardID))
         ids.append(contentsOf: snap.opponentKnownDeck.map(\.cardID))
+        ids.append(contentsOf: (snap.opponentPlanProgress?.remainingStacks ?? []).map(\.cardID))
         ids.append(contentsOf: snap.startOfGameEffects.compactMap(\.cardID))
         ids.append(contentsOf: snap.globalEffects.map(\.cardID))
         ids.append(contentsOf: snap.copyEvents.map(\.cardID))

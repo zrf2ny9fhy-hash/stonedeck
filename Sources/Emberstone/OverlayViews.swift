@@ -17,15 +17,56 @@ struct TrackerPanelView: View {
     let side: TrackerSide
     /// 分节区内容实际高度（用于判断是否需要显示「滚动查看全部」提示）
     @State private var bodyContentHeight: CGFloat = 0
+    /// 面板当前实际高度：由几何信息实时测量（用户拖动窗口改大小时随窗口变化，用于滚动视口上限）
+    @State private var measuredPanelHeight: CGFloat = 0
 
     static let panelWidth = TrackerTheme.width
     private var userSize: CGSize? { model.overlayPanelSizes[side.key] }
+    /// 用户手动缩放时的面板高度（拖动中优先用实测值，实时跟随窗口；自动高度模式为 nil）。
+    private var userPanelHeight: CGFloat? {
+        guard userSize != nil else { return nil }
+        return measuredPanelHeight > 0 ? measuredPanelHeight : userSize?.height
+    }
 
     var body: some View {
+        Group {
+            // 用户手动拖过尺寸后，内容直接填满窗口（窗口尺寸就是唯一真源）：
+            // 拖动过程中不再依赖 @Published 尺寸回写，避免 SwiftUI 慢一拍重排导致的抖动。
+            if userSize == nil {
+                panelBody.frame(width: TrackerTheme.width, alignment: .top)
+            } else {
+                panelBody.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+        }
+        .background(
+            GeometryReader { proxy in
+                Color.clear.preference(key: TrackerPanelHeightKey.self, value: proxy.size.height)
+            }
+        )
+        .onPreferenceChange(TrackerPanelHeightKey.self) { height in
+            if abs(height - measuredPanelHeight) > 0.5 { measuredPanelHeight = height }
+        }
+        .background(TrackerPanelBackground())
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.20), Color.white.opacity(0.05), Color.white.opacity(0.10)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1
+                )
+        )
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var panelBody: some View {
         VStack(spacing: 0) {
             TrackerTitleBar(model: model, side: side)
             if model.isShowingDeckPreview, let preview = model.previewDeck {
-                TrackerDeckPreviewContent(model: model, deck: preview)
+                TrackerDeckPreviewContent(model: model, deck: preview, panelHeight: userPanelHeight)
             } else if let snap = model.snapshot {
                 TrackerHeroHeader(model: model, snapshot: snap, side: side)
                 if model.showCounters, countersVisible(snapshot: snap) {
@@ -96,30 +137,23 @@ struct TrackerPanelView: View {
                 TrackerWaiting(side: side)
             }
         }
-        .frame(width: userSize?.width ?? TrackerTheme.width, height: userSize?.height, alignment: .top)
         .onPreferenceChange(TrackerBodyHeightKey.self) { height in
             if abs(height - bodyContentHeight) > 0.5 { bodyContentHeight = height }
         }
-        .background(TrackerPanelBackground())
-        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.20), Color.white.opacity(0.05), Color.white.opacity(0.10)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 1
-                )
-        )
-        .environment(\.colorScheme, .dark)
     }
 
     /// 可滚动分节区的最大高度 = 屏幕可见高度 − 上下留白（56）− 固定头部（标题栏 24 + 英雄头 60 + 我方统计表 + 结算条/换牌提示）。
     private func bodyViewportLimit(snapshot snap: GameSnapshot) -> CGFloat {
         let visible = NSScreen.main?.visibleFrame.height ?? 886
-        let panelMax = userSize?.height ?? max(240, visible - 56)
+        // 用户手动缩放面板时，用实测的窗口高度：拖动过程中滚动视口随窗口实时收放，不必等尺寸回写。
+        // 自动高度模式（userSize == nil）仍按屏幕可用高度计算，否则会用「实测高度」反过来限制内容，
+        // 让本次布局的 fittingSize 锁死在上一次高度（面板无法随内容长高）。
+        let panelMax: CGFloat
+        if userSize != nil, measuredPanelHeight > 0 {
+            panelMax = measuredPanelHeight
+        } else {
+            panelMax = userSize?.height ?? max(240, visible - 56)
+        }
         // 英雄头：对手去掉 ID 行后 60；我方面板还有自己的 BattleTag/ID 行与法力水晶栏 → 89
         var fixed: CGFloat = 24 + (side == .local ? 89 : 60)
         if model.showCounters, countersVisible(snapshot: snap) { fixed += TrackerCountersStrip.height }
@@ -143,10 +177,20 @@ struct TrackerBodyHeightKey: PreferenceKey {
     }
 }
 
+/// 面板自身高度（用于拖动改大小时实时计算滚动视口上限，不依赖模型回写）。
+struct TrackerPanelHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 /// 开局前的整副卡组预览（来自炉石 `Decks.log` 的「开始匹配」卡组）。
 struct TrackerDeckPreviewContent: View {
     @ObservedObject var model: AppModel
     let deck: Deck
+    /// 用户手动缩放后的面板高度；nil = 自动高度（按屏幕可用高度计算视口）。
+    var panelHeight: CGFloat? = nil
     @State private var bodyContentHeight: CGFloat = 0
 
     var body: some View {
@@ -213,7 +257,7 @@ struct TrackerDeckPreviewContent: View {
 
     private func bodyViewportLimit() -> CGFloat {
         let visible = NSScreen.main?.visibleFrame.height ?? 886
-        let panelMax = model.overlayPanelSizes[TrackerSide.local.key]?.height ?? max(240, visible - 56)
+        let panelMax = panelHeight ?? max(240, visible - 56)
         let fixed: CGFloat = 24 + 60 + 22
         return max(120, panelMax - fixed)
     }
@@ -552,6 +596,17 @@ struct TrackerHeroHeader: View {
                                 .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.green.opacity(0.16)))
                                 .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.green.opacity(0.34), lineWidth: 0.8))
                         }
+                        if side == .opponent, let progress = snapshot.opponentPlanProgress {
+                            Text("已导入牌表")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(Palette.blue)
+                                .padding(.horizontal, 4)
+                                .frame(height: 13)
+                                .fixedSize()
+                                .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.blue.opacity(0.16)))
+                                .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.blue.opacity(0.34), lineWidth: 0.8))
+                                .help("对手牌表：\(progress.planName) · 剩余 \(progress.remainingCount)/\(progress.totalCards)（手动导入，已扣除对手已打出/揭示的牌，不是日志确认）")
+                        }
                         if side == .opponent, let guess = snapshot.opponentDeckGuess, !guess.name.isEmpty {
                             Text("疑似 \(guess.name)")
                                 .font(.system(size: 8.5, weight: .bold))
@@ -561,6 +616,7 @@ struct TrackerHeroHeader: View {
                                 .fixedSize()
                                 .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Color(hex: 0xB99CFF).opacity(0.16)))
                                 .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Color(hex: 0xB99CFF).opacity(0.34), lineWidth: 0.8))
+                                .opacity(snapshot.opponentPlanProgress == nil ? 1 : 0.55)
                                 .help("根据对手已亮出的 \(guess.evidenceCount) 张牌推测（\(Int((guess.confidence * 100).rounded()))% 吻合），只是猜测，不是确定卡组")
                         }
                     }
