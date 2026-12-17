@@ -296,6 +296,8 @@ final class AppModel: ObservableObject {
     @Published var cardDBMessage: String?
     @Published var archetypeUpdating: Bool = false
     @Published var archetypeMessage: String?
+    @Published var keyCardsUpdating: Bool = false
+    @Published var keyCardsMessage: String?
     @Published var formatPoolsUpdating: Bool = false
     @Published var formatPoolsMessage: String?
     /// 卡牌库/标准系列/衍生关系变化后自增，驱动依赖它的界面刷新
@@ -1798,6 +1800,40 @@ final class AppModel: ObservableObject {
                 }
             }
         }.resume()
+    }
+
+    /// 从仓库 main 的 key_cards_zhCN.json 下载关键牌回顾表；用户覆盖文件仍然优先。
+    func updateKeyCards() {
+        guard !keyCardsUpdating else { return }
+        keyCardsUpdating = true
+        keyCardsMessage = "正在下载关键牌数据…"
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.keyCardsUpdating = false }
+            do {
+                var request = URLRequest(url: KeyCardCatalog.remoteURL)
+                request.timeoutInterval = 60
+                request.cachePolicy = .reloadIgnoringLocalCacheData
+                let session = URLSession(configuration: .ephemeral)
+                defer { session.finishTasksAndInvalidate() }
+                let (data, response) = try await session.data(for: request)
+                guard let http = response as? HTTPURLResponse,
+                      (200..<300).contains(http.statusCode), !data.isEmpty else {
+                    self.keyCardsMessage = "更新失败：网络响应异常（继续使用当前关键牌表）"
+                    return
+                }
+                let count = try KeyCardCatalog.installDownloaded(data: data)
+                let userOverride = FileManager.default.fileExists(atPath: KeyCardCatalog.overrideURL.path)
+                self.keyCardsMessage = userOverride
+                    ? "已下载 \(count) 条关键牌；当前仍优先使用用户覆盖文件"
+                    : "已更新 \(count) 条关键牌"
+                self.cardDBRevision &+= 1
+                CardTooltipController.shared.refreshIfVisible()
+            } catch {
+                let desc = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                self.keyCardsMessage = "更新失败：\(desc)（继续使用当前关键牌表）"
+            }
+        }
     }
 
     /// 手动更新标准 / 狂野 / 竞技场三套环境数据。

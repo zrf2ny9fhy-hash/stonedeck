@@ -1041,6 +1041,54 @@ enum CoreChecks {
         expect(tirion?.count == 2)
     }
 
+    /// A8 资源在线更新：用户覆盖 > 下载更新 > 随包内置；非法下载不覆盖旧文件。
+    static func keyCardCatalogOnlineUpdate() throws {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("emberstone-keycards-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let bundled = tmp.appendingPathComponent("bundled.json")
+        let downloaded = tmp.appendingPathComponent("downloaded.json")
+        let override = tmp.appendingPathComponent("override.json")
+        let bundledData = Data("""
+        [{"cardID":"BUNDLED_KEY","reason":"内置关键牌","mode":"any","priority":90}]
+        """.utf8)
+        let downloadedData = Data("""
+        [
+          {"cardID":"DOWNLOADED_KEY_A","reason":"下载关键牌 A","mode":"any","priority":95},
+          {"cardID":"DOWNLOADED_KEY_B","reason":"下载关键牌 B","mode":"standard","priority":85}
+        ]
+        """.utf8)
+        let overrideData = Data("""
+        [{"cardID":"OVERRIDE_KEY","reason":"用户覆盖","mode":"any","priority":100}]
+        """.utf8)
+        try bundledData.write(to: bundled)
+
+        expect(KeyCardCatalog.loadBest(
+            overrideURL: override, downloadedURL: downloaded, bundledURL: bundled
+        ).map(\.cardID) == ["BUNDLED_KEY"])
+        expect(try KeyCardCatalog.installDownloaded(data: downloadedData, to: downloaded) == 2)
+        expect(KeyCardCatalog.loadBest(
+            overrideURL: override, downloadedURL: downloaded, bundledURL: bundled
+        ).map(\.cardID) == ["DOWNLOADED_KEY_A", "DOWNLOADED_KEY_B"])
+        try overrideData.write(to: override)
+        expect(KeyCardCatalog.loadBest(
+            overrideURL: override, downloadedURL: downloaded, bundledURL: bundled
+        ).map(\.cardID) == ["OVERRIDE_KEY"])
+
+        do {
+            try KeyCardCatalog.installDownloaded(data: Data("[]".utf8), to: downloaded)
+            expect(false, "空的关键牌表应被拒绝")
+        } catch {
+            expect((error as NSError).domain == "KeyCardCatalog")
+        }
+        try FileManager.default.removeItem(at: override)
+        expect(KeyCardCatalog.loadBest(
+            overrideURL: override, downloadedURL: downloaded, bundledURL: bundled
+        ).map(\.cardID) == ["DOWNLOADED_KEY_A", "DOWNLOADED_KEY_B"])
+        expect(KeyCardCatalog.remoteURL.absoluteString.hasSuffix("Sources/EmberstoneCore/Resources/key_cards_zhCN.json"))
+    }
+
     /// D1：打法画像只统计本机历史/换牌归档，并正确区分缺失的先后手与胜负分母。
     static func playstyleProfileLearnsHistoryAndMulligan() {
         let base = Date(timeIntervalSince1970: 1_700_000_000)

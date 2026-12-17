@@ -31,23 +31,64 @@ public enum KeyCardCatalog {
         CardDB.overrideDirectory.appendingPathComponent("key_cards_zhCN.json")
     }
 
-    public static var bundled: [KeyCardDefinition] {
-        guard let url = BundledResource.url(forResource: "key_cards_zhCN", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode([KeyCardDefinition].self, from: data) else {
-            return []
-        }
-        return decoded
+    /// 从项目仓库的 main 分支下载的更新表；用户手工覆盖文件仍然优先。
+    public static var downloadedURL: URL {
+        CardDB.overrideDirectory.appendingPathComponent("key_cards_zhCN.downloaded.json")
     }
 
-    public static var all: [KeyCardDefinition] {
-        if let data = try? Data(contentsOf: overrideURL),
-           let decoded = try? JSONDecoder().decode([KeyCardDefinition].self, from: data),
-           !decoded.isEmpty {
-            return decoded
-        }
-        return bundled
+    public static let remoteURL = URL(string: "https://raw.githubusercontent.com/zrf2ny9fhy-hash/stonedeck/main/Sources/EmberstoneCore/Resources/key_cards_zhCN.json")!
+
+    public static func load(from url: URL) -> [KeyCardDefinition]? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return decode(data)
     }
+
+    private static func decode(_ data: Data) -> [KeyCardDefinition]? {
+        guard let decoded = try? JSONDecoder().decode([KeyCardDefinition].self, from: data),
+              !decoded.isEmpty else { return nil }
+        let valid = decoded.allSatisfy { def in
+            !def.cardID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && !def.reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        return valid ? decoded : nil
+    }
+
+    /// 用户覆盖 > 下载更新 > 随包内置。
+    public static func loadBest(
+        overrideURL: URL? = nil,
+        downloadedURL: URL? = nil,
+        bundledURL: URL? = nil
+    ) -> [KeyCardDefinition] {
+        if let list = load(from: overrideURL ?? Self.overrideURL), !list.isEmpty { return list }
+        if let list = load(from: downloadedURL ?? Self.downloadedURL), !list.isEmpty { return list }
+        if let url = bundledURL ?? BundledResource.url(forResource: "key_cards_zhCN", withExtension: "json"),
+           let list = load(from: url), !list.isEmpty {
+            return list
+        }
+        return []
+    }
+
+    /// 校验并安装从远端下载的关键牌表；不覆盖用户手工覆盖文件。
+    @discardableResult
+    public static func installDownloaded(data: Data, to destination: URL? = nil) throws -> Int {
+        guard let list = decode(data), !list.isEmpty else {
+            throw NSError(domain: "KeyCardCatalog", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "下载的关键牌数据为空或格式不正确"])
+        }
+        let fm = FileManager.default
+        let target = destination ?? downloadedURL
+        try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: target, options: .atomic)
+        return list.count
+    }
+
+    public static var bundled: [KeyCardDefinition] {
+        guard let url = BundledResource.url(forResource: "key_cards_zhCN", withExtension: "json"),
+              let list = load(from: url) else { return [] }
+        return list
+    }
+
+    public static var all: [KeyCardDefinition] { loadBest() }
 
     public static func allows(_ definition: KeyCardDefinition, mode: PlayMode) -> Bool {
         switch (definition.mode ?? "any").lowercased() {

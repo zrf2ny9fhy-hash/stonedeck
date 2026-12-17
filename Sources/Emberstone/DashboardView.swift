@@ -1455,6 +1455,18 @@ struct CardDatabaseCard: View {
                     }
                 }
                 HStack(alignment: .top, spacing: 8) {
+                    Button(model.keyCardsUpdating ? "更新中…" : "更新关键牌") { model.updateKeyCards() }
+                        .buttonStyle(SecondaryButtonStyle(height: 30))
+                        .disabled(model.keyCardsUpdating)
+                    if let msg = model.keyCardsMessage {
+                        Text(msg)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(msg.hasPrefix("更新失败") ? Palette.gold : Palette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 4)
+                    }
+                }
+                HStack(alignment: .top, spacing: 8) {
                     Button(model.formatPoolsUpdating ? "更新中…" : "更新环境数据") { model.updateFormatPools() }
                         .buttonStyle(SecondaryButtonStyle(height: 30))
                         .disabled(model.formatPoolsUpdating)
@@ -1470,7 +1482,7 @@ struct CardDatabaseCard: View {
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(Palette.accentSoft)
-                    Text("炉石版本更新后点「更新卡牌库」：从 HearthstoneJSON 拉取最新中文卡牌（新卡、平衡改动、退环境），衍生关系随之重建；环境数据可单独点「更新环境数据」从项目仓库拉取标准 / 狂野 / 竞技场三套文件，分别校验并热替换，且启动时与每 6 小时自动检查更新。也可在 cards 目录用 card_relations.json、standard_sets.json、wild_sets.json、arena_sets.json 微调；用户覆盖优先。「更新对手原型」读取 archetypes_zhCN.json。离线时继续使用当前数据。")
+                    Text("炉石版本更新后点「更新卡牌库」：从 HearthstoneJSON 拉取最新中文卡牌（新卡、平衡改动、退环境），衍生关系随之重建；环境数据可单独点「更新环境数据」从项目仓库拉取标准 / 狂野 / 竞技场三套文件，分别校验并热替换，且启动时与每 6 小时自动检查更新。也可在 cards 目录用 card_relations.json、standard_sets.json、wild_sets.json、arena_sets.json 微调；用户覆盖优先。「更新对手原型」读取 archetypes_zhCN.json，「更新关键牌」读取 key_cards_zhCN.json。离线时继续使用当前数据。")
                         .font(.system(size: 10.5))
                         .foregroundStyle(Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
