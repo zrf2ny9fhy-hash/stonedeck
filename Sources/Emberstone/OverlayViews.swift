@@ -614,10 +614,16 @@ struct TrackerHeroHeader: View {
                             }()
                             if let pos = model.currentGameRankPosition {
                                 HStack(spacing: 3) {
-                                    RankEmblemView(position: pos, size: 28)
+                                    RankEmblemView(position: pos, size: 28, showsStars: false)
                                     Text(pos.tinyTitle)
                                         .font(.system(size: 10, weight: .bold, design: .rounded))
                                         .foregroundStyle(Palette.gold)
+                                    if let stars = model.currentGameRankStars {
+                                        Text("\(stars)★")
+                                            .font(.system(size: 9, weight: .bold, design: .rounded))
+                                            .foregroundStyle(Palette.gold.opacity(0.92))
+                                            .help("实时星数：\(stars)")
+                                    }
                                 }
                                 .padding(.horizontal, 3)
                                 .frame(height: 28)

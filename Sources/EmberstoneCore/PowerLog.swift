@@ -750,8 +750,11 @@ public final class PowerLogParser {
                 e.cardID = cid
             }
         }
-        // SHOW_ENTITY / CHANGE_ENTITY 的括号里通常也带 cardId=XXX；有些日志只在这里揭示
-        if token.hasPrefix("["), let cid = PowerLogParser.bracketCardID(token) {
+        // SHOW_ENTITY / CHANGE_ENTITY 的括号里通常也带 cardId=XXX；有些日志只在这里揭示。
+        // 但 CHANGE_ENTITY 后面括号中的 cardId 可能仍是变形前的旧牌（CardID= 才是新牌），
+        // 因此只能在实体尚无身份时用括号兜底，不能覆盖上面刚解析出的新 CardID。
+        if token.hasPrefix("["), let cid = PowerLogParser.bracketCardID(token),
+           e.cardID == nil || e.cardID?.isEmpty == true {
             e.cardID = cid
         }
         if let cid = e.cardID, !cid.isEmpty {
@@ -817,7 +820,10 @@ public final class PowerLogParser {
             e.tags["ZONE"] = zone.rawValue
         }
         // 现代日志里牌被揭示后，TAG_CHANGE 的 Entity=[... cardId=XXX ...] 会带上卡牌 ID
-        if token.hasPrefix("["), let cid = PowerLogParser.bracketCardID(token) {
+        if token.hasPrefix("["), let cid = PowerLogParser.bracketCardID(token),
+           e.cardID == nil || e.cardID?.isEmpty == true {
+            // TAG_CHANGE 的括号在 CHANGE_ENTITY（如历战无面者→星辰的学生）之后仍可能显示旧 cardId；
+            // 只在实体还没有身份时补全，不能把 CHANGE_ENTITY 写入的新身份覆盖回旧牌。
             e.cardID = cid
             game.noteRevealed(entityID: id, cardID: cid)
             noteLocalEvidence(from: e)

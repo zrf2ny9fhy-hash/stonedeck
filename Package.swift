@@ -35,6 +35,7 @@ let package = Package(
                 .copy("Resources/class_deathknight.png"),
                 .copy("Resources/class_neutral.png"),
                 .copy("Resources/rank_emblems"),
+                .copy("Resources/rank_emblems_starless"),
                 .copy("Resources/arena_wins_wings.png"),
             ]
         ),

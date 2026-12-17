@@ -2,16 +2,18 @@ import SwiftUI
 import AppKit
 import EmberstoneCore
 
-/// 炉石段位徽记：直接展示对应联赛/级数的炉石原版徽章（含星数）。
+/// 炉石段位徽记：展示对应联赛/级数的炉石原版徽章。
 /// 青铜/白银/黄金/铂金/钻石各 10 阶，传说共用金色徽记；数字已烘在图里。
+/// 实时星数改由独立控件绘制：客户端与记牌器均不展示资源图里烘死的三颗星。
 /// 资源缺失时才退回简化的六边形盾牌，避免界面出现空白。
 struct RankEmblemView: View {
     let position: RankPosition
     var size: CGFloat = 22
+    var showsStars: Bool = true
 
     var body: some View {
         Group {
-            if let image = RankEmblemImageCache.image(for: position) {
+            if let image = RankEmblemImageCache.image(for: position, showsStars: showsStars) {
                 Image(nsImage: image)
                     .resizable()
                     .interpolation(.high)
@@ -61,10 +63,15 @@ struct RankEmblemView: View {
 private enum RankEmblemImageCache {
     private static let cache = NSCache<NSString, NSImage>()
 
-    static func image(for position: RankPosition) -> NSImage? {
-        let key = RankEmblemArtwork.resourceName(for: position) as NSString
+    static func image(for position: RankPosition, showsStars: Bool = true) -> NSImage? {
+        let name = showsStars
+            ? RankEmblemArtwork.resourceName(for: position)
+            : RankEmblemArtwork.starlessResourceName(for: position)
+        let key = "\(name)|\(showsStars)" as NSString
         if let cached = cache.object(forKey: key) { return cached }
-        guard let url = RankEmblemArtwork.url(for: position),
+        guard let url = showsStars
+                ? RankEmblemArtwork.url(for: position)
+                : RankEmblemArtwork.starlessURL(for: position),
               let image = NSImage(contentsOf: url), image.isValid else { return nil }
         cache.setObject(image, forKey: key)
         return image

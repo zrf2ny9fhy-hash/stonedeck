@@ -103,10 +103,49 @@ final class DeckSelectionWatcher {
             let topLines = (topRequest.results ?? []).compactMap { $0.topCandidates(1).first?.string }
             let normalizedRight = lines.map { DeckSelectionMatch.normalize($0).lowercased() }
             let normalizedTop = topLines.map { DeckSelectionMatch.normalize($0).lowercased() }
+            let lobbyArenaMode = normalizedTop.contains(where: { $0.contains("竞技场") || $0.contains("arena") })
+                || normalizedRight.contains(where: { $0.contains("通票") || $0.contains("最佳奖励") || $0.contains("查看套牌") })
+                || normalizedTop.contains(where: { $0.contains("draft") || $0.contains("选牌") || $0.contains("新卡牌") })
+            let lobbyHasStart = normalizedRight.contains(where: { $0.contains("开始") })
+
+            // 中部 OCR：竞技场「你的等级 996」以及天梯选牌页的段位数字（星数锚点）。
+            let lobbyRect = CGRect(x: W * 0.25, y: H * 0.02, width: W * 0.50, height: H * 0.58)
+            if let lobbyImage = image.cropping(to: lobbyRect) {
+                let lobbyRequest = VNRecognizeTextRequest()
+                lobbyRequest.recognitionLevel = .accurate
+                lobbyRequest.usesLanguageCorrection = true
+                lobbyRequest.recognitionLanguages = ["zh-Hans", "en-US"]
+                if (try? VNImageRequestHandler(cgImage: lobbyImage, options: [:]).perform([lobbyRequest])) != nil {
+                    let observations = lobbyRequest.results ?? []
+                    let lobbyLines = observations.compactMap { $0.topCandidates(1).first?.string }
+                    if let rating = ArenaRatingTextParser.extract(from: lobbyLines) {
+                        model.applyScreenDetectedArenaRating(rating)
+                    }
+                    if !lobbyArenaMode, lobbyHasStart,
+                       let expectedTier = model.currentRankPosition?.tier {
+                        for observation in observations {
+                            guard let text = observation.topCandidates(1).first?.string else { continue }
+                            let compact = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard let tier = Int(compact), tier == expectedTier else { continue }
+                            if let stars = RankStarRecognizer.countFilledStars(
+                                image: lobbyImage, digitBox: observation.boundingBox
+                            ) {
+                                model.applyScreenDetectedRankStars(stars)
+                                break
+                            }
+                        }
+                    }
+                }
+            }
             // 套牌编辑器：右侧整套牌列表 + 底部「5/30 卡牌」「完成」。
             let panelRect = CGRect(x: W * 0.66, y: H * 0.04, width: W * 0.27, height: H * 0.92)
             guard let panelImage = image.cropping(to: panelRect) else { return }
             let panelTokens = recognizePanelTokens(image: panelImage)
+            if model.isArenaRedraftAwaitingFinalDeck {
+                // 竞技场重选完成后要先弃 5 张。此刻 Arena.log 仍是旧牌表，编辑器只可见半截列表；
+                // 以 Decks.log 的 Finished Editing Deck 为权威源，期间不让 OCR 覆盖。
+                return
+            }
             if let editor = DeckEditorOCRParser.parse(tokens: panelTokens) {
                 editorMissCount = 0
                 model.leaveArenaScreen()
@@ -125,12 +164,8 @@ final class DeckSelectionWatcher {
                 model.leaveDeckEditorScreen()
                 clearRuneSlotsStabilizer()
             }
-            let arenaMode = normalizedTop.contains(where: { $0.contains("竞技场") || $0.contains("arena") })
-                || normalizedRight.contains(where: { $0.contains("通票") || $0.contains("最佳奖励") || $0.contains("查看套牌") })
-                || normalizedTop.contains(where: {
-                    $0.contains("draft") || $0.contains("选牌") || $0.contains("新卡牌")
-                })
-            let hasStart = normalizedRight.contains(where: { $0.contains("开始") })
+            let arenaMode = lobbyArenaMode
+            let hasStart = lobbyHasStart
             if arenaMode {
                 // 有开始按钮（套牌已选好）显示最近一次竞技场套牌；选英雄/选牌中或没有套牌就隐藏。
                 model.followArenaFromScreen(active: hasStart)

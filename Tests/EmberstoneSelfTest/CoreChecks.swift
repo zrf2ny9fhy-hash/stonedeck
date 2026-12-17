@@ -309,11 +309,81 @@ enum CoreChecks {
         parser.feed(["D 12:00:41.0000000 Arena.Debug() - [Arena] Client chooses: 新牌 (CORE_CS2_024)"])
         expect(parser.state.phase == .redrafting)
         expect(parser.state.cards == before)
+        expect(parser.state.redraftPicks == ["CORE_CS2_024"])
+
+        // 选完新牌但尚未弃牌时，App 可用 redraftPicks + 上一份完整 30 张推导临时 35 张。
+        // 弃牌完成后由 Decks.log 的 Finished Editing Deck 调 adoptEditedDeck 写回最终 30 张。
+        parser.feed(["D 12:00:50.0000000 Arena.Debug() - [Arena] SetDraftMode - ACTIVE_DRAFT_DECK"])
+        expect(parser.state.phase == .activeDeck)
+        expect(parser.state.redraftPicks == ["CORE_CS2_024"])
+        parser.adoptEditedDeck(cards: ["CORE_EX1_008", "BE_325", "CORE_CS2_024"])
+        expect(parser.state.cards.count == 3)
+        expect(parser.state.redraftPicks.isEmpty)
+        expect(parser.state.phase == .activeDeck)
 
         parser.feed(["D 12:01:00.0000000 Arena.Debug() - [Arena] DraftManager.OnBegin - Got new draft deck with ID: 777"])
         expect(parser.state.deckID == "777")
         expect(parser.state.cards.isEmpty)
         expect(parser.state.phase == .choosingHero)
+    }
+
+    /// 竞技场「你的等级 996」与天梯选牌页的亮星计数。
+    static func arenaRatingAndRankStarsOCR() {
+        expect(ArenaRatingTextParser.extract(from: ["你的等级", "996"]) == 996)
+        expect(ArenaRatingTextParser.extract(from: ["你的等级 1,250"]) == 1250)
+        expect(ArenaRatingTextParser.extract(from: ["你的等級：９９６"]) == 996)
+        expect(ArenaRatingTextParser.extract(from: ["奖励", "获胜局数 966/1000"]) == nil)
+
+        let w = 200, h = 200
+        var pixels = [UInt8](repeating: 255, count: w * h * 4)
+        let box = CGRect(x: 0.45, y: 0.65, width: 0.05, height: 0.05)
+        expect(RankStarRecognizer.countFilledStars(rgba: pixels, width: w, height: h, digitBox: box) == 0)
+        func gold(_ x0: Int, _ y0: Int) {
+            for y in y0..<(y0 + 9) {
+                for x in x0..<(x0 + 6) {
+                    let i = (y * w + x) * 4
+                    pixels[i] = 245; pixels[i + 1] = 205; pixels[i + 2] = 65
+                }
+            }
+        }
+        gold(80, 20)
+        expect(RankStarRecognizer.countFilledStars(rgba: pixels, width: w, height: h, digitBox: box) == 1)
+        gold(100, 20)
+        expect(RankStarRecognizer.countFilledStars(rgba: pixels, width: w, height: h, digitBox: box) == 2)
+        gold(107, 20)
+        expect(RankStarRecognizer.countFilledStars(rgba: pixels, width: w, height: h, digitBox: box) == 3)
+    }
+
+    /// CHANGE_ENTITY 后，TAG_CHANGE 的括号仍可能显示旧 cardId；不能把实体新身份覆盖回旧牌。
+    static func changeEntityIdentitySurvivesStaleBracket() {
+        func line(_ payload: String) -> String {
+            "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)"
+        }
+        let parser = PowerLogParser()
+        parser.setPreferredLocalAccount(hi: 1, lo: 20)
+        parser.feed([
+            line("CREATE_GAME"),
+            line("    GameEntity EntityID=1"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=20]"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=10]"),
+            line("FULL_ENTITY - Creating ID=100 CardID="),
+            line("    tag=ZONE value=DECK"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("TAG_CHANGE Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=100 zone=DECK zonePos=0 cardId= player=1] tag=ZONE value=HAND"),
+            line("SHOW_ENTITY - Updating Entity=[entityName=unknown id=100 zone=HAND zonePos=0 cardId= player=1] CardID=YOG_501"),
+            line("CHANGE_ENTITY - Updating Entity=[entityName=历战无面者 id=100 zone=HAND zonePos=0 cardId=YOG_501 player=1] CardID=TTN_482"),
+            line("TAG_CHANGE Entity=[entityName=历战无面者 id=100 zone=HAND zonePos=0 cardId=YOG_501 player=1] tag=ZONE value=PLAY"),
+            line("TAG_CHANGE Entity=[entityName=历战无面者 id=100 zone=PLAY zonePos=0 cardId=YOG_501 player=1] tag=ZONE value=GRAVEYARD"),
+        ])
+        expect(parser.game.entities[100]?.cardID == "TTN_482")
+        guard let snap = parser.snapshot() else {
+            fail("变形后的对局应生成快照")
+            return
+        }
+        expect(snap.drawnCards.contains { $0.cardID == "TTN_482" })
+        expect(snap.drawnCards.first(where: { $0.cardID == "TTN_482" })?.name == "星辰的学生")
+        expect(!snap.drawnCards.contains { $0.cardID == "YOG_501" })
     }
 
     /// 套牌编辑器右侧面板的真实 OCR 样例（2026-12-17）：识别卡名、张数和死亡骑士符文。
@@ -423,6 +493,8 @@ enum CoreChecks {
         resources.insert(RankEmblemArtwork.resourceName(for: legend))
         expect(RankEmblemArtwork.url(for: legend) != nil, "缺少传说段位徽记资源")
         expect(resources.count == 51)
+        expect(RankEmblemArtwork.starlessURL(for: RankPosition(league: .platinum, tier: 5)) != nil,
+               "缺少无星版客户端段位徽记资源")
         guard let wings = RankEmblemArtwork.arenaWinsWingsURL else {
             fail("缺少竞技场胜场翅膀资源")
             return
@@ -558,6 +630,8 @@ enum CoreChecks {
         expect(edited.collectionDecks.count == 2)
         expect(edited.collectionDecks.first(where: { $0.id == "123456789" })?.name == "自定义 潜行者（改）")
         expect(edited.startedDeck == nil)
+        expect(edited.finishedEditingDeck?.id == "123456789")
+        expect(edited.finishedEditingDeck?.totalCards == 30)
 
         // 竞技场：Starting Arena Game With Deck: 同样作为本次卡组，但不放进收藏列表
         let arena = parser.feed([

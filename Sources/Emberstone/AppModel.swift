@@ -302,6 +302,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var rankBracketsByLadder: [String: RankBracket] = [:] {
         didSet { saveRankLaddersIfNeeded() }
     }
+    /// 每个天梯最近一次屏幕识别到的已得星数（0…3）。
+    @Published private(set) var rankStarsByLadder: [String: Int] = [:] {
+        didSet { saveRankLaddersIfNeeded() }
+    }
     /// 当前「记录胜率」卡片所展示的天梯（跟随 historyModeFilter 的标准/狂野；其他过滤保留上一次）。
     @Published private(set) var activeRankLadder: RankedLadder = .standard {
         didSet { if oldValue != activeRankLadder { saveRankLaddersIfNeeded() } }
@@ -328,10 +332,14 @@ final class AppModel: ObservableObject {
             }
         }
     }
+    /// 当前记录模式（标准/狂野…）最近一次识别到的星数。
+    var currentRankStars: Int? { rankStarsByLadder[activeRankLadder.rawValue] }
     /// 当前精确段位的来源（屏幕识别 / 手动）。
     @Published private(set) var rankPositionSource: RankPositionSource?
     /// 自动识别段位的状态文案（界面展示，不写盘）。
     @Published var rankDetectionStatus: String?
+    /// 竞技场「你的等级」实时分数（屏幕 OCR；仅在主控制台显示，不进记牌器）。
+    @Published private(set) var arenaRating: Int?
     /// 屏幕识别请求信号：Watcher 监听它做一次立即重试（控制台「识别屏幕」按钮）。
     @Published private(set) var rankRescanNonce: Int = 0
     /// 手动改段位时记下当时的对局 token：这一局不再被自动识别覆盖。
@@ -373,6 +381,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var currentGameRankBracket: RankBracket?
     /// 本局开始时锁定的精确段位（用于悬浮窗显示「铂金9」与历史记录精确段位）。
     @Published private(set) var currentGameRankPosition: RankPosition?
+    /// 本局开始时段位簿里保存的实时星数；悬浮窗显示用。
+    @Published private(set) var currentGameRankStars: Int?
     private var gameRankBracketToken: String?
     /// 当前对局正用于补全牌库的自动学习卡组（若用了的话）
     @Published private(set) var usingLearnedDeckID: UUID?
@@ -497,6 +507,13 @@ final class AppModel: ObservableObject {
         if let data = defaults.data(forKey: "rankBracketsByLadderV1"),
            let saved = try? rankDecoder.decode([String: RankBracket].self, from: data) {
             rankBracketsByLadder = saved
+        }
+        if let data = defaults.data(forKey: "rankStarsByLadderV1"),
+           let saved = try? rankDecoder.decode([String: Int].self, from: data) {
+            rankStarsByLadder = saved
+        }
+        if let savedRating = defaults.object(forKey: "arenaRating") as? Int {
+            arenaRating = savedRating
         }
         // 精确段位隐含了所属分组；缺失时补齐（例如旧版本只写过 currentRankPosition）。
         for (ladder, position) in rankPositionsByLadder {
@@ -630,6 +647,16 @@ final class AppModel: ObservableObject {
         let hero = state.heroCardID.flatMap { CardDB.shared.heroClass(forCardID: $0) }
         var counts: [String: Int] = [:]
         for card in state.cards { counts[card, default: 0] += 1 }
+        // 重选 5 张后、弃牌完成前，日志仍是旧的 27 张快照；用上一份完整套牌 + 新选 5 张推导临时 35 张。
+        if state.phase == .activeDeck, !state.redraftPicks.isEmpty {
+            counts.removeAll()
+            if let base = lastArenaDeck {
+                for entry in base.cards { counts[entry.cardID, default: 0] += entry.count }
+            } else {
+                for card in state.cards { counts[card, default: 0] += 1 }
+            }
+            for card in state.redraftPicks { counts[card, default: 0] += 1 }
+        }
         let entries = counts.map { DeckCardEntry(cardID: $0.key, count: $0.value) }
             .sorted { lhs, rhs in
                 let lc = CardDB.shared.cost(for: lhs.cardID), rc = CardDB.shared.cost(for: rhs.cardID)
@@ -651,7 +678,13 @@ final class AppModel: ObservableObject {
         )
         arenaDraftDeck = deck
         arenaDraftInProgress = inProgress
-        if !inProgress, let deckID = state.deckID, !deckID.isEmpty, !deck.cards.isEmpty {
+        if !state.redraftPicks.isEmpty {
+            // 重选/弃牌期间不让编辑器 OCR 的半截列表覆盖日志推导的完整套牌。
+            if deckEditorPreviewActive { deckEditorPreviewActive = false }
+            if deckEditorRuneSlots != nil { deckEditorRuneSlots = nil }
+        }
+        if !inProgress, state.redraftPicks.isEmpty,
+           let deckID = state.deckID, !deckID.isEmpty, !deck.cards.isEmpty {
             saveArenaDeck(deck, deckKey: "blizzard:\(deckID)", name: deckName)
         }
         // 对局进行中不覆盖对局面板；对局结束/空闲时立即显示实时选牌。
@@ -666,6 +699,11 @@ final class AppModel: ObservableObject {
         cancelRecapTimer()
         cancelPreviewTimer()
         recomputeOverlayVisibility()
+    }
+
+    /// 竞技场重选选完 5 张、但还没完成弃牌时，预览应以日志推导的临时 35 张为准。
+    var isArenaRedraftAwaitingFinalDeck: Bool {
+        lastArenaDraftSnapshot.phase == .activeDeck && !lastArenaDraftSnapshot.redraftPicks.isEmpty
     }
 
     private func currentSource() -> LogMonitor.Source {
@@ -701,6 +739,7 @@ final class AppModel: ObservableObject {
         gameRankBracketToken = nil
         if currentGameRankBracket != nil { currentGameRankBracket = nil }
         if currentGameRankPosition != nil { currentGameRankPosition = nil }
+        if currentGameRankStars != nil { currentGameRankStars = nil }
         if !isDemoRunning, overlayDismissedThisGame { overlayDismissedThisGame = false }
         if showLastDeckPreview, !isDemoRunning, let fallbackDeck {
             previewDeck = fallbackDeck
@@ -751,6 +790,9 @@ final class AppModel: ObservableObject {
 
     private func processDecksLines(_ lines: [String]) {
         let update = decksParser.feed(lines)
+        if let edited = update.finishedEditingDeck {
+            adoptFinishedArenaDeckIfNeeded(edited)
+        }
         if update.collectionChanged, update.collectionDecks != collectionDecks {
             collectionDecks = update.collectionDecks
             saveCollectionDecks()
@@ -760,6 +802,31 @@ final class AppModel: ObservableObject {
         if let deck = update.startedDeck, update.startedSequence > lastHandledStartedSequence {
             lastHandledStartedSequence = update.startedSequence
             handleStartedDeck(deck, kind: update.startedKind)
+        }
+    }
+
+    /// 竞技场重选会先临时增加到 35 张，弃掉 5 张后由 `Decks.log` 的
+    /// `Finished Editing Deck:` 写出最终 30 张。它是权威列表，优先级高于编辑器 OCR 的局部列表。
+    private func adoptFinishedArenaDeckIfNeeded(_ edited: CollectionDeck) {
+        guard lastArenaDraftSnapshot.phase == .activeDeck,
+              lastArenaDraftSnapshot.deckID == edited.id,
+              !lastArenaDraftSnapshot.redraftPicks.isEmpty else { return }
+        let cards = edited.cards.flatMap { entry in
+            Array(repeating: entry.cardID, count: entry.count)
+        }
+        guard !cards.isEmpty else { return }
+        arenaLogParser.adoptEditedDeck(cards: cards)
+        lastArenaDraftSnapshot = arenaLogParser.state
+        if deckEditorPreviewActive { deckEditorPreviewActive = false }
+        if deckEditorRuneSlots != nil { deckEditorRuneSlots = nil }
+        applyArenaDraftSnapshot(lastArenaDraftSnapshot)
+        if var adopted = arenaDraftDeck {
+            adopted.code = edited.code
+            adopted.externalID = edited.id
+            adopted.format = "竞技场"
+            arenaDraftDeck = adopted
+            lastArenaDeck = adopted
+            saveArenaDeck(adopted, deckKey: "blizzard:\(edited.id)", name: adopted.name, replaceExisting: true)
         }
     }
 
@@ -1636,6 +1703,7 @@ final class AppModel: ObservableObject {
         let key = activeRankLadder.rawValue
         if let pos = rankPositionsByLadder[key], pos.bracket != bracket {
             rankPositionsByLadder.removeValue(forKey: key)
+            rankStarsByLadder.removeValue(forKey: key)
             rankPositionSource = nil
             rankDetectionStatus = nil
         }
@@ -1646,6 +1714,9 @@ final class AppModel: ObservableObject {
     /// `ladder` 明确来自对局模式时只更新该模式；手动选择时默认当前控制台所选的天梯。
     func selectRankPosition(_ position: RankPosition, source: RankPositionSource, ladder: RankedLadder? = nil) {
         let target = ladder ?? activeRankLadder
+        if rankPositionsByLadder[target.rawValue] != position {
+            rankStarsByLadder.removeValue(forKey: target.rawValue)
+        }
         rankPositionsByLadder[target.rawValue] = position
         rankBracketsByLadder[target.rawValue] = position.bracket
         if target == activeRankLadder {
@@ -1664,12 +1735,38 @@ final class AppModel: ObservableObject {
            RankedLadder(mode: snap.mode) == target {
             currentGameRankPosition = position
             currentGameRankBracket = position.bracket
+            currentGameRankStars = rankStarsByLadder[target.rawValue]
         }
     }
 
     /// Watcher 在开局后自动识别到段位时调用。
     func applyScreenDetectedRank(_ position: RankPosition, mode: PlayMode? = nil) {
         selectRankPosition(position, source: .screen, ladder: mode.flatMap { RankedLadder(mode: $0) })
+    }
+
+    /// 天梯选牌页的星数是 1~3 颗亮星（0 颗表示没有亮星，星位为空）。
+    /// 只在当前段位已知时写入，避免把其他界面的数字/金色装饰误当段位。
+    func applyScreenDetectedRankStars(_ stars: Int, ladder: RankedLadder? = nil) {
+        let target = ladder ?? activeRankLadder
+        guard let pos = rankPositionsByLadder[target.rawValue], pos.league != .legend else { return }
+        let clamped = max(0, min(3, stars))
+        guard rankStarsByLadder[target.rawValue] != clamped else { return }
+        rankStarsByLadder[target.rawValue] = clamped
+        if target == activeRankLadder {
+            rankDetectionStatus = "\(target.title)段位屏幕识别：\(pos.title) · \(clamped)星"
+        }
+        if let snap = snapshot, snap.phase != .ended,
+           RankedLadder(mode: snap.mode) == target {
+            currentGameRankStars = clamped
+        }
+    }
+
+    /// 从竞技场界面的「你的等级 996」写入；只给主控制台展示。
+    func applyScreenDetectedArenaRating(_ rating: Int) {
+        let clamped = max(0, min(99_999, rating))
+        guard arenaRating != clamped else { return }
+        arenaRating = clamped
+        if !isPreview { UserDefaults.standard.set(clamped, forKey: "arenaRating") }
     }
 
     /// 控制台「识别屏幕」按钮：请求 Watcher 立即重新识别一次。
@@ -1710,6 +1807,9 @@ final class AppModel: ObservableObject {
         }
         if let data = try? encoder.encode(rankBracketsByLadder) {
             defaults.set(data, forKey: "rankBracketsByLadderV1")
+        }
+        if let data = try? encoder.encode(rankStarsByLadder) {
+            defaults.set(data, forKey: "rankStarsByLadderV1")
         }
         if let pos = currentRankPosition {
             defaults.set(pos.encoded, forKey: "currentRankPosition")
@@ -1760,14 +1860,14 @@ final class AppModel: ObservableObject {
 
     /// 保存 / 更新一副竞技场套牌牌表（按套牌 ID）。空牌表或非 blizzard 身份不写；
     /// 已有更完整的牌表（张数更多）时不覆盖。
-    func saveArenaDeck(_ deck: Deck, deckKey: String?, name: String? = nil) {
+    func saveArenaDeck(_ deck: Deck, deckKey: String?, name: String? = nil, replaceExisting: Bool = false) {
         guard let deckKey, deckKey.hasPrefix("blizzard:") else { return }
         let id = String(deckKey.dropFirst("blizzard:".count)).trimmingCharacters(in: .whitespaces)
         guard !id.isEmpty, !deck.cards.isEmpty else { return }
         let total = deck.cards.reduce(0) { $0 + $1.count }
         if let existing = arenaDecks[id] {
             let existingTotal = existing.cards.reduce(0) { $0 + $1.count }
-            if existingTotal >= total { return }
+            if !replaceExisting, existingTotal >= total { return }
         }
         let trimmedName = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedName: String = {
@@ -2312,6 +2412,9 @@ final class AppModel: ObservableObject {
             let bracket = ladder.flatMap { rankBracketsByLadder[$0.rawValue] } ?? (ladder == nil ? currentRankBracket : .belowDiamond5)
             currentGameRankPosition = pos
             currentGameRankBracket = ranked ? (pos?.bracket ?? bracket) : nil
+            currentGameRankStars = ranked
+                ? (ladder.flatMap { rankStarsByLadder[$0.rawValue] } ?? (ladder == nil ? currentRankStars : nil))
+                : nil
         }
     }
 

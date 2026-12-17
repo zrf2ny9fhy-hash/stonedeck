@@ -23,6 +23,21 @@ public enum RankEmblemArtwork {
         return BundledResource.url(forResource: name, withExtension: "png")
     }
 
+    /// 客户端/记牌器共用的无星版徽记；星数改由界面按实时识别结果绘制。
+    /// 传说徽记本身没有星星，沿用原图。
+    public static func starlessResourceName(for position: RankPosition) -> String {
+        if position.league == .legend { return resourceName(for: position) }
+        let tier = position.tier ?? 10
+        return "rank_emblems_starless/rank_\(position.league.rawValue)_\(tier)"
+    }
+
+    public static func starlessURL(for position: RankPosition) -> URL? {
+        if position.league == .legend { return url(for: position) }
+        let tier = position.tier ?? 10
+        guard (1...10).contains(tier) else { return nil }
+        return BundledResource.url(forResource: starlessResourceName(for: position), withExtension: "png")
+    }
+
     /// 竞技场胜场翅膀徽记（中心数字由 SwiftUI 叠加，不在图片里写死）。
     public static var arenaWinsWingsURL: URL? {
         BundledResource.url(forResource: "arena_wins_wings", withExtension: "png")

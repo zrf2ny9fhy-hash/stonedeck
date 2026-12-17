@@ -13,6 +13,8 @@ public struct ArenaDraftSnapshot: Equatable, Sendable {
     public var deckID: String?
     public var heroCardID: String?
     public var cards: [String] = []
+    /// 重选阶段新挑的 5 张牌。此时 `cards` 还没有反映它们，App 可把它叠加到上一份完整套牌上。
+    public var redraftPicks: [String] = []
     public var phase: ArenaDraftPhase = .idle
 
     public init() {}
@@ -72,6 +74,7 @@ public final class ArenaLogParser {
             if let hero = Self.value(after: "Hero Card =", in: line)?.split(separator: " ").first {
                 state.heroCardID = String(hero)
             }
+            if !state.redraftPicks.isEmpty { state.redraftPicks = [] }
             pendingDeckCards = []
             readingDeck = true
             return
@@ -96,6 +99,7 @@ public final class ArenaLogParser {
         }
         if line.contains("SetDraftMode - REDRAFTING") {
             commitPendingDeck()
+            state.redraftPicks = []
             state.phase = .redrafting
             return
         }
@@ -109,8 +113,17 @@ public final class ArenaLogParser {
             // 重选/换牌阶段由 Draft deck contains card 的完整列表决定，避免把 5 张追加到 30 张。
             if state.phase == .drafting {
                 state.cards.append(picked)
+            } else if state.phase == .redrafting {
+                state.redraftPicks.append(picked)
             }
         }
+    }
+
+    /// `Decks.log` 的 `Finished Editing Deck:` 有重选并弃牌后的最终套牌：立刻替换掉重选阶段的暂态牌表。
+    public func adoptEditedDeck(cards: [String]) {
+        state.cards = cards
+        state.redraftPicks = []
+        state.phase = .activeDeck
     }
 
     private func commitPendingDeck() {

@@ -89,6 +89,8 @@ public struct DecksLogUpdate: Equatable, Sendable {
     /// 这次解析是否读到「开始匹配 / 进入对局」的卡组。
     public var startedDeck: CollectionDeck?
     public var startedKind: DeckStartKind?
+    /// 这次解析是否读到 `Finished Editing Deck:`（例如竞技场重选后弃牌完成的最终套牌）。
+    public var finishedEditingDeck: CollectionDeck?
     /// 每次读到「开始匹配」会自增；用于判断是否是新的选牌事件。
     public var startedSequence: Int
 
@@ -97,6 +99,7 @@ public struct DecksLogUpdate: Equatable, Sendable {
         collectionChanged: false,
         startedDeck: nil,
         startedKind: nil,
+        finishedEditingDeck: nil,
         startedSequence: 0
     )
 }
@@ -136,6 +139,7 @@ public final class DecksLogParser {
     private var collectionChanged = false
     private var startedDeck: CollectionDeck?
     private var startedKind: DeckStartKind?
+    private var finishedEditingDeck: CollectionDeck?
     private var startedSequence = 0
 
     public init() {}
@@ -165,6 +169,7 @@ public final class DecksLogParser {
         collectionChanged = false
         startedDeck = nil
         startedKind = nil
+        finishedEditingDeck = nil
         startedSequence = 0
         for line in lines { feedLine(line) }
         return DecksLogUpdate(
@@ -172,6 +177,7 @@ public final class DecksLogParser {
             collectionChanged: collectionChanged,
             startedDeck: startedDeck,
             startedKind: startedKind,
+            finishedEditingDeck: finishedEditingDeck,
             startedSequence: startedSequence
         )
     }
@@ -256,6 +262,7 @@ public final class DecksLogParser {
         case .single:
             upsert(deck)
             collectionChanged = true
+            finishedEditingDeck = deck
             mode = .idle
         case .selected(let kind):
             // 天梯/休闲/好友的卡组来自收藏；竞技场是现场选牌，不放进收藏列表。

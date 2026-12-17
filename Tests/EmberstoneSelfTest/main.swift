@@ -32,6 +32,8 @@ let checks: [(String, () throws -> Void)] = [
     ("playstyleProfileLearnsHistoryAndMulligan", CoreChecks.playstyleProfileLearnsHistoryAndMulligan),
     ("deathKnightRuneRequirements", CoreChecks.deathKnightRuneRequirements),
     ("arenaLogDraftTracking", CoreChecks.arenaLogDraftTracking),
+    ("changeEntityIdentitySurvivesStaleBracket", CoreChecks.changeEntityIdentitySurvivesStaleBracket),
+    ("arenaRatingAndRankStarsOCR", CoreChecks.arenaRatingAndRankStarsOCR),
     ("deckEditorOCRFollowsCardsAndRunes", CoreChecks.deckEditorOCRFollowsCardsAndRunes),
     ("runeSlotDetectorReadsOfficialIcons", CoreChecks.runeSlotDetectorReadsOfficialIcons),
     ("classIconArtworkIsBundled", CoreChecks.classIconArtworkIsBundled),

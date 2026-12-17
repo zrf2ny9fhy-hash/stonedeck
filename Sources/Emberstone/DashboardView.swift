@@ -120,6 +120,20 @@ struct DashboardHeader: View {
                     .foregroundStyle(Palette.textSecondary)
             }
             Spacer(minLength: 10)
+            if let rating = model.arenaRating {
+                HStack(spacing: 4) {
+                    Image(systemName: "trophy.fill")
+                        .font(.system(size: 9, weight: .semibold))
+                    Text("竞技场等级 \(rating)")
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                }
+                .foregroundStyle(Palette.gold)
+                .padding(.horizontal, 8)
+                .frame(height: 26)
+                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Palette.gold.opacity(0.13)))
+                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Palette.gold.opacity(0.32), lineWidth: 1))
+                .help("从炉石竞技场界面实时识别的等级（仅主控制台显示）")
+            }
             HStack(spacing: 6) {
                 Circle().fill(status.color).frame(width: 7, height: 7)
                 Text(status.text)
@@ -1251,7 +1265,9 @@ struct RankBracketCard: View {
                     .fixedSize()
                 Menu {
                     ForEach(RankLeague.ordered.filter { $0.hasTiers }) { league in
-                        Menu(league.title) {
+                        // 一级菜单直接列完所有级数：macOS 的二级子菜单在鼠标移向具体级数时
+                        // 会因为没有进入子菜单的横向路径而自动关闭，用户根本点不到。
+                        Section(league.title) {
                             ForEach(Array((1...10).reversed()), id: \.self) { tier in
                                 Button {
                                     model.selectRankPosition(RankPosition(league: league, tier: tier), source: .manual)
@@ -1273,7 +1289,7 @@ struct RankBracketCard: View {
                 } label: {
                     HStack(spacing: 5) {
                         if let pos = model.currentRankPosition {
-                            RankEmblemView(position: pos, size: 18)
+                            RankEmblemView(position: pos, size: 18, showsStars: false)
                         } else {
                             Image(systemName: "medal.fill")
                                 .font(.system(size: 10, weight: .bold))
