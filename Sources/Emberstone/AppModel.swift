@@ -325,6 +325,9 @@ final class AppModel: ObservableObject {
     @Published var opponentPlans: [OpponentDeckPlan] = []
     /// A13：当前生效的对手牌表 id；nil = 未导入
     @Published private(set) var activeOpponentPlanID: UUID?
+    /// 本局开始时锁定的记录段位（仅天梯对局有值；非天梯为 nil）。换段位不会改写已经在打的这一局。
+    @Published private(set) var currentGameRankBracket: RankBracket?
+    private var gameRankBracketToken: String?
     /// 当前对局正用于补全牌库的自动学习卡组（若用了的话）
     @Published private(set) var usingLearnedDeckID: UUID?
     /// 从炉石 `Decks.log` 自动读取的收藏卡组（无需手动导入卡组代码）
@@ -623,6 +626,8 @@ final class AppModel: ObservableObject {
         if usingLearnedDeckID != nil { usingLearnedDeckID = nil }
         if usingCollectionDeck { usingCollectionDeck = false }
         if currentDeckKey != nil { currentDeckKey = nil }
+        gameRankBracketToken = nil
+        if currentGameRankBracket != nil { currentGameRankBracket = nil }
         if !isDemoRunning, overlayDismissedThisGame { overlayDismissedThisGame = false }
         if showLastDeckPreview, !isDemoRunning, let fallbackDeck {
             previewDeck = fallbackDeck
@@ -1099,6 +1104,7 @@ final class AppModel: ObservableObject {
         if snap.phase != .ended, showingDeckPreview {
             clearDeckPreview()
         }
+        captureGameRankIfNeeded(for: snap)
         let previous = snapshot
         if let previous, previous.phase != .ended, snap.phase != .ended {
             let oldHand = Set(previous.hand.map(\.id))
@@ -1703,6 +1709,11 @@ final class AppModel: ObservableObject {
         deckVariantGroups = groups
     }
 
+    /// 预览/截图用：直接设置悬浮窗显示的当前记录段位。
+    func setPreviewGameRankBracket(_ bracket: RankBracket?) {
+        currentGameRankBracket = bracket
+    }
+
     // MARK: - Deck management
 
     private func loadDecksAndHistory() {
@@ -1948,6 +1959,26 @@ final class AppModel: ObservableObject {
 
     // MARK: - History
 
+    /// 每局开始时锁定记录段位：只有天梯对局记段位，其它模式记为未记段位。
+    private func captureGameRankIfNeeded(for snap: GameSnapshot) {
+        guard !isDemoRunning, snap.phase != .ended else { return }
+        let token = snap.gameCreatedToken
+        guard !token.isEmpty else { return }
+        if gameRankBracketToken != token {
+            gameRankBracketToken = token
+            let bracket = RankBracket.isRankedLadder(gameTypeRaw: snap.gameTypeRaw, mode: snap.mode) ? currentRankBracket : nil
+            currentGameRankBracket = bracket
+        }
+    }
+
+    /// 结算时写入历史的段位：优先用开局锁定的段位；读不到开局 token 时按天梯判断兜底。
+    private func rankBracketForRecord(_ snap: GameSnapshot) -> RankBracket? {
+        guard RankBracket.isRankedLadder(gameTypeRaw: snap.gameTypeRaw, mode: snap.mode) else { return nil }
+        let token = snap.gameCreatedToken
+        if !token.isEmpty, gameRankBracketToken == token, let locked = currentGameRankBracket { return locked }
+        return currentRankBracket
+    }
+
     private func recordMatch(_ snap: GameSnapshot) {
         let localIsFirst: Bool? = snap.local.isFirst ? true : (snap.opponent.isFirst ? false : nil)
         let endedAt = snap.gameEndedAt ?? (snap.phase == .ended ? snap.lastEventAt : nil)
@@ -1968,7 +1999,7 @@ final class AppModel: ObservableObject {
             gameBuild: snap.buildNumberRaw,
             gameTypeRaw: snap.gameTypeRaw,
             formatRaw: snap.formatTypeRaw,
-            rankBracketRaw: currentRankBracket?.rawValue
+            rankBracketRaw: rankBracketForRecord(snap)?.rawValue
         )
         let fingerprint = record.legacyDedupeKey
         let token = snap.gameCreatedToken

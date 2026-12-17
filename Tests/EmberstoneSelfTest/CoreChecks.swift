@@ -2974,6 +2974,19 @@ extension CoreChecks {
         ])
         expect(RankBracket.legendTop500.isLegend)
         expect(!RankBracket.diamond5ToLegend.isLegend)
+        // 只有天梯对局记段位；竞技场 / 乱斗 / 休闲 / 好友 / 练习不记
+        expect(RankBracket.isRankedLadder(gameTypeRaw: "GT_RANKED", mode: .standard), "GT_RANKED 标准应记段位")
+        expect(RankBracket.isRankedLadder(gameTypeRaw: "GT_RANKED", mode: .wild), "GT_RANKED 狂野应记段位")
+        expect(!RankBracket.isRankedLadder(gameTypeRaw: "GT_CASUAL", mode: .standard), "GT_CASUAL 休闲不记段位")
+        expect(!RankBracket.isRankedLadder(gameTypeRaw: "GT_ARENA", mode: .arena), "竞技场不记段位")
+        expect(!RankBracket.isRankedLadder(gameTypeRaw: "GT_UNDERGROUND_ARENA", mode: .arena), "地下竞技场不记段位")
+        expect(!RankBracket.isRankedLadder(gameTypeRaw: "GT_TAVERN_BRAWL", mode: .tavernBrawl), "乱斗不记段位")
+        expect(!RankBracket.isRankedLadder(gameTypeRaw: "GT_FRIENDLY", mode: .friendly), "好友对战不记段位")
+        expect(!RankBracket.isRankedLadder(gameTypeRaw: "GT_VS_AI", mode: .practice), "练习不记段位")
+        expect(RankBracket.isRankedLadder(gameTypeRaw: nil, mode: .standard), "读不到 GameType 时标准按天梯兜底")
+        expect(RankBracket.isRankedLadder(gameTypeRaw: "", mode: .wild), "读不到 GameType 时狂野按天梯兜底")
+        expect(!RankBracket.isRankedLadder(gameTypeRaw: nil, mode: .arena), "读不到 GameType 且是竞技场不记")
+        expect(RankBracket.belowDiamond5.tinyTitle == "钻5↓" && RankBracket.legendTop500.tinyTitle == "500内")
 
         func rec(_ deck: String, _ key: String?, _ result: MatchResult, _ rank: RankBracket?) -> MatchRecord {
             MatchRecord(

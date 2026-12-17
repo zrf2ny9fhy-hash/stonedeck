@@ -78,6 +78,7 @@ enum SnapshotRenderer {
             overlayModel.autoDetectedDeckID = snap == nil ? nil : script.deck.id
             overlayModel.autoDetectedMatchedCount = 30
             overlayModel.autoDetectedEvidenceCount = 30
+            overlayModel.setPreviewGameRankBracket(.diamond5ToLegend)
         }
 
         func renderPanels(_ prefix: String) {

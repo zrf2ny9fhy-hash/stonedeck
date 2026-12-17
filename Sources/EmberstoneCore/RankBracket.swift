@@ -52,6 +52,18 @@ public enum RankBracket: String, CaseIterable, Codable, Hashable, Sendable, Iden
         }
     }
 
+    /// 悬浮窗标题栏用的极短标签。
+    public var tinyTitle: String {
+        switch self {
+        case .belowDiamond5: return "钻5↓"
+        case .diamond5ToLegend: return "钻5-传"
+        case .legendOutside10000: return "传1万+"
+        case .legend10000To5000: return "1万-5千"
+        case .legend5000To500: return "5千-500"
+        case .legendTop500: return "500内"
+        }
+    }
+
     /// 是否属于传说段位（只有传说才按名次细分）。
     public var isLegend: Bool {
         switch self {
@@ -281,6 +293,20 @@ public extension RankBracketStatsBuilder {
             if a.games != b.games { return a.games > b.games }
             if a.wins != b.wins { return a.wins > b.wins }
             return (a.deckName, a.id) < (b.deckName, b.id)
+        }
+    }
+}
+
+public extension RankBracket {
+    /// 只有天梯（排名）对局才记录段位：竞技场 / 乱斗 / 休闲 / 好友 / 练习都不记段位。
+    /// 日志里有 `GameType` 时以 `GT_RANKED` 为准；极少数读不到 `GameType` 的日志按模式兜底
+    /// （标准/狂野/经典/幻变视为天梯，其它模式不记）。
+    static func isRankedLadder(gameTypeRaw: String?, mode: PlayMode) -> Bool {
+        let gt = (gameTypeRaw ?? "").trimmingCharacters(in: .whitespaces).uppercased()
+        if !gt.isEmpty { return gt == "GT_RANKED" }
+        switch mode {
+        case .standard, .wild, .classic, .twist: return true
+        default: return false
         }
     }
 }

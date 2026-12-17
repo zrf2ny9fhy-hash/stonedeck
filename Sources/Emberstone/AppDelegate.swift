@@ -206,6 +206,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         toggleEffects.target = self
         menu.addItem(toggleEffects)
 
+        // 记录段位快捷切换：只影响之后开始的天梯对局，非天梯对局不记段位。
+        let rankRoot = NSMenuItem(title: "记录段位：\(model.currentRankBracket?.title ?? "未设置")", action: nil, keyEquivalent: "")
+        let rankMenu = NSMenu()
+        for bracket in RankBracket.ordered {
+            let item = NSMenuItem(title: bracket.title, action: #selector(selectRankBracket(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = bracket.rawValue
+            item.state = model.currentRankBracket == bracket ? .on : .off
+            rankMenu.addItem(item)
+        }
+        rankRoot.submenu = rankMenu
+        menu.addItem(rankRoot)
+
         let stream = NSMenuItem(
             title: model.streamMode ? "关闭直播模式" : "开启直播模式（切到直播软件也显示悬浮窗）",
             action: #selector(toggleStreamMode),
@@ -249,6 +262,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleEffectsPanel() {
         model.showGlobalEffectsPanel.toggle()
+    }
+
+    @objc private func selectRankBracket(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let bracket = RankBracket(rawValue: raw) else { return }
+        model.selectRankBracket(bracket)
     }
 
     @objc private func toggleStreamMode() {
