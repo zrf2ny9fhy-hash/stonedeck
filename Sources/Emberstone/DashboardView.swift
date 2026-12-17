@@ -970,13 +970,10 @@ struct RankBracketCard: View {
 
     private var selectedClass: HeroClass {
         if let previewClass { return previewClass }
-        let stats = classStats
-        if let raw = selectedClassRaw, let cls = HeroClass(rawValue: raw), cls != .neutral {
-            // 切换段位后，如果之前选中的职业在当前段位没有对局，自动改选有对局的职业，
-            // 避免停在「0 场 · 还没有已记录的对局」的空面板上。
-            if stats.isEmpty || stats.contains(where: { $0.heroClass == cls }) { return cls }
-        }
-        return stats.first?.heroClass ?? .warrior
+        // 用户点选的职业永远生效（即使该职业在当前段位没有对局，也会显示 0 场与空状态提示）；
+        // 只有切换段位时才清空手动选择、默认回到该段位场次最多的职业（见 body 的 onChange）。
+        if let raw = selectedClassRaw, let cls = HeroClass(rawValue: raw), cls != .neutral { return cls }
+        return classStats.first?.heroClass ?? .warrior
     }
 
     private var statsForClass: (total: (wins: Int, losses: Int, ties: Int), decks: [DeckClassWinStat]) {
@@ -1187,6 +1184,10 @@ struct RankBracketCard: View {
                     .foregroundStyle(Palette.textTertiary)
                     .lineSpacing(1)
             }
+        }
+        .onChange(of: bracket) { _, _ in
+            // 切段位时清掉上一次手动点选的职业，默认展示该段位有对局、场次最多的职业。
+            selectedClassRaw = nil
         }
     }
 
