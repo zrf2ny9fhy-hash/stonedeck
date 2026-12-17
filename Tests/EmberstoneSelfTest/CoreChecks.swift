@@ -588,6 +588,71 @@ enum CoreChecks {
         expect(abs((second.turnStartedAtSeconds ?? -1) - 43_280.25) < 0.01)
     }
 
+    /// F1：会话日期 + 行时间组成绝对时间，并处理跨午夜和开局/结束/回合时间。
+    static func absoluteLogTimesAndMidnight() throws {
+        let cal = Calendar.current
+        let start = cal.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 23, minute: 0))!
+        let nextDay = cal.date(from: DateComponents(year: 2026, month: 12, day: 18, hour: 0, minute: 0))!
+        let logURL = URL(fileURLWithPath: "/tmp/Hearthstone_2026_12_17_23_00_00/Power.log")
+        expect(LogLocator.sessionStartDate(for: logURL) == start)
+
+        func line(_ payload: String, _ time: String) -> String {
+            "D \(time) GameState.DebugPrintPower() - \(payload)"
+        }
+        let parser = PowerLogParser()
+        parser.setPreferredLocalAccount(hi: 1, lo: 20)
+        parser.setSessionStartDate(start)
+        parser.feed([
+            line("CREATE_GAME", "23:59:59.5000000"),
+            line("    GameEntity EntityID=1", "23:59:59.5000000"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=20]", "23:59:59.5000000"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=10]", "23:59:59.5000000"),
+            line("TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY", "00:00:10.0000000"),
+            line("TAG_CHANGE Entity=GameEntity tag=STATE value=COMPLETE", "00:00:20.2500000"),
+        ])
+        guard let snap = parser.snapshot() else { fail("跨午夜日志应生成快照"); return }
+        expect(abs((snap.gameStartedAt?.timeIntervalSince(start) ?? -1) - 3_599.5) < 0.01)
+        expect(abs((snap.turnStartedAt?.timeIntervalSince(nextDay) ?? -1) - 10) < 0.01)
+        expect(abs((snap.gameEndedAt?.timeIntervalSince(nextDay) ?? -1) - 20.25) < 0.01)
+        expect(snap.lastEventAt == snap.gameEndedAt)
+    }
+
+    /// F2：旧裸数组兼容读取、可选上下文缺省、v2 信封编码回读。
+    static func historyEnvelopeMigration() throws {
+        let old = MatchRecord(
+            date: Date(timeIntervalSince1970: 1_700_000_000),
+            deckName: "旧卡组", heroClassRaw: "PALADIN", opponentClassRaw: "MAGE",
+            resultRaw: "win", turns: 10, modeRaw: "standard"
+        )
+        let legacyData = try JSONEncoder().encode([old])
+        let legacy = try MatchHistoryCodec.decode(from: legacyData)
+        expect(legacy.wasLegacy)
+        expect(legacy.matches.count == 1)
+        expect(legacy.matches[0].startedAt == nil)
+        expect(legacy.matches[0].endedAt == nil)
+        expect(legacy.matches[0].localIsFirst == nil)
+        expect(legacy.matches[0].gameBuild == nil)
+        expect(legacy.matches[0].gameTypeRaw == nil)
+        expect(legacy.matches[0].formatRaw == nil)
+
+        let start = Date(timeIntervalSince1970: 1_700_000_100)
+        let end = Date(timeIntervalSince1970: 1_700_000_900)
+        let new = MatchRecord(
+            date: start.addingTimeInterval(500), deckName: "新卡组",
+            heroClassRaw: "MAGE", opponentClassRaw: "WARLOCK", resultRaw: "loss",
+            turns: 16, modeRaw: "standard", gameID: "g1",
+            startedAt: start, endedAt: end, localIsFirst: false,
+            gameBuild: "258741", gameTypeRaw: "GT_RANKED", formatRaw: "FT_STANDARD"
+        )
+        let data = try MatchHistoryCodec.encode([new])
+        let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        expect((object?["schemaVersion"] as? Int) == 2)
+        expect((object?["matches"] as? [Any])?.count == 1)
+        let decoded = try MatchHistoryCodec.decode(from: data)
+        expect(!decoded.wasLegacy)
+        expect(decoded.matches == [new])
+    }
+
     /// 快照层：对战开始时→对手牌库已知牌、复制事件、全局效果、对手已知手牌。
     static func snapshotTracksEffectsAndKnownDeck() throws {
         func line(_ payload: String) -> String {

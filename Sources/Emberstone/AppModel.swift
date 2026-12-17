@@ -4,69 +4,6 @@ import AppKit
 import CoreGraphics
 import EmberstoneCore
 
-struct MatchRecord: Codable, Identifiable, Equatable {
-    var id: UUID = UUID()
-    var date: Date = Date()
-    var deckName: String
-    var heroClassRaw: String
-    var opponentClassRaw: String
-    var resultRaw: String
-    var turns: Int
-    /// 对局模式（PlayMode.rawValue；旧记录没有该字段时为 nil）
-    var modeRaw: String? = nil
-    /// 卡组身份（炉石卡组 ID / 导入卡组的 UUID）；旧记录为 nil。
-    var deckKey: String? = nil
-    /// 对手的真实 BattleTag（日志里通常是 UNKNOWN HUMAN PLAYER，所以可能为 nil）
-    var opponentName: String? = nil
-    /// 对手的炉石 GameAccountId 低位（稳定账号数字 ID）
-    var opponentAccountID: String? = nil
-    /// 稳定的对局标识（CREATE_GAME 时间戳 + 对局指纹）；旧记录没有该字段。
-    var gameID: String? = nil
-
-    var heroClass: HeroClass { HeroClass(rawValue: heroClassRaw) ?? .neutral }
-    var opponentClass: HeroClass { HeroClass(rawValue: opponentClassRaw) ?? .neutral }
-    var result: MatchResult { MatchResult(rawValue: resultRaw) ?? .unknown }
-    /// 历史记录里的 turns 仍保存玩家回合数；展示时换算为完整回合（双方各行动一次）。
-    var roundCount: Int { max(1, (turns + 1) / 2) }
-    /// 兼容旧历史的指纹（不含日期），用于清理同一局被多次回放写下的重复记录。
-    var legacyDedupeKey: String {
-        [
-            deckKey ?? "",
-            deckName,
-            heroClassRaw,
-            opponentClassRaw,
-            resultRaw,
-            String(turns),
-            modeRaw ?? "",
-            opponentName ?? "",
-            opponentAccountID ?? ""
-        ].joined(separator: "|")
-    }
-    var playMode: PlayMode? {
-        guard let modeRaw, let m = PlayMode(rawValue: modeRaw), m != .unknown else { return nil }
-        return m
-    }
-
-    var resultText: String {
-        switch result {
-        case .win: return "胜"
-        case .loss: return "负"
-        case .tie: return "平"
-        case .unknown: return "—"
-        }
-    }
-
-    /// 对局记录里显示的对手 ID：有真实 BattleTag 就带上，否则显示账号数字 ID。
-    var opponentIDText: String? {
-        let name = (opponentName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let account = (opponentAccountID ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if !name.isEmpty, !account.isEmpty { return "\(name) · ID \(account)" }
-        if !name.isEmpty { return name }
-        if !account.isEmpty { return "ID \(account)" }
-        return nil
-    }
-}
-
 /// 历史战绩/统计的模式分组：标准、狂野、竞技场分开记录和筛选。
 enum HistoryModeFilter: String, CaseIterable, Identifiable {
     case all
@@ -469,6 +406,9 @@ final class AppModel: ObservableObject {
         }
         monitor.onLines = { [weak self] lines in
             self?.process(lines: lines)
+        }
+        monitor.onSourceURL = { [weak self] url in
+            self?.parser.setSessionStartDate(url.flatMap { LogLocator.sessionStartDate(for: $0) })
         }
         monitor.onStatus = { [weak self] status, path in
             guard let self else { return }
@@ -1317,9 +1257,15 @@ final class AppModel: ObservableObject {
             decks = saved
         }
         if let data = try? Data(contentsOf: AppPaths.historyURL),
-           let saved = try? decoder.decode([MatchRecord].self, from: data) {
-            history = saved
-            deduplicateHistory()
+           let loaded = try? MatchHistoryCodec.decode(from: data) {
+            history = loaded.matches
+            if loaded.wasLegacy {
+                backupHistoryFileIfNeeded()
+                deduplicateHistory()
+                saveHistory()
+            } else {
+                deduplicateHistory()
+            }
         }
         if let data = try? Data(contentsOf: AppPaths.learnedDecksURL),
            let saved = try? decoder.decode([LearnedDeck].self, from: data) {
@@ -1385,11 +1331,18 @@ final class AppModel: ObservableObject {
     }
 
     private func saveHistory() {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(history) {
+        if let data = try? MatchHistoryCodec.encode(history) {
             try? data.write(to: AppPaths.historyURL, options: .atomic)
         }
+    }
+
+    /// 旧裸数组第一次升级到 schemaVersion 2 前保留一份原始历史备份。
+    private func backupHistoryFileIfNeeded() {
+        let fm = FileManager.default
+        let backup = AppPaths.historyURL.appendingPathExtension("bak")
+        guard fm.fileExists(atPath: AppPaths.historyURL.path),
+              !fm.fileExists(atPath: backup.path) else { return }
+        try? fm.copyItem(at: AppPaths.historyURL, to: backup)
     }
 
     @discardableResult
@@ -1455,8 +1408,10 @@ final class AppModel: ObservableObject {
     // MARK: - History
 
     private func recordMatch(_ snap: GameSnapshot) {
+        let localIsFirst: Bool? = snap.local.isFirst ? true : (snap.opponent.isFirst ? false : nil)
+        let endedAt = snap.gameEndedAt ?? (snap.phase == .ended ? snap.lastEventAt : nil)
         var record = MatchRecord(
-            date: Date(),
+            date: endedAt ?? snap.gameStartedAt ?? Date(),
             deckName: deckTitle,
             heroClassRaw: snap.local.heroClass.rawValue,
             opponentClassRaw: snap.opponent.heroClass.rawValue,
@@ -1465,7 +1420,13 @@ final class AppModel: ObservableObject {
             modeRaw: snap.mode == .unknown ? nil : snap.mode.rawValue,
             deckKey: currentDeckKey,
             opponentName: snap.opponent.realName,
-            opponentAccountID: snap.opponent.accountID
+            opponentAccountID: snap.opponent.accountID,
+            startedAt: snap.gameStartedAt,
+            endedAt: endedAt,
+            localIsFirst: localIsFirst,
+            gameBuild: snap.buildNumberRaw,
+            gameTypeRaw: snap.gameTypeRaw,
+            formatRaw: snap.formatTypeRaw
         )
         let fingerprint = record.legacyDedupeKey
         let token = snap.gameCreatedToken

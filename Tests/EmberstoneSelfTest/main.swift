@@ -20,6 +20,8 @@ let checks: [(String, () throws -> Void)] = [
     ("snapshotTracksEffectsAndKnownDeck", CoreChecks.snapshotTracksEffectsAndKnownDeck),
     ("snapshotTracksTornAndBurnedCards", CoreChecks.snapshotTracksTornAndBurnedCards),
     ("snapshotTracksTurnStartTime", CoreChecks.snapshotTracksTurnStartTime),
+    ("absoluteLogTimesAndMidnight", CoreChecks.absoluteLogTimesAndMidnight),
+    ("historyEnvelopeMigration", CoreChecks.historyEnvelopeMigration),
     ("deckSelectionScreenNameMatching", CoreChecks.deckSelectionScreenNameMatching),
     ("discoveryPoolsAndDeckBottomText", CoreChecks.discoveryPoolsAndDeckBottomText),
     ("deckBottomTracking", CoreChecks.deckBottomTracking),

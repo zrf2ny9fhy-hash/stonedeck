@@ -39,6 +39,8 @@ final class LogMonitor {
     }
 
     var onLines: (([String]) -> Void)?
+    /// 当前监听的日志 URL 发生变化（包括切换到 nil）；用于传入会话日期。
+    var onSourceURL: ((URL?) -> Void)?
     var onReset: (() -> Void)?
     var onStatus: ((LogStatus, String?) -> Void)?
 
@@ -123,7 +125,10 @@ final class LogMonitor {
             remainder = Data()
             headerFingerprint = nil
             hasGameContent = false
-            DispatchQueue.main.async { [weak self] in self?.onReset?() }
+            DispatchQueue.main.async { [weak self] in
+                self?.onSourceURL?(url)
+                self?.onReset?()
+            }
         }
 
         guard let url else {

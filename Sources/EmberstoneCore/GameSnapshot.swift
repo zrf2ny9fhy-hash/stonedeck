@@ -343,6 +343,15 @@ public struct GameSnapshot: Equatable, Sendable {
     public let gameCreatedToken: String
     /// 当前行动方回合开始的日志当日时间（秒）；用于标题栏回合计时。
     public let turnStartedAtSeconds: Double?
+    /// 由会话目录日期 + 行时间得到的绝对时间；无法确定日期时为 nil。
+    public let turnStartedAt: Date?
+    public let gameStartedAt: Date?
+    public let gameEndedAt: Date?
+    public let lastEventAt: Date?
+    /// 原始 GameType / FormatType / BuildNumber，用于历史上下文。
+    public let gameTypeRaw: String?
+    public let formatTypeRaw: String?
+    public let buildNumberRaw: String?
     /// 我方初始牌库 30 个卡位里已经揭示出来的牌（卡牌 ID → 张数）。
     /// 这些牌可以确定来自你的卡组（不是衍生/幸运币），用于「未导入卡组时自动学习卡组」。
     public let localInitialDeckRevealed: [String: Int]
@@ -794,6 +803,13 @@ public enum GameSnapshotBuilder {
             mode: mode,
             gameCreatedToken: state.gameCreatedToken ?? "",
             turnStartedAtSeconds: state.turnStartedAtSeconds,
+            turnStartedAt: state.turnStartedAt,
+            gameStartedAt: state.gameStartedAt,
+            gameEndedAt: state.gameEndedAt,
+            lastEventAt: state.lastEventAt,
+            gameTypeRaw: state.gameTypeRaw,
+            formatTypeRaw: state.formatTypeRaw,
+            buildNumberRaw: state.buildNumberRaw,
             localInitialDeckRevealed: state.revealedInitialDeckCards(),
             opponentKnownDeck: opponentKnownDeck,
             startOfGameEffects: startEffects,

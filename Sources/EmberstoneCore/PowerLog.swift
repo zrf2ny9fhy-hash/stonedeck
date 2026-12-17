@@ -170,6 +170,11 @@ public final class GameLogState {
     public var gameCreatedToken: String?
     /// 当前回合开始的当日时间（秒）；由 GameEntity 的 STEP=MAIN_READY 事件记录。
     public var turnStartedAtSeconds: Double?
+    /// 本局开局、结束、回合开始和最近一条日志的绝对时间（会话目录日期 + 行时间）。
+    public var gameStartedAt: Date?
+    public var gameEndedAt: Date?
+    public var turnStartedAt: Date?
+    public var lastEventAt: Date?
     /// 实体第一次被揭示出的卡牌 ID：初始牌库实体用它保留「原始卡牌」（即使后来被变形/替换）
     public var firstRevealedCardID: [Int: String] = [:]
     /// 已触发的「对战开始时」效果。
@@ -323,6 +328,11 @@ public final class PowerLogParser {
     private var currentLineTimestampToken = ""
     /// 当前日志行时间换算成当日秒数；用于回合计时等时间事件。
     private var currentLineSeconds: Double?
+    /// 从会话目录取到的当日零点；配合行时间计算绝对时间，处理跨午夜。
+    private var sessionDayStart: Date?
+    private var sessionDayOffset = 0
+    private var lastLogSeconds: Double?
+    private var currentLineDate: Date?
     /// 正在读取的 `META_DATA - Meta=BURNED_CARD` 的 Info 行。
     private var pendingBurnInfoCount = 0
     private var pendingBurnEntityIDs: [Int] = []
@@ -359,6 +369,21 @@ public final class PowerLogParser {
         for line in lines { feed(line) }
     }
 
+    /// `LogMonitor` 在切换到新的会话日志时调用；`date` 是会话目录里的开始时间。
+    public func setSessionStartDate(_ date: Date?) {
+        guard let date else {
+            sessionDayStart = nil
+            sessionDayOffset = 0
+            lastLogSeconds = nil
+            currentLineDate = nil
+            return
+        }
+        sessionDayStart = Calendar.current.startOfDay(for: date)
+        sessionDayOffset = 0
+        lastLogSeconds = nil
+        currentLineDate = nil
+    }
+
     public func feed(_ rawLine: String) {
         let line = rawLine.hasSuffix("\r") ? String(rawLine.dropLast()) : rawLine
         guard let marker = line.range(of: ") - ") else { return }
@@ -374,7 +399,24 @@ public final class PowerLogParser {
         linesProcessed += 1
         currentLineTimestampToken = Self.timestampToken(in: line)
         currentLineSeconds = Self.timestampSeconds(currentLineTimestampToken)
+        currentLineDate = nil
+        if let dayStart = sessionDayStart, let seconds = currentLineSeconds {
+            if let last = lastLogSeconds, seconds < last - 12 * 60 * 60 {
+                sessionDayOffset += 1
+            }
+            currentLineDate = dayStart.addingTimeInterval(Double(sessionDayOffset) * 86_400 + seconds)
+            lastLogSeconds = seconds
+        }
         process(payload)
+        if let date = currentLineDate {
+            game.lastEventAt = date
+            if game.gameCreatedToken != nil, game.gameStartedAt == nil {
+                game.gameStartedAt = date
+            }
+            if game.gameEndedAt == nil, game.gameEntity?.tag("STATE")?.uppercased() == "COMPLETE" {
+                game.gameEndedAt = date
+            }
+        }
     }
 
     /// 从一行日志里提取 "Logger() - " 之后的内容。
@@ -516,6 +558,7 @@ public final class PowerLogParser {
         game = GameLogState()
         game.preferredLocalAccountHi = preferredLocalAccountHi
         game.preferredLocalAccountLo = preferredLocalAccountLo
+        game.gameStartedAt = currentLineDate
         currentContext = nil
         nameToPlayer = [:]
         pendingNameTags = [:]
@@ -899,6 +942,7 @@ public final class PowerLogParser {
             if e.id == game.gameEntityID, value.uppercased() == "MAIN_READY",
                let seconds = currentLineSeconds {
                 game.turnStartedAtSeconds = seconds
+                game.turnStartedAt = currentLineDate
             }
             return
         }

@@ -71,6 +71,19 @@ public enum LogLocator {
         return urls.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
+
+    /// 从 `Hearthstone_yyyy_MM_dd_HH_mm_ss` 会话目录读取会话开始时间（本地时区）。
+    public static func sessionStartDate(for logURL: URL) -> Date? {
+        let name = logURL.deletingLastPathComponent().lastPathComponent
+        let prefix = "hearthstone_"
+        guard name.lowercased().hasPrefix(prefix) else { return nil }
+        let stamp = String(name.dropFirst(prefix.count))
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy_MM_dd_HH_mm_ss"
+        return formatter.date(from: stamp)
+    }
 }
 
 /// 管理 macOS 版炉石的 log.config（~/Library/Preferences/Blizzard/Hearthstone/log.config）。

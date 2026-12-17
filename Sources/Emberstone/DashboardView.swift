@@ -946,6 +946,18 @@ struct HistoryRow: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                 }
+                let context = [
+                    record.localIsFirst.map { $0 ? "先手" : "后手" },
+                    record.startedAt.map { "开局 \(formatDateTime($0))" },
+                    record.endedAt.map { "结束 \(formatDateTime($0))" },
+                ].compactMap { $0 }
+                if !context.isEmpty {
+                    Text(context.joined(separator: " · "))
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Palette.textTertiary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
             }
             Spacer(minLength: 4)
             ClassBadge(heroClass: record.opponentClass, size: 22)
