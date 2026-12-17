@@ -103,10 +103,10 @@ final class DeckSelectionWatcher {
             let topLines = (topRequest.results ?? []).compactMap { $0.topCandidates(1).first?.string }
             let normalizedRight = lines.map { DeckSelectionMatch.normalize($0).lowercased() }
             let normalizedTop = topLines.map { DeckSelectionMatch.normalize($0).lowercased() }
-            let lobbyArenaMode = normalizedTop.contains(where: { $0.contains("竞技场") || $0.contains("arena") })
+            var lobbyArenaMode = normalizedTop.contains(where: { $0.contains("竞技场") || $0.contains("arena") })
                 || normalizedRight.contains(where: { $0.contains("通票") || $0.contains("最佳奖励") || $0.contains("查看套牌") })
                 || normalizedTop.contains(where: { $0.contains("draft") || $0.contains("选牌") || $0.contains("新卡牌") })
-            let lobbyBattlegroundsMode = normalizedTop.contains(where: {
+            var lobbyBattlegroundsMode = normalizedTop.contains(where: {
                 $0.contains("酒馆战棋") || $0.contains("战棋") || $0.contains("battleground")
             }) || normalizedRight.contains(where: {
                 $0.contains("酒馆战棋") || $0.contains("战棋") || $0.contains("battleground")
@@ -122,7 +122,8 @@ final class DeckSelectionWatcher {
             // 中部 OCR：竞技场「你的等级 996」以及天梯选牌页的段位数字（星数锚点）。
             // 高度覆盖到 0.70H：竞技场界面的「996」正好在「你的等级」下方，0.58H 会把它裁掉，
             // 只剩标题时正则可能抓到下一行的其它数字。
-            let lobbyRect = CGRect(x: W * 0.25, y: H * 0.02, width: W * 0.50, height: H * 0.70)
+            // 宽度到 0.85W：酒馆战棋页面的「等级 1028」在右栏 x≈0.73–0.78，0.50W（止于 .75）会把它裁掉。
+            let lobbyRect = CGRect(x: W * 0.25, y: H * 0.02, width: W * 0.60, height: H * 0.70)
             if let lobbyImage = image.cropping(to: lobbyRect) {
                 let lobbyRequest = VNRecognizeTextRequest()
                 lobbyRequest.recognitionLevel = .accurate
@@ -131,11 +132,22 @@ final class DeckSelectionWatcher {
                 if (try? VNImageRequestHandler(cgImage: lobbyImage, options: [:]).perform([lobbyRequest])) != nil {
                     let observations = lobbyRequest.results ?? []
                     let lobbyLines = observations.compactMap { $0.topCandidates(1).first?.string }
-                    // 「你的等级」是酒馆战棋的等级积分；竞技场页面即使出现同样的文案，
-                    // 也不能把该数字归到竞技场等级（用户实测这是酒馆战棋的分数）。
+                    // 实测宽屏的顶部小裁剪只读到窗口标题「Hearthstone」，读不到页面标题「酒馆战棋」；
+                    // 中央 0.70H 裁剪里能读到，因此必须把这里的结果也并入模式判定（否则会误当竞技场）。
+                    let lobbyText = lobbyLines.joined(separator: " ").lowercased()
+                    if lobbyText.contains("酒馆战棋") || lobbyText.contains("战棋") || lobbyText.contains("battleground") {
+                        lobbyBattlegroundsMode = true
+                    }
+                    if lobbyText.contains("竞技场") || lobbyText.contains("arena") {
+                        lobbyArenaMode = true
+                    }
+                    // 竞技场与酒馆战棋页面都有「你的等级」，数值各自独立；用顶部页面标题区分，
+                    // 酒馆战棋不能写进竞技场等级，竞技场也不能丢进酒馆战棋字段。
                     if let rating = ArenaRatingTextParser.extract(from: lobbyLines) {
                         if lobbyBattlegroundsMode {
                             model.applyScreenDetectedBattlegroundsRating(rating)
+                        } else if lobbyArenaMode {
+                            model.applyScreenDetectedArenaRating(rating)
                         }
                     }
                 }

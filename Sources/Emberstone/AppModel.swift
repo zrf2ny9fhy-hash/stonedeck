@@ -516,9 +516,9 @@ final class AppModel: ObservableObject {
            let saved = try? rankDecoder.decode([String: Int].self, from: data) {
             rankStarsByLadder = saved
         }
-        // 「你的等级」是酒馆战棋的等级积分；前几版误存成 arenaRating 的旧值直接清掉，
-        // 不再出现在「竞技场战绩」卡片里（酒馆战棋有独立的 battlegroundsRating 和卡片）。
-        if defaults.object(forKey: "arenaRating") != nil {
+        if let savedRating = defaults.object(forKey: "arenaRating") as? Int, savedRating > 0 {
+            arenaRating = savedRating
+        } else if defaults.object(forKey: "arenaRating") != nil {
             defaults.removeObject(forKey: "arenaRating")
         }
         if let savedBG = defaults.object(forKey: "battlegroundsRating") as? Int, savedBG > 0 {
