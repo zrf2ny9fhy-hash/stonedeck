@@ -416,6 +416,7 @@ final class AppModel: ObservableObject {
                 self?.requestScreenCaptureAuthorization()
             }
         }
+        if !preview { recomputeOverlayVisibility() }
     }
 
     deinit {
@@ -1091,7 +1092,6 @@ final class AppModel: ObservableObject {
 
     private func recomputeOverlayVisibility() {
         let show = overlayEnabled && !overlayDismissedThisGame
-            && (snapshot != nil || isDemoRunning || isShowingDeckPreview || manualOverlayVisible)
             && !recapHidden && !arenaScreenSuppression
         if overlayShouldShow != show { overlayShouldShow = show }
     }

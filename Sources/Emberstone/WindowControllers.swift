@@ -346,12 +346,18 @@ final class OverlayWindowController {
         // 「显示记牌器页面」用于查看/调整：只在本应用或炉石位于前台时保留。
         // 切到 Finder/聊天/桌面概览时自动收起，不再用手动模式把面板钉在别的窗口上。
         if model.manualOverlayVisible { return ourOwnFront || HearthstoneApp.isFrontmost }
-        guard HearthstoneApp.isRunning else { return false }
+        // 客户端启动时默认显示记牌器页面（右侧“等待对局”）；炉石没开时也只在本应用前台显示。
+        guard HearthstoneApp.isRunning else { return ourOwnFront }
         return HearthstoneApp.isFrontmost || ourOwnFront
     }
 
     private var panels: [TrackerPanel] { [opponentPanel, localPanel] }
-    private var visiblePanels: [TrackerPanel] { model.isShowingDeckPreview ? [localPanel] : panels }
+    private var visiblePanels: [TrackerPanel] {
+        if model.isShowingDeckPreview { return [localPanel] }
+        // 还没有对局（客户端初始 / 主菜单等待）只显示右侧我方，不显示空的左侧对手面板。
+        if model.snapshot == nil && !model.isDemoRunning { return [localPanel] }
+        return panels
+    }
 
     private func refreshVisibility() {
         if shouldBeVisible {
