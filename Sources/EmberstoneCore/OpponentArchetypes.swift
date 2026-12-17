@@ -60,6 +60,9 @@ public struct OpponentDeckGuess: Equatable, Hashable, Sendable {
     public let evidenceCount: Int
     public let matchedCount: Int
     public let excessCount: Int
+    /// 吻合/超出原型的证据卡牌 ID（均为规范化后的卡牌 ID，保持证据排序）。
+    public let matchedCardIDs: [String]
+    public let excessCardIDs: [String]
     /// 已打出/已知的牌里能对上这套原型的比例（matched / evidence）
     public let confidence: Double
     /// 与第二名的分差（越大越可靠）
@@ -72,6 +75,8 @@ public struct OpponentDeckGuess: Equatable, Hashable, Sendable {
         evidenceCount: Int,
         matchedCount: Int,
         excessCount: Int,
+        matchedCardIDs: [String] = [],
+        excessCardIDs: [String] = [],
         confidence: Double,
         lead: Int
     ) {
@@ -81,6 +86,8 @@ public struct OpponentDeckGuess: Equatable, Hashable, Sendable {
         self.evidenceCount = evidenceCount
         self.matchedCount = matchedCount
         self.excessCount = excessCount
+        self.matchedCardIDs = matchedCardIDs
+        self.excessCardIDs = excessCardIDs
         self.confidence = confidence
         self.lead = lead
     }
@@ -90,6 +97,9 @@ public struct OpponentDeckGuess: Equatable, Hashable, Sendable {
 public enum OpponentArchetypeStore {
     /// 高级用户可放 `~/Library/Application Support/Emberstone/cards/archetypes_zhCN.json` 覆盖内置表。
     public static var overrideURL: URL { CardDB.overrideDirectory.appendingPathComponent("archetypes_zhCN.json") }
+    /// 下载更新的原型表；用户手工覆盖仍然优先。
+    public static var downloadedURL: URL { CardDB.overrideDirectory.appendingPathComponent("archetypes_zhCN.downloaded.json") }
+    public static let remoteURL = URL(string: "https://raw.githubusercontent.com/zrf2ny9fhy-hash/stonedeck/main/Sources/EmberstoneCore/Resources/archetypes_zhCN.json")!
 
     private static func bundledResourceURL() -> URL? {
         if let url = BundledResource.url(forResource: "archetypes_zhCN", withExtension: "json") { return url }
@@ -102,6 +112,10 @@ public enum OpponentArchetypeStore {
     /// 解析一个原型 JSON 文件（同时兼容裸数组与 `{ "archetypes": [...] }` 两种格式）。
     public static func load(from url: URL) -> [OpponentArchetype]? {
         guard let data = try? Data(contentsOf: url) else { return nil }
+        return decode(data)
+    }
+
+    private static func decode(_ data: Data) -> [OpponentArchetype]? {
         let decoder = JSONDecoder()
         if let file = try? decoder.decode(OpponentArchetypeFile.self, from: data) {
             return file.archetypes
@@ -109,16 +123,38 @@ public enum OpponentArchetypeStore {
         return try? decoder.decode([OpponentArchetype].self, from: data)
     }
 
-    /// 覆盖文件优先，其次随包内置表。
-    public static func loadBest(overrideURL: URL? = nil, bundledURL: URL? = nil) -> [OpponentArchetype] {
+    /// 用户覆盖 > 下载更新 > 随包内置。
+    public static func loadBest(overrideURL: URL? = nil, downloadedURL: URL? = nil, bundledURL: URL? = nil) -> [OpponentArchetype] {
         let override = overrideURL ?? Self.overrideURL
         if let list = load(from: override), !list.isEmpty { return list }
+        let downloaded = downloadedURL ?? Self.downloadedURL
+        if let list = load(from: downloaded), !list.isEmpty { return list }
         if let bundled = bundledURL ?? bundledResourceURL(), let list = load(from: bundled), !list.isEmpty { return list }
         return []
     }
 
-    /// 启动时加载一次的表（资源很小，之后只读）。
-    public static let shared: [OpponentArchetype] = loadBest()
+    /// 当前原型表；支持资源更新后热替换。
+    private static let cacheLock = NSLock()
+    private static var cached: [OpponentArchetype] = loadBest()
+    public static var shared: [OpponentArchetype] { cacheLock.withLock { cached } }
+
+    public static func reload() {
+        let list = loadBest()
+        cacheLock.withLock { cached = list }
+    }
+
+    /// 校验并安装从远端下载的原型数据；不覆盖用户手工覆盖文件。
+    @discardableResult
+    public static func installDownloaded(data: Data) throws -> Int {
+        guard let list = decode(data), !list.isEmpty else {
+            throw NSError(domain: "OpponentArchetypeStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "下载的对手原型数据为空或格式不正确"])
+        }
+        let fm = FileManager.default
+        try fm.createDirectory(at: downloadedURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: downloadedURL, options: .atomic)
+        reload()
+        return list.count
+    }
 }
 
 /// 根据对手已经打出的牌，在内置原型表里找最像的一套。
@@ -173,6 +209,8 @@ public enum OpponentDeckDetector {
             let matched: Int
             let excess: Int
             let score: Int
+            let matchedCardIDs: [String]
+            let excessCardIDs: [String]
         }
 
         var scored: [Scored] = []
@@ -186,15 +224,22 @@ public enum OpponentDeckDetector {
             }
             var matched = 0
             var excess = 0
-            for (key, count) in evidence {
+            var matchedIDs: [String] = []
+            var excessIDs: [String] = []
+            for (key, count) in evidence.sorted(by: { $0.key < $1.key }) {
                 let hit = min(count, need[key] ?? 0)
                 matched += hit
                 excess += count - hit
+                if hit > 0 { matchedIDs.append(contentsOf: Array(repeating: key, count: hit)) }
+                if count > hit { excessIDs.append(contentsOf: Array(repeating: key, count: count - hit)) }
             }
             guard matched > 0 else { continue }
             let score = matched - excess * 2
             guard score >= minimumScore else { continue }
-            scored.append(Scored(archetype: archetype, matched: matched, excess: excess, score: score))
+            scored.append(Scored(
+                archetype: archetype, matched: matched, excess: excess, score: score,
+                matchedCardIDs: matchedIDs, excessCardIDs: excessIDs
+            ))
         }
 
         guard !scored.isEmpty else { return nil }
@@ -221,6 +266,8 @@ public enum OpponentDeckDetector {
             evidenceCount: evidenceCount,
             matchedCount: best.matched,
             excessCount: best.excess,
+            matchedCardIDs: best.matchedCardIDs,
+            excessCardIDs: best.excessCardIDs,
             confidence: confidence,
             lead: lead
         )

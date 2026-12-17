@@ -88,6 +88,14 @@ public struct PlayEvent: Sendable {
     public let turn: Int
 }
 
+/// 随从/地标进入战场的时序；`fromHand` 区分从手牌打出还是召唤/衍生。
+public struct SummonEvent: Sendable, Hashable {
+    public let entityID: Int
+    public let playerEntityID: Int
+    public let turn: Int
+    public let fromHand: Bool
+}
+
 /// 一张牌从牌库消失的事件：`torn` 是卡牌效果直接摧毁/撕掉，
 /// `burned` 是手牌已满时抽牌造成的爆牌（日志 Meta=BURNED_CARD）。
 public struct CardRemovalEvent: Hashable, Sendable {
@@ -126,6 +134,8 @@ public final class GameLogState {
     /// 初始化阶段按玩家实体收集到的牌库卡位（真实日志里本地玩家不一定是 PlayerID=1，确定身份后再取对应那份）
     public var setupDeckIDsByPlayer: [Int: [Int]] = [:]
     public var playEvents: [PlayEvent] = []
+    /// 所有随从/地标进入战场的记录；用于完整入场顺序（不改变对手已打出列表）。
+    public var summonEvents: [SummonEvent] = []
     /// 从牌库进入墓地/被移除的牌（撕牌候选）；爆牌会另外进入 `burnedRemovalEvents`。
     public var cardRemovalEvents: [CardRemovalEvent] = []
     public var burnedRemovalEvents: [CardRemovalEvent] = []
@@ -906,6 +916,20 @@ public final class PowerLogParser {
         if old == .deck && new == .hand {
             if e.drawnAtTurn == nil { e.drawnAtTurn = game.currentTurn }
             return
+        }
+        // 任何进入战场的随从/地标都记录一次入场事件；手牌打出与召唤/衍生的 fromHand 不同。
+        if new == .play && old != .play {
+            let type = e.cardType ?? ""
+            if !["HERO", "HERO_POWER", "PLAYER", "GAME", "ENCHANTMENT"].contains(type),
+               let ctrl = e.controllerRaw,
+               let player = game.playerEntity(forControllerRaw: ctrl) {
+                game.summonEvents.append(SummonEvent(
+                    entityID: e.id,
+                    playerEntityID: player.id,
+                    turn: game.currentTurn,
+                    fromHand: old == .hand
+                ))
+            }
         }
         // 从手牌打出：进入战场，或奥秘直接进入奥秘区
         if old == .hand && (new == .play || new == .secret) {

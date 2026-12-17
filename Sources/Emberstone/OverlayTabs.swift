@@ -34,6 +34,10 @@ struct TrackerRowModel: Identifiable {
     var dimmed: Bool = false
     /// 随从入场顺序（第几个从手牌打出），显示为名字后的极小序号徽章
     var orderBadge: Int? = nil
+    /// 入场顺序徽章的 tooltip（区分手牌打出/召唤）。
+    var orderBadgeHelp: String? = nil
+    /// 奥秘候选行；点击可手动标记/恢复排除。
+    var isSecretCandidate: Bool = false
 }
 
 struct TrackerSectionData: Identifiable {
@@ -50,16 +54,24 @@ struct TrackerBody: View {
     let side: TrackerSide
     var linkSource: TrackerLinkSource? = nil
     var recentHandIDs: Set<Int> = []
+    var manuallyExcludedSecretCardIDs: Set<String> = []
     var onRowHover: ((TrackerRowModel, String, Bool) -> Void)? = nil
+    var onSecretCandidateTap: ((String) -> Void)? = nil
 
     var body: some View {
         let sections = TrackerRows.sections(
             snapshot: snapshot,
             side: side,
             linkSource: linkSource,
-            recentHandIDs: recentHandIDs
+            recentHandIDs: recentHandIDs,
+            manuallyExcludedSecretCardIDs: manuallyExcludedSecretCardIDs
         )
-        TrackerSectionsBody(sections: sections, mode: snapshot.mode, onRowHover: onRowHover)
+        TrackerSectionsBody(
+            sections: sections,
+            mode: snapshot.mode,
+            onRowHover: onRowHover,
+            onSecretCandidateTap: onSecretCandidateTap
+        )
     }
 }
 
@@ -70,6 +82,7 @@ struct TrackerSectionsBody: View {
     /// 选牌页的整套牌预览不需要「牌库中 (30)」这行分节标题，直接展示卡牌。
     var showsSectionHeaders: Bool = true
     var onRowHover: ((TrackerRowModel, String, Bool) -> Void)? = nil
+    var onSecretCandidateTap: ((String) -> Void)? = nil
     @State private var collapsed: Set<String> = []
 
     var body: some View {
@@ -83,7 +96,8 @@ struct TrackerSectionsBody: View {
                         toggle: { toggle(section.id) },
                         onRowHover: onRowHover == nil ? nil : { row, inside in
                             onRowHover?(row, section.id, inside)
-                        }
+                        },
+                        onSecretCandidateTap: onSecretCandidateTap
                     )
                 } else {
                     TrackerRowsListView(
@@ -92,7 +106,8 @@ struct TrackerSectionsBody: View {
                         sectionID: section.id,
                         onRowHover: onRowHover == nil ? nil : { row, inside in
                             onRowHover?(row, section.id, inside)
-                        }
+                        },
+                        onSecretCandidateTap: onSecretCandidateTap
                     )
                 }
             }
@@ -112,6 +127,7 @@ struct TrackerSectionView: View {
     let expanded: Bool
     let toggle: () -> Void
     var onRowHover: ((TrackerRowModel, Bool) -> Void)? = nil
+    var onSecretCandidateTap: ((String) -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -145,7 +161,13 @@ struct TrackerSectionView: View {
     }
 
     private var rowsView: some View {
-        TrackerRowsListView(rows: section.rows, mode: mode, sectionID: section.id, onRowHover: onRowHover)
+        TrackerRowsListView(
+            rows: section.rows,
+            mode: mode,
+            sectionID: section.id,
+            onRowHover: onRowHover,
+            onSecretCandidateTap: onSecretCandidateTap
+        )
     }
 }
 
@@ -155,6 +177,7 @@ struct TrackerRowsListView: View {
     var mode: PlayMode = .unknown
     var sectionID: String = ""
     var onRowHover: ((TrackerRowModel, Bool) -> Void)? = nil
+    var onSecretCandidateTap: ((String) -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -162,7 +185,10 @@ struct TrackerRowsListView: View {
                 TrackerRowView(
                     row: row,
                     mode: mode,
-                    onRowHover: onRowHover == nil ? nil : { inside in onRowHover?(row, inside) }
+                    onRowHover: onRowHover == nil ? nil : { inside in onRowHover?(row, inside) },
+                    onRowTap: row.isSecretCandidate ? {
+                        if let cardID = row.cardID { onSecretCandidateTap?(cardID) }
+                    } : nil
                 )
                 if index < rows.count - 1 {
                     Rectangle().fill(TrackerTheme.rowLine).frame(height: 1)
@@ -180,6 +206,7 @@ struct TrackerRowView: View {
     /// 卡组详情页的卡牌行用点击查看详情，不需要局内那种悬浮浮窗。
     var enableHover: Bool = true
     var onRowHover: ((Bool) -> Void)? = nil
+    var onRowTap: (() -> Void)? = nil
     @State private var highlightPulse = false
     @State private var freshRevealed = false
 
@@ -261,7 +288,7 @@ struct TrackerRowView: View {
                         .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.6))
                         .padding(.leading, 3)
                         .fixedSize()
-                        .help("入场顺序：第 \(order) 个从手牌打出")
+                        .help(row.orderBadgeHelp ?? "入场顺序：第 \(order) 个")
                 }
                 if let flag = row.flag {
                     Text(flag)
@@ -291,6 +318,8 @@ struct TrackerRowView: View {
         }
         .frame(height: TrackerTheme.rowHeight)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture { onRowTap?() }
         .opacity(row.dimmed ? 0.42 : (row.isFresh && !freshRevealed ? 0.35 : 1))
         .background(background)
         .overlay {
@@ -446,9 +475,12 @@ enum TrackerRows {
         snapshot: GameSnapshot,
         side: TrackerSide,
         linkSource: TrackerLinkSource? = nil,
-        recentHandIDs: Set<Int> = []
+        recentHandIDs: Set<Int> = [],
+        manuallyExcludedSecretCardIDs: Set<String> = []
     ) -> [TrackerSectionData] {
-        let base = side == .local ? localSections(snapshot, recentHandIDs: recentHandIDs) : opponentSections(snapshot)
+        let base = side == .local
+            ? localSections(snapshot, recentHandIDs: recentHandIDs)
+            : opponentSections(snapshot, manuallyExcludedSecretCardIDs: manuallyExcludedSecretCardIDs)
         guard let linkSource, !linkSource.cardID.isEmpty else { return base }
         return decorate(base, source: linkSource)
     }
@@ -662,11 +694,21 @@ enum TrackerRows {
             var tooltip = "\(m.name)\n攻击 \(m.attack) · 生命 \(hp)"
             if !badges.isEmpty { tooltip += "\n\(badges.joined(separator: " · "))" }
             if m.exhausted { tooltip += " · 本回合已攻击/疲惫" }
-            if let order = m.playOrder { tooltip += "\n入场顺序：第 \(order) 个从手牌打出" }
+            if let order = m.playOrder {
+                let sourceText: String
+                if m.entryFromHand == true { sourceText = "（从手牌打出）" }
+                else if m.entryFromHand == false { sourceText = "（召唤/衍生）" }
+                else { sourceText = "" }
+                tooltip += "\n入场顺序：第 \(order) 个\(sourceText)"
+            }
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { tooltip += "\n\(text)" }
             let attackColors: [Color] = m.exhausted
                 ? [Color(hex: 0x6B7790), Color(hex: 0x404A62)]
                 : [Color(hex: 0xE8B356), Color(hex: 0x95641F)]
+            let orderHelp: String? = m.playOrder.map { order in
+                let source = m.entryFromHand == true ? "（从手牌打出）" : (m.entryFromHand == false ? "（召唤/衍生）" : "")
+                return "入场顺序：第 \(order) 个\(source)"
+            }
             return TrackerRowModel(
                 id: "\(idPrefix)-\(m.id)",
                 cost: m.attack,
@@ -681,7 +723,8 @@ enum TrackerRows {
                 artTint: rarityArtTint(info?.rarity),
                 tileText: "\(m.attack)",
                 tileColors: attackColors,
-                orderBadge: m.playOrder
+                orderBadge: m.playOrder,
+                orderBadgeHelp: orderHelp
             )
         }
     }
@@ -719,7 +762,7 @@ enum TrackerRows {
 
     // MARK: Opponent (left panel)
 
-    private static func opponentSections(_ snap: GameSnapshot) -> [TrackerSectionData] {
+    private static func opponentSections(_ snap: GameSnapshot, manuallyExcludedSecretCardIDs: Set<String> = []) -> [TrackerSectionData] {
         let db = CardDB.shared
 
         // 牌库中：公开/已知的牌（例如对战开始时藏进对手牌库的莱恩国王） + 其余未知卡牌数量
@@ -862,14 +905,15 @@ enum TrackerRows {
         sections.append(TrackerSectionData(id: "opp-other", title: "其他", count: snap.opponentPlayed.count + snap.opponentSecrets.count, rows: otherRows))
 
         // 奥秘助手：还有未揭晓的奥秘时列出候选（按职业 / 模式筛过）
-        if !snap.secretCandidates.isEmpty {
-            let possible = snap.secretCandidates.filter { !$0.isExcluded }.count
-            let rows: [TrackerRowModel] = snap.secretCandidates.map { cand in
+        let manualCandidates = SecretHelper.manuallyExcluding(snap.secretCandidates, cardIDs: manuallyExcludedSecretCardIDs)
+        if !manualCandidates.isEmpty {
+            let possible = manualCandidates.filter { !$0.isExcluded }.count
+            let rows: [TrackerRowModel] = manualCandidates.map { cand in
                 let info = db.card(id: cand.cardID)
                 var tip = cardTooltip(name: cand.name, cost: cand.cost, rarity: info?.rarity, text: info?.text)
                 tip += cand.isExcluded
                     ? "\n\n已排除：\(cand.reason ?? "与已知信息不符")"
-                    : "\n\n对手当前未揭晓奥秘的候选之一（按职业与模式筛选），只是候选，不是确定答案。"
+                    : "\n\n对手当前未揭晓奥秘的候选之一（按职业与模式筛选），只是候选，不是确定答案。\n点击可手动标记为已排除。"
                 return TrackerRowModel(
                     id: "opp-secret-cand-\(cand.cardID)",
                     cost: cand.cost,
@@ -879,7 +923,8 @@ enum TrackerRows {
                     flagTint: cand.isExcluded ? TrackerTheme.textFaint : Palette.gold,
                     tooltip: tip,
                     muted: cand.isExcluded,
-                    artTint: cand.isExcluded ? Color(hex: 0x5A667E) : Color(hex: 0x3F7FE8)
+                    artTint: cand.isExcluded ? Color(hex: 0x5A667E) : Color(hex: 0x3F7FE8),
+                    isSecretCandidate: true
                 )
             }
             sections.append(TrackerSectionData(id: "opp-secret-candidates", title: "奥秘候选", count: possible, rows: rows))

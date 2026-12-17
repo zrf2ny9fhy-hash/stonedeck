@@ -53,6 +53,7 @@ struct TrackerPanelView: View {
                         side: side,
                         linkSource: model.activeLinkSource,
                         recentHandIDs: model.recentlyDrawnHandIDs,
+                        manuallyExcludedSecretCardIDs: model.manuallyExcludedSecretCardIDs,
                         onRowHover: { row, sectionID, inside in
                             model.setTrackerRowHover(
                                 cardID: row.cardID,
@@ -61,7 +62,8 @@ struct TrackerPanelView: View {
                                 sectionID: sectionID,
                                 inside: inside
                             )
-                        }
+                        },
+                        onSecretCandidateTap: { model.toggleSecretCandidateExclusion($0) }
                     )
                         .padding(.top, 2)
                         .padding(.bottom, 1)
@@ -569,6 +571,56 @@ struct TrackerHeroHeader: View {
     }
 }
 
+/// 点击「疑似 xxx」徽章后展示的完整证据卡牌列表。
+private struct GuessEvidencePopover: View {
+    let guess: OpponentDeckGuess
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("疑似 \(guess.name)")
+                .font(.system(size: 13, weight: .heavy))
+                .foregroundStyle(TrackerTheme.text)
+            Text("证据 \(guess.evidenceCount) 张 · 吻合 \(guess.matchedCount) · 不吻合 \(guess.excessCount)")
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(Palette.textSecondary)
+            if !guess.matchedCardIDs.isEmpty {
+                evidenceSection("吻合的牌", ids: guess.matchedCardIDs)
+            }
+            if !guess.excessCardIDs.isEmpty {
+                evidenceSection("不在该原型中的牌", ids: guess.excessCardIDs)
+            }
+            Text("仅根据对手已亮出的牌推测，不是确定卡组。")
+                .font(.system(size: 9.5))
+                .foregroundStyle(Palette.textTertiary)
+        }
+        .padding(12)
+        .frame(width: 250, alignment: .leading)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func evidenceSection(_ title: String, ids: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(Palette.textSecondary)
+            Text(Self.grouped(ids))
+                .font(.system(size: 10.5))
+                .foregroundStyle(TrackerTheme.text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private static func grouped(_ ids: [String]) -> String {
+        var counts: [String: Int] = [:]
+        for id in ids { counts[id, default: 0] += 1 }
+        return counts
+            .map { (name: CardDB.shared.displayName(for: $0.key), count: $0.value) }
+            .sorted { $0.name < $1.name }
+            .map { $0.count > 1 ? "\($0.name) ×\($0.count)" : $0.name }
+            .joined(separator: "、")
+    }
+}
+
 // MARK: - Mana crystals（炉石 / Firestone 同款）
 
 /// 炉石传说游戏内同款法力水晶：平顶六边形（上下为平边、左右为尖角），
@@ -872,6 +924,9 @@ struct TrackerCountersStrip: View {
         case "corpses": return Color(hex: 0xB99CFF)
         case "spellpower": return Color(hex: 0x62B8FF)
         case "excavate": return Palette.gold
+        case "boardAttack": return Color(hex: 0xE8B356)
+        case let id where id.hasPrefix("school-"): return Color(hex: 0xB99CFF)
+        case let id where id.hasPrefix("quest-"): return Palette.gold
         default: return TrackerTheme.textDim
         }
     }

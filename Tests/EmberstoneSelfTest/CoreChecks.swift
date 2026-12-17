@@ -2020,6 +2020,8 @@ extension CoreChecks {
         expect((guess?.evidenceCount ?? 0) >= 4)
         expect((guess?.confidence ?? 0) > 0.9)
         expect((guess?.excessCount ?? 1) == 0)
+        expect(guess?.matchedCardIDs.count == guess?.matchedCount, "证据列表数量应与吻合数一致")
+        expect(guess?.excessCardIDs.isEmpty == true)
 
         // 证据不足（< 4 张）不猜
         expect(OpponentDeckDetector.detect(playedCardIDs: Array(played.prefix(2)), heroClass: .mage, mode: .standard, archetypes: [a, b], cardDB: db) == nil)
@@ -2033,6 +2035,18 @@ extension CoreChecks {
         // 幸运币 / 衍生物（不可收藏）不计入证据
         let coinsOnly = Array(repeating: "GAME_005", count: 10)
         expect(OpponentDeckDetector.detect(playedCardIDs: coinsOnly, heroClass: .mage, mode: .standard, archetypes: [a, b], cardDB: db) == nil)
+
+        // 下载更新资源优先级低于用户覆盖、高于内置
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("emberstone-arch-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let downloaded = #"{"version":99,"archetypes":[{"id":"test:downloaded","archetypeId":"downloaded","name":"下载测试原型","heroClass":"MAGE","format":"standard","cards":{"CORE_CS2_029":30}}]}"#
+        try? downloaded.data(using: .utf8)!.write(to: tmp)
+        let fromDownloaded = OpponentArchetypeStore.loadBest(
+            overrideURL: tmp.appendingPathExtension("missing"),
+            downloadedURL: tmp,
+            bundledURL: nil
+        )
+        expect(fromDownloaded.first?.name == "下载测试原型")
     }
 
     /// P0 快照细节：对手手牌元数据、奥秘候选、计数器、峰值、随从入场顺序。
@@ -2090,6 +2104,28 @@ extension CoreChecks {
             line("    tag=HEALTH value=2"),
             line("TAG_CHANGE Entity=61 tag=ZONE value=PLAY"),
             line("TAG_CHANGE Entity=61 tag=ZONE_POSITION value=2"),
+            // 从牌库直接召唤的随从（入场顺序 3，不应算作从手牌打出）
+            line("FULL_ENTITY - Creating ID=62 CardID=CORE_CS2_182"),
+            line("    tag=ZONE value=DECK"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("    tag=ATK value=4"),
+            line("    tag=HEALTH value=5"),
+            line("TAG_CHANGE Entity=62 tag=ZONE value=PLAY"),
+            line("TAG_CHANGE Entity=62 tag=ZONE_POSITION value=3"),
+            // 对手打出一个火焰法术，并挂着一个进度为 2/6 的任务
+            line("FULL_ENTITY - Creating ID=63 CardID=CORE_CS2_029"),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=SPELL"),
+            line("TAG_CHANGE Entity=63 tag=ZONE value=PLAY"),
+            line("FULL_ENTITY - Creating ID=64 CardID=SW_028"),
+            line("    tag=ZONE value=PLAY"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=SPELL"),
+            line("    tag=QUEST value=1"),
+            line("    tag=QUEST_PROGRESS value=2"),
+            line("    tag=QUEST_PROGRESS_TOTAL value=6"),
             // 对手一个未揭晓的奥秘 + 一个本局已经触发过的奥秘（法术反制）
             line("FULL_ENTITY - Creating ID=70 CardID="),
             line("    tag=ZONE value=HAND"),
@@ -2121,9 +2157,11 @@ extension CoreChecks {
 
         // A6 随从入场顺序
         let oppBoard = snap.opponentBoard.sorted { ($0.playOrder ?? 99) < ($1.playOrder ?? 99) }
-        expect(oppBoard.count == 2)
+        expect(oppBoard.count == 3)
         expect(oppBoard.first?.playOrder == 1, "第一个打出的随从入场顺序应为 1")
-        expect(oppBoard.last?.playOrder == 2, "第二个打出的随从入场顺序应为 2")
+        expect(oppBoard.first?.entryFromHand == true)
+        expect(oppBoard.last?.playOrder == 3, "召唤的随从也应获得连续入场顺序 3")
+        expect(oppBoard.last?.entryFromHand == false, "召唤物不应标记为从手牌打出")
 
         // A3 奥秘候选：有未揭晓奥秘时按法师给出候选；已触发过的法术反制被排除
         expect(!snap.secretCandidates.isEmpty, "有未揭晓奥秘时应有候选列表")
@@ -2133,6 +2171,11 @@ extension CoreChecks {
         expect(blocked?.isExcluded == true)
         expect(blocked?.reason != nil)
         expect(snap.secretCandidates.contains { !$0.isExcluded }, "应还有至少一个可能候选")
+        if let possible = snap.secretCandidates.first(where: { !$0.isExcluded }) {
+            let manual = SecretHelper.manuallyExcluding(snap.secretCandidates, cardIDs: [possible.cardID])
+            expect(manual.first(where: { $0.cardID == possible.cardID })?.isExcluded == true)
+            expect(manual.count == snap.secretCandidates.count)
+        }
         // 没有未揭晓奥秘的卡组不应产生候选
         expect(SecretHelper.candidates(heroClass: .warrior, standardOnly: true, cardDB: .shared).isEmpty)
 
@@ -2141,6 +2184,9 @@ extension CoreChecks {
         expect(snap.opponentCounters.contains { $0.id == "corpses" && $0.text == "尸体 7" })
         expect(snap.opponentCounters.contains { $0.id == "spellpower" && $0.text == "法强 +2" })
         expect(snap.opponentCounters.contains { $0.id == "graveyard" && $0.text == "墓地 1" })
+        expect(snap.opponentCounters.contains { $0.id == "boardAttack" && $0.text == "场攻 11" })
+        expect(snap.opponentCounters.contains { $0.id == "school-FIRE" && $0.text == "火焰 1" })
+        expect(snap.opponentCounters.contains { $0.id == "quest-64" && $0.text == "任务 2/6" })
         expect(!snap.localCounters.contains { $0.id == "corpses" }, "没有尸体标签时不应显示 0")
 
         // A5 峰值：本地可用法力峰 4，对手最大生命峰 36

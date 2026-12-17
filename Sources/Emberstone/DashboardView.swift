@@ -1260,11 +1260,23 @@ struct CardDatabaseCard: View {
                             .padding(.top, 4)
                     }
                 }
+                HStack(alignment: .top, spacing: 8) {
+                    Button(model.archetypeUpdating ? "更新中…" : "更新对手原型") { model.updateArchetypes() }
+                        .buttonStyle(SecondaryButtonStyle(height: 30))
+                        .disabled(model.archetypeUpdating)
+                    if let msg = model.archetypeMessage {
+                        Text(msg)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(msg.hasPrefix("更新失败") ? Palette.gold : Palette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 4)
+                    }
+                }
                 HStack(alignment: .top, spacing: 7) {
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(Palette.accentSoft)
-                    Text("炉石版本更新后点「更新卡牌库」：从 HearthstoneJSON 拉取最新中文卡牌（新卡、平衡改动、退环境），衍生关系与标准系列随之重建；也可在 cards 目录用 card_relations.json / standard_sets.json 微调。离线时继续使用当前卡牌库。")
+                    Text("炉石版本更新后点「更新卡牌库」：从 HearthstoneJSON 拉取最新中文卡牌（新卡、平衡改动、退环境），衍生关系与标准系列随之重建；也可在 cards 目录用 card_relations.json / standard_sets.json 微调。离线时继续使用当前卡牌库。「更新对手原型」会从项目仓库 main 读取 archetypes_zhCN.json；用户 cards/archetypes_zhCN.json 覆盖仍然优先。")
                         .font(.system(size: 10.5))
                         .foregroundStyle(Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)

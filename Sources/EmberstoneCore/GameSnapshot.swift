@@ -244,8 +244,10 @@ public struct MinionInfo: Identifiable, Hashable, Sendable {
     public let exhausted: Bool
     public let cardText: String?
     public let zonePosition: Int
-    /// 该随从是从手牌打出的第几张（按玩家各自计数，1 起）；不是从手牌打出的（召唤/衍生）时为 nil
+    /// 该随从是第几个进入战场的（按玩家各自计数，1 起）；没有入场记录时为 nil
     public let playOrder: Int?
+    /// 入场是否来自手牌；nil 表示没有可确认的入场事件。
+    public let entryFromHand: Bool?
 }
 
 /// 局内紧凑计数器条的一条计数（例如「下抽疲劳 +3」「尸体 5」）。
@@ -490,16 +492,18 @@ public enum GameSnapshotBuilder {
             mode: mode, played: played, cardDB: cardDB
         )
 
-        // 场面随从：先按 playEvents 计算每个随从「第几个从手牌打出」（按玩家各自计数）
+        // 场面随从：按 summonEvents 计算每个随从/地标的入场序号（按玩家各自计数）
         var playOrderByEntity: [Int: Int] = [:]
+        var entryFromHandByEntity: [Int: Bool] = [:]
         var playSeqByPlayer: [Int: Int] = [:]
-        for ev in state.playEvents {
+        for ev in state.summonEvents {
             guard let e = state.entities[ev.entityID] else { continue }
             let type = e.cardType ?? ""
             guard type == "MINION" || type == "LOCATION" else { continue }
             let seq = (playSeqByPlayer[ev.playerEntityID] ?? 0) + 1
             playSeqByPlayer[ev.playerEntityID] = seq
             playOrderByEntity[ev.entityID] = seq
+            entryFromHandByEntity[ev.entityID] = ev.fromHand
         }
         var localBoard: [MinionInfo] = []
         var oppBoard: [MinionInfo] = []
@@ -523,7 +527,7 @@ public enum GameSnapshotBuilder {
                 deathrattle: e.tagBool("DEATHRATTLE"),
                 reborn: e.tagBool("REBORN")
             )
-            let m = MinionInfo(id: e.id, cardID: cid, name: cardDB.displayName(for: cid), attack: atk, health: max(0, maxHP - dmg), maxHealth: maxHP, keywords: kw, exhausted: e.tagBool("EXHAUSTED"), cardText: info?.text, zonePosition: e.zonePosition, playOrder: playOrderByEntity[e.id])
+            let m = MinionInfo(id: e.id, cardID: cid, name: cardDB.displayName(for: cid), attack: atk, health: max(0, maxHP - dmg), maxHealth: maxHP, keywords: kw, exhausted: e.tagBool("EXHAUSTED"), cardText: info?.text, zonePosition: e.zonePosition, playOrder: playOrderByEntity[e.id], entryFromHand: entryFromHandByEntity[e.id])
             if owner == localID { localBoard.append(m) } else { oppBoard.append(m) }
         }
         localBoard.sort { ($0.zonePosition, $0.id) < ($1.zonePosition, $1.id) }
@@ -730,8 +734,8 @@ public enum GameSnapshotBuilder {
         }()
 
         // 紧凑计数器条 + 峰值
-        let localCounters = makeCounters(playerEntity: localEntity, hero: localHero, state: state, ownerID: localID)
-        let opponentCounters = makeCounters(playerEntity: opponentEntity, hero: opponentHero, state: state, ownerID: oppID)
+        let localCounters = makeCounters(playerEntity: localEntity, hero: localHero, state: state, ownerID: localID, cardDB: cardDB)
+        let opponentCounters = makeCounters(playerEntity: opponentEntity, hero: opponentHero, state: state, ownerID: oppID, cardDB: cardDB)
         let localPeaks = PlayerPeaks(
             peakMana: max(state.peakManaByPlayer[localID] ?? 0, localSnap.maxMana),
             peakHealth: max(state.peakHealthByPlayer[localID] ?? 0, localSnap.maxHealth)
@@ -971,8 +975,8 @@ public enum GameSnapshotBuilder {
         )
     }
 
-    /// 紧凑计数器条：疲劳 / 尸体 / 法强 / 墓地 / 挖宝（字段缺失或为 0 时不显示）。
-    private static func makeCounters(playerEntity: Entity, hero: Entity?, state: GameLogState, ownerID: Int) -> [CounterInfo] {
+    /// 紧凑计数器条：疲劳 / 尸体 / 法强 / 墓地 / 挖宝 / 场攻 / 法术派系 / 任务进度。
+    private static func makeCounters(playerEntity: Entity, hero: Entity?, state: GameLogState, ownerID: Int, cardDB: CardDB) -> [CounterInfo] {
         var out: [CounterInfo] = []
         let fatigue = playerEntity.tagInt("FATIGUE") ?? 0
         if fatigue > 0 {
@@ -995,7 +999,48 @@ public enum GameSnapshotBuilder {
         if grave > 0 {
             out.append(CounterInfo(id: "graveyard", text: "墓地 \(grave)"))
         }
+        let boardAttack = state.entities.values.reduce(0) { sum, e in
+            guard e.zone == .play,
+                  let type = e.cardType, type == "MINION" || type == "LOCATION",
+                  ownerEntityID(of: e, state: state) == ownerID else { return sum }
+            let cid = state.effectiveCardID(for: e) ?? ""
+            return sum + (e.tagInt("ATK") ?? cardDB.card(id: cid)?.attack ?? 0)
+        }
+        if boardAttack > 0 {
+            out.append(CounterInfo(id: "boardAttack", text: "场攻 \(boardAttack)"))
+        }
+        var schoolCounts: [String: Int] = [:]
+        for ev in state.playEvents where ev.playerEntityID == ownerID {
+            guard let e = state.entities[ev.entityID],
+                  (e.cardType ?? "").uppercased() == "SPELL",
+                  let cid = state.effectiveCardID(for: e),
+                  let school = cardDB.card(id: cid)?.spellSchool?.uppercased(),
+                  !school.isEmpty else { continue }
+            schoolCounts[school, default: 0] += 1
+        }
+        for (school, count) in schoolCounts.sorted(by: { $0.key < $1.key }) {
+            out.append(CounterInfo(id: "school-\(school)", text: "\(spellSchoolName(school)) \(count)"))
+        }
+        for e in state.entities.values where e.zone == .play && e.tagBool("QUEST") {
+            guard ownerEntityID(of: e, state: state) == ownerID,
+                  let total = e.tagInt("QUEST_PROGRESS_TOTAL"), total > 0 else { continue }
+            out.append(CounterInfo(id: "quest-\(e.id)", text: "任务 \(e.tagInt("QUEST_PROGRESS") ?? 0)/\(total)"))
+        }
         return out
+    }
+
+    private static func spellSchoolName(_ code: String) -> String {
+        switch code.uppercased() {
+        case "FIRE": return "火焰"
+        case "FROST": return "冰霜"
+        case "ARCANE": return "奥术"
+        case "NATURE": return "自然"
+        case "SHADOW": return "暗影"
+        case "HOLY": return "神圣"
+        case "FEL": return "邪能"
+        case "PHYSICAL": return "物理"
+        default: return code
+        }
     }
 
     private static func makePlayerSnapshot(entity: Entity, isLocal: Bool, hero: Entity?, state: GameLogState, cardDB: CardDB, handCount: Int, turn: Int) -> PlayerSnapshot {

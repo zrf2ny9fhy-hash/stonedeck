@@ -80,4 +80,23 @@ public enum SecretHelper {
         }
         return out
     }
+
+    /// 仅影响当前显示的手动排除：不改变日志事实，也不写回 SecretCandidate 的原始判断。
+    public static func manuallyExcluding(_ candidates: [SecretCandidate], cardIDs: Set<String>) -> [SecretCandidate] {
+        guard !cardIDs.isEmpty else { return candidates }
+        return candidates.map { candidate in
+            guard cardIDs.contains(candidate.cardID) else { return candidate }
+            return SecretCandidate(
+                cardID: candidate.cardID,
+                name: candidate.name,
+                cost: candidate.cost,
+                isExcluded: true,
+                reason: candidate.reason ?? "手动标记为已排除"
+            )
+        }.sorted { lhs, rhs in
+            if lhs.isExcluded != rhs.isExcluded { return !lhs.isExcluded }
+            if lhs.cost != rhs.cost { return lhs.cost < rhs.cost }
+            return lhs.name < rhs.name
+        }
+    }
 }

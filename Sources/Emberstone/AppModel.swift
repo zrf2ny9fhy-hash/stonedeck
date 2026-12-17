@@ -240,6 +240,8 @@ final class AppModel: ObservableObject {
             if !isPreview { UserDefaults.standard.set(showCounters, forKey: "showCounters") }
         }
     }
+    /// 奥秘候选的手动排除集合（仅本局 UI；新一局清空）。
+    @Published var manuallyExcludedSecretCardIDs: Set<String> = []
     /// 全局效果小面板是否折叠到标题栏（最小化）；位置不变，再次点击按钮恢复展开高度。
     @Published var globalEffectsPanelMinimized: Bool = (UserDefaults.standard.object(forKey: "globalEffectsPanelMinimized") as? Bool) ?? false {
         didSet {
@@ -335,6 +337,8 @@ final class AppModel: ObservableObject {
     @Published var cardDBInfo: CardDB.Info = CardDB.shared.info()
     @Published var cardDBUpdating: Bool = false
     @Published var cardDBMessage: String?
+    @Published var archetypeUpdating: Bool = false
+    @Published var archetypeMessage: String?
     /// 卡牌库/标准系列/衍生关系变化后自增，驱动依赖它的界面刷新
     @Published var cardDBRevision: Int = 0
 
@@ -499,6 +503,7 @@ final class AppModel: ObservableObject {
         deckTitle = "等待对局"
         clearDeckDetection()
         learnedCountedThisGame = false
+        manuallyExcludedSecretCardIDs.removeAll()
         if usingLearnedDeckID != nil { usingLearnedDeckID = nil }
         if usingCollectionDeck { usingCollectionDeck = false }
         if currentDeckKey != nil { currentDeckKey = nil }
@@ -663,6 +668,16 @@ final class AppModel: ObservableObject {
             if hoveredTrackerZone != location.zone { hoveredTrackerZone = location.zone }
         } else if hoveredTrackerKey == key {
             clearTrackerRowHover()
+        }
+    }
+
+    /// 手动把某个奥秘候选标记为已排除/恢复可能；只影响本局候选列表显示。
+    func toggleSecretCandidateExclusion(_ cardID: String) {
+        guard !cardID.isEmpty else { return }
+        if manuallyExcludedSecretCardIDs.contains(cardID) {
+            manuallyExcludedSecretCardIDs.remove(cardID)
+        } else {
+            manuallyExcludedSecretCardIDs.insert(cardID)
         }
     }
 
@@ -940,6 +955,7 @@ final class AppModel: ObservableObject {
                 recapHidden = false
                 didRecordGame = false
                 learnedCountedThisGame = false
+                manuallyExcludedSecretCardIDs.removeAll()
                 if !isDemoRunning, overlayDismissedThisGame { overlayDismissedThisGame = false }
             }
             gameObservedActive = true
@@ -1589,6 +1605,46 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// 从仓库 main 的 archetypes_zhCN.json 下载对手原型表；用户覆盖文件仍然优先。
+    func updateArchetypes() {
+        guard !archetypeUpdating else { return }
+        archetypeUpdating = true
+        archetypeMessage = "正在下载对手原型数据…"
+        var request = URLRequest(url: OpponentArchetypeStore.remoteURL)
+        request.timeoutInterval = 60
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        URLSession(configuration: .ephemeral).dataTask(with: request) { [weak self] data, response, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.archetypeUpdating = false
+                if let error {
+                    self.archetypeMessage = "更新失败：\(error.localizedDescription)（继续使用当前原型表）"
+                    return
+                }
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                      let data, !data.isEmpty else {
+                    self.archetypeMessage = "更新失败：网络响应异常（继续使用当前原型表）"
+                    return
+                }
+                do {
+                    let count = try OpponentArchetypeStore.installDownloaded(data: data)
+                    let userOverride = FileManager.default.fileExists(atPath: OpponentArchetypeStore.overrideURL.path)
+                    self.archetypeMessage = userOverride
+                        ? "已下载 \(count) 套原型；当前仍优先使用用户覆盖文件"
+                        : "已更新 \(count) 套对手原型"
+                    if let raw = self.parser.snapshot() {
+                        self.rawSnapshot = raw
+                        self.applyDisplaySnapshot()
+                    }
+                    self.cardDBRevision &+= 1
+                    CardTooltipController.shared.refreshIfVisible()
+                } catch {
+                    self.archetypeMessage = "更新失败：\(error.localizedDescription)（继续使用当前原型表）"
+                }
+            }
+        }.resume()
+    }
+
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd HH:mm"
@@ -1620,6 +1676,7 @@ final class AppModel: ObservableObject {
         postgameTransitionHandled = false
         gameObservedActive = false
         didRecordGame = false
+        manuallyExcludedSecretCardIDs.removeAll()
         recapHidden = false
         snapshot = nil
         clearDeckDetection()
@@ -1683,6 +1740,7 @@ final class AppModel: ObservableObject {
         self.selectedCollectionDeck = nil
         self.previewDeck = nil
         self.previewDeckKind = nil
+        self.manuallyExcludedSecretCardIDs.removeAll()
         self.showingDeckPreview = false
         self.usingCollectionDeck = false
         self.lastGameDeck = nil
