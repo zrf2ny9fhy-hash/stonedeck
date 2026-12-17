@@ -10,5 +10,29 @@
     "TIME_TRAVEL",
     "TITANS",
     "WILD_WEST"
-  ]
+  ],
+  "balance": {
+    "source": "37.2.2",
+    "updatedAt": "2026-12-10",
+    "banned": ["BE_996", "CORE_EX1_043", "CORE_EX1_082", "CORE_EX1_162", "CORE_EX1_507", "CORE_GVG_103", "CORE_LOOT_137", "CORE_NEW1_023", "CORE_WON_351", "END_017", "END_035", "TIME_024", "TIME_048", "TIME_049", "TIME_050", "TIME_054", "TIME_055", "TIME_061", "TIME_063", "TIME_101", "TIME_103", "TIME_EVENT_997", "TTN_732", "TTN_734", "TTN_924", "VAC_439", "VAC_441", "VAC_938", "VAC_958", "WORK_040", "WW_003", "WW_359", "WW_376", "WW_398", "WW_440", "WW_900"],
+    "classRestricted": [
+      {"cardID": "WW_025", "allowedClasses": ["MAGE", "SHAMAN"]},
+      {"cardID": "WW_435", "allowedClasses": ["HUNTER"]},
+      {"cardID": "WW_351", "allowedClasses": ["HUNTER"]},
+      {"cardID": "YOG_514", "allowedClasses": ["ROGUE", "SHAMAN", "WARLOCK"]},
+      {"cardID": "WW_397", "allowedClasses": ["MAGE", "SHAMAN"]},
+      {"cardID": "WW_428", "allowedClasses": ["MAGE", "SHAMAN"]},
+      {"cardID": "TTN_479", "allowedClasses": ["MAGE", "SHAMAN"]},
+      {"cardID": "CS3_022", "allowedClasses": ["PALADIN", "PRIEST", "SHAMAN", "HUNTER", "WARRIOR", "DEMONHUNTER", "ROGUE", "DEATHKNIGHT"]},
+      {"cardID": "CORE_LOE_039", "allowedClasses": ["HUNTER"]},
+      {"cardID": "CORE_GIL_534", "allowedClasses": ["PALADIN", "PRIEST", "SHAMAN", "HUNTER", "WARRIOR", "DEMONHUNTER", "ROGUE", "DEATHKNIGHT"]},
+      {"cardID": "VAC_442", "allowedClasses": ["MAGE", "SHAMAN"]},
+      {"cardID": "CORE_KAR_062", "allowedClasses": ["DRUID", "PRIEST"]},
+      {"cardID": "DEEP_034", "allowedClasses": ["MAGE", "SHAMAN"]},
+      {"cardID": "TLC_EVENT_400", "allowedClasses": ["DEATHKNIGHT", "HUNTER"]},
+      {"cardID": "TTN_723", "allowedClasses": ["HUNTER", "ROGUE"]},
+      {"cardID": "TIME_064", "allowedClasses": ["DEATHKNIGHT", "HUNTER", "SHAMAN"]}
+    ],
+    "reducedOccurrence": ["VAC_514", "BE_285"]
+  }
 }

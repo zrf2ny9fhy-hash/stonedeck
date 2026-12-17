@@ -1251,6 +1251,13 @@ struct CardDatabaseCard: View {
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(Palette.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let balance = info.formatPools.arena.balance {
+                        let removed = (balance.banned?.count ?? 0) + (balance.classRestricted?.count ?? 0)
+                        Text("竞技场平衡 \(balance.source ?? "—")：禁选 \(removed) 张 · 降频 \(balance.reducedOccurrence?.count ?? 0) 张")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(Palette.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 HStack(alignment: .top, spacing: 8) {
                     Button(model.cardDBUpdating ? "更新中…" : "更新卡牌库") { model.updateCardDatabase() }
@@ -1292,7 +1299,7 @@ struct CardDatabaseCard: View {
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(Palette.accentSoft)
-                    Text("炉石版本更新后点「更新卡牌库」：从 HearthstoneJSON 拉取最新中文卡牌（新卡、平衡改动、退环境），衍生关系随之重建；环境数据可单独点「更新环境数据」从项目仓库拉取标准 / 狂野 / 竞技场三套文件，分别校验并热替换。也可在 cards 目录用 card_relations.json、standard_sets.json、wild_sets.json、arena_sets.json 微调；用户覆盖优先。「更新对手原型」读取 archetypes_zhCN.json。离线时继续使用当前数据。")
+                    Text("炉石版本更新后点「更新卡牌库」：从 HearthstoneJSON 拉取最新中文卡牌（新卡、平衡改动、退环境），衍生关系随之重建；环境数据可单独点「更新环境数据」从项目仓库拉取标准 / 狂野 / 竞技场三套文件，分别校验并热替换，且启动时与每 6 小时自动检查更新。也可在 cards 目录用 card_relations.json、standard_sets.json、wild_sets.json、arena_sets.json 微调；用户覆盖优先。「更新对手原型」读取 archetypes_zhCN.json。离线时继续使用当前数据。")
                         .font(.system(size: 10.5))
                         .foregroundStyle(Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)

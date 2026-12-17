@@ -2280,14 +2280,25 @@ extension CoreChecks {
           {"id":"TST_WILD_PARENT","name":"狂野召唤者","type":"SPELL","collectible":true,"set":"WILD","childIds":["TST_WILD_TOKEN"]},
           {"id":"TST_WILD_TOKEN","name":"狂野衍生","type":"MINION","collectible":false,"set":"WILD"},
           {"id":"TST_ARENA_PARENT","name":"竞技场召唤者","type":"SPELL","collectible":true,"set":"ARENA","childIds":["TST_ARENA_TOKEN"]},
-          {"id":"TST_ARENA_TOKEN","name":"竞技场衍生","type":"MINION","collectible":false,"set":"ARENA"}
+          {"id":"TST_ARENA_TOKEN","name":"竞技场衍生","type":"MINION","collectible":false,"set":"ARENA"},
+          {"id":"TST_DISCOVER_MAGE","name":"发现随从法师","type":"SPELL","text":"发现一张随从牌。","collectible":true,"set":"ARENA","cardClass":"MAGE"},
+          {"id":"TST_DISCOVER_HUNTER","name":"发现随从猎人","type":"SPELL","text":"发现一张随从牌。","collectible":true,"set":"ARENA","cardClass":"HUNTER"},
+          {"id":"TST_BANNED_MINION","name":"禁用随从","type":"MINION","collectible":true,"set":"ARENA","cardClass":"NEUTRAL","cost":2,"attack":1,"health":1},
+          {"id":"TST_RESTRICTED_MINION","name":"受限随从","type":"MINION","collectible":true,"set":"ARENA","cardClass":"NEUTRAL","cost":2,"attack":1,"health":1},
+          {"id":"TST_ALLOWED_MINION","name":"可用随从","type":"MINION","collectible":true,"set":"ARENA","cardClass":"NEUTRAL","cost":2,"attack":1,"health":1}
         ]
         """
         let customCards = try JSONDecoder().decode([CardInfo].self, from: Data(cardsJSON.utf8))
         let customPools = FormatPools(
             standard: FormatPool(season: "测试标准", sets: ["STD"]),
             wild: FormatPool(season: "测试狂野", sets: ["STD", "WILD", "ARENA"]),
-            arena: FormatPool(season: "测试竞技场", sets: ["ARENA"])
+            arena: FormatPool(
+                season: "测试竞技场", sets: ["ARENA"],
+                balance: ArenaBalance(
+                    source: "测试", banned: ["TST_BANNED_MINION"],
+                    classRestricted: [ArenaBalance.ClassRestriction(cardID: "TST_RESTRICTED_MINION", allowedClasses: ["HUNTER"])]
+                )
+            )
         )
         let customDB = CardDB(cards: customCards, formatPools: customPools)
         expect(customDB.derivedCards(of: "TST_STD_PARENT", standardOnly: true).contains { $0.id == "TST_STD_TOKEN" })
@@ -2301,6 +2312,18 @@ extension CoreChecks {
         expect(customDB.generatorCards(of: "TST_ARENA_TOKEN", arenaOnly: true).contains { $0.id == "TST_ARENA_PARENT" })
         expect(customDB.hiddenDerivedCount(of: "TST_WILD_PARENT", standardOnly: true) == 1)
         expect(customDB.hiddenGeneratorCount(of: "TST_WILD_TOKEN", standardOnly: true) == 1)
+        expect(Set(customDB.relatedPool(of: "TST_DISCOVER_MAGE", arenaOnly: true).cards.map(\.id)) == ["TST_ALLOWED_MINION"])
+        expect(Set(customDB.relatedPool(of: "TST_DISCOVER_HUNTER", arenaOnly: true).cards.map(\.id)) == ["TST_ALLOWED_MINION", "TST_RESTRICTED_MINION"])
+
+        let actualBalance = info.formatPools.arena.balance
+        expect(actualBalance?.source == "37.2.2")
+        expect(actualBalance?.banned?.count == 36)
+        expect(actualBalance?.classRestricted?.count == 16)
+        expect(actualBalance?.reducedOccurrence?.count == 2)
+        expect(actualBalance?.isAllowed(cardID: "BE_996", sourceClasses: ["HUNTER"]) == false)
+        expect(actualBalance?.isAllowed(cardID: "WW_435", sourceClasses: ["HUNTER"]) == true)
+        expect(actualBalance?.isAllowed(cardID: "WW_435", sourceClasses: ["MAGE"]) == false)
+        expect(actualBalance?.isAllowed(cardID: "WW_435", sourceClasses: ["NEUTRAL"]) == true)
     }
 
     /// 用真实的 Power.log 做冒烟测试：EMBER_REAL_LOG=/path/to/Power.log swift run EmberstoneSelfTest

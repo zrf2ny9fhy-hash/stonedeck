@@ -35,16 +35,60 @@ public struct FormatPool: Codable, Equatable, Sendable {
     public var season: String?
     public var updatedAt: String?
     public var sets: [String]
+    public var balance: ArenaBalance?
 
-    public init(format: String? = nil, season: String? = nil, updatedAt: String? = nil, sets: [String]) {
+    public init(format: String? = nil, season: String? = nil, updatedAt: String? = nil, sets: [String], balance: ArenaBalance? = nil) {
         self.format = format
         self.season = season
         self.updatedAt = updatedAt
         self.sets = sets
+        self.balance = balance
     }
 
     public var normalizedSets: Set<String> {
         Set(sets.map { $0.uppercased().trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
+    }
+}
+
+/// 竞技场单卡平衡：全局禁选、按职业限制可用、降低出现率。
+public struct ArenaBalance: Codable, Equatable, Sendable {
+    public struct ClassRestriction: Codable, Equatable, Sendable {
+        public var cardID: String
+        public var allowedClasses: [String]
+
+        public init(cardID: String, allowedClasses: [String]) {
+            self.cardID = cardID
+            self.allowedClasses = allowedClasses
+        }
+    }
+
+    public var source: String?
+    public var updatedAt: String?
+    public var banned: [String]?
+    public var classRestricted: [ClassRestriction]?
+    public var reducedOccurrence: [String]?
+
+    public init(
+        source: String? = nil, updatedAt: String? = nil, banned: [String]? = nil,
+        classRestricted: [ClassRestriction]? = nil, reducedOccurrence: [String]? = nil
+    ) {
+        self.source = source
+        self.updatedAt = updatedAt
+        self.banned = banned
+        self.classRestricted = classRestricted
+        self.reducedOccurrence = reducedOccurrence
+    }
+
+    /// 某张候选牌对指定来源职业是否仍在竞技场池中。
+    /// 来源是中立 / 未知职业时，只应用全局禁选，不应用职业例外（没有职业信息可判断）。
+    public func isAllowed(cardID: String, sourceClasses: Set<String>) -> Bool {
+        if (banned ?? []).contains(cardID) { return false }
+        guard let restriction = (classRestricted ?? []).first(where: { $0.cardID == cardID }) else { return true }
+        let raw = Set(sourceClasses.map { $0.uppercased() })
+        if raw.isEmpty || raw.contains("NEUTRAL") { return true }
+        let allowed = Set(restriction.allowedClasses.map { $0.uppercased() })
+        guard !allowed.isEmpty else { return false }
+        return !raw.isDisjoint(with: allowed)
     }
 }
 
@@ -156,11 +200,17 @@ public enum FormatPoolStore {
     /// 用户覆盖 > 随包资源 > 内置回退。
     public static func loadPool(for format: CardFormat, userURL: URL? = nil, bundledURL: URL? = nil) -> FormatPool {
         let user = userURL ?? Self.userURL(for: format)
-        if let data = try? Data(contentsOf: user), let pool = decode(data, expectedFormat: format) {
+        let bundle = bundledURL ?? Self.bundledURL(for: format)
+        let bundleData = bundle.flatMap { try? Data(contentsOf: $0) }
+        if let data = try? Data(contentsOf: user), var pool = decode(data, expectedFormat: format) {
+            // 旧版的下载覆盖文件只有 sets；平衡名单/赛季等字段仍应从新随包资源补齐。
+            if pool.balance == nil, let bundleData,
+               let bundledPool = decode(bundleData, expectedFormat: format), bundledPool.balance != nil {
+                pool.balance = bundledPool.balance
+            }
             return pool
         }
-        let bundle = bundledURL ?? Self.bundledURL(for: format)
-        if let bundle, let data = try? Data(contentsOf: bundle), let pool = decode(data, expectedFormat: format) {
+        if let bundleData, let pool = decode(bundleData, expectedFormat: format) {
             return pool
         }
         return fallback(for: format)

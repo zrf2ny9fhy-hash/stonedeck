@@ -1,12 +1,12 @@
-# stonedeck v1.4.1
+# stonedeck v1.5
 
 > macOS 端的炉石传说记牌器，仿照 Firestone 的「局内悬浮记牌器」体验，用原生 Swift / SwiftUI 独立实现。
 > 默认只读取炉石自己写出的 `Power.log` 与 `Decks.log`，不读写游戏内存、不注入、不模拟任何操作；可选开启屏幕录制，仅用于识别选牌页当前卡组的名称（不保存、不上传截图）。
 
 ## 下载
 
-- 最新版：[GitHub Releases · stonedeck v1.4.1](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（macOS 14+，公开仓库，所有人可直接下载）
-- 直接下载：[stonedeck-v1.4.1-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v1.4.1/stonedeck-v1.4.1-macOS.zip)
+- 最新版：[GitHub Releases · stonedeck v1.5](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（macOS 14+，公开仓库，所有人可直接下载）
+- 直接下载：[stonedeck-v1.5-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v1.5/stonedeck-v1.5-macOS.zip)
 - 解压后把 `stonedeck.app` 拖进「应用程序」；首次打开如果被 Gatekeeper 拦截，右键选择「打开」。只需要保留一个 `stonedeck.app`，不要复制多份。
 
 ![双面板悬浮记牌器](docs/screenshots/overlay_duo.png)
@@ -110,7 +110,8 @@ Firestone 是 Windows 上（Overwolf 平台）非常流行的炉石伴侣，核�
 
 **卡牌数据库更新（版本更新留有余地）**
 - 炉石版本更新（新扩展、平衡改动、退环境）后，在主控制台「卡牌数据库」卡片点「**更新卡牌库**」：从 HearthstoneJSON 拉取最新中文卡牌，重建卡牌库和衍生关系图，下次启动自动使用新库；离线时继续用内置库
-- 同一卡片提供「**更新环境数据**」：分别下载并校验 `format_standard.json` / `format_wild.json` / `format_arena.json`，三套标准/狂野/竞技场环境各自独立记录、可单独覆盖；成功后立即热替换 CardDB 并重算当前界面，不需要重启 App
+- 同一卡片提供「**更新环境数据**」：分别下载并校验 `format_standard.json` / `format_wild.json` / `format_arena.json`，三套标准/狂野/竞技场环境各自独立记录、可单独覆盖；**启动时和每 6 小时自动检查更新**，也可手动点击；有变化时立即热替换 CardDB 并重算当前界面，不需要重启 App
+- 竞技场环境同时记录 **37.2.2 单卡平衡**：全局禁选 36 张、按职业例外保留 16 条、降低出现率 2 张；相关牌与奥秘候选会排除该职业不可用的牌
 - 同一卡片提供「**更新对手原型**」：从项目仓库 `main` 的 `Sources/EmberstoneCore/Resources/archetypes_zhCN.json` 下载并校验原型表，成功后热替换并重算当前对局的原型推测；不覆盖用户手工覆盖文件，网络失败保留当前原型表
 - 高级用户可在 `~/Library/Application Support/Emberstone/cards/` 放 `cards.json`（覆盖卡牌库）、`card_relations.json`（覆盖/补充衍生关系）、`standard_sets.json` / `wild_sets.json` / `arena_sets.json`（分别覆盖标准/狂野/竞技场系列池），格式见项目 `Sources/EmberstoneCore/` 内的结构体或源码注释；更新失败会保留旧库并提示
 
@@ -122,7 +123,7 @@ Firestone 是 Windows 上（Overwolf 平台）非常流行的炉石伴侣，核�
 
 ## 快速开始
 
-1. 打开 `dist/stonedeck.app`（或解压 `dist/stonedeck-v1.4.1-macOS.zip` 后拖动到「应用程序」）。版本 v1.4.1。
+1. 打开 `dist/stonedeck.app`（或解压 `dist/stonedeck-v1.5-macOS.zip` 后拖动到「应用程序」）。版本 v1.5。
    菜单栏会出现火焰图标，同时打开主控制台。
 2. **先看效果**：点击主页的「**开始演示对局**」。约 3 秒后屏幕左右两边各出现一块窄面板（左对手、右我方），完整播放一局 21 回合的圣骑士 vs 法师演示对局并循环重播。演示使用真实的日志解析链路。
 3. **接入真实炉石**：
@@ -146,7 +147,7 @@ stonedeck 的左右面板和全局效果面板是**独立于炉石的悬浮窗�
 4. 炉石尽量使用**窗口模式 / 无边框窗口**，关闭或移开 stonedeck 主控制台、聊天软件和其它私人窗口；把左右面板和全局效果面板摆到炉石画面内、对齐好位置。
 5. 插件本身没有音频；直播声音仍由直播姬的麦克风/系统音频源负责。若桌面还有其他窗口，可在直播姬里裁剪或换一份干净的桌面场景。
 
-> 悬浮窗现在带有窗口标题：`stonedeck 我方`、`stonedeck 对手`、`stonedeck 全局效果`；直播姬的窗口捕捉列表里可以看到它们（`stonedeck v1.4.1` 是主控制台，不是悬浮窗）。但只捕获 `Hearthstone` 窗口仍然拍不到插件；要一个源同时拍炉石和插件，还是请用**显示器捕获**。若坚持用窗口捕获，需要把炉石窗口和这三个悬浮窗分别加为窗口源，再手动排版；一般不如显示器捕获方便。
+> 悬浮窗现在带有窗口标题：`stonedeck 我方`、`stonedeck 对手`、`stonedeck 全局效果`；直播姬的窗口捕捉列表里可以看到它们（`stonedeck v1.5` 是主控制台，不是悬浮窗）。但只捕获 `Hearthstone` 窗口仍然拍不到插件；要一个源同时拍炉石和插件，还是请用**显示器捕获**。若坚持用窗口捕获，需要把炉石窗口和这三个悬浮窗分别加为窗口源，再手动排版；一般不如显示器捕获方便。
 
 如果当前直播姬版本不支持「显示器捕获」或不支持排除直播姬窗口，可以改用 OBS Studio：添加「显示器捕获」+ 裁剪到炉石区域，再用 B站推流码开播；OBS 里同样可以把 stonedeck 的悬浮窗口一起捕获。
 
@@ -181,7 +182,7 @@ stonedeck 的左右面板和全局效果面板是**独立于炉石的悬浮窗�
 要求：macOS 14+、Xcode Command Line Tools（Swift 6 工具链即可，不需要完整 Xcode）。
 
 ```bash
-# 运行核心自测（卡组解析、自动检测与牌库补全、未导入卡组的自动学习、衍生关系与标准/狂野/竞技场筛选、发现/获取池与牌库底文本、牌库底跟踪、单向费用光环/共享词条语义联动、完整回合换算、胜率统计汇总、对战开始时/复制/全局效果/莫格莱尼与灵魂献祭整局效果、撕牌/爆牌、选牌页 OCR 名称匹配、日志解析、模式识别、演示对局端到端、日志定位与配置合并、真实日志格式兼容性、完整卡牌库解码、对手原型推测与 P0 局内追踪细节、回合计时、新版克苏恩关联修正、P0.1 证据/手动排除/计数/入场顺序、竞技场环境相关牌、三套环境数据与衍生/来源筛选等 47 组 / 4031 条断言）
+# 运行核心自测（卡组解析、自动检测与牌库补全、未导入卡组的自动学习、衍生关系与标准/狂野/竞技场筛选、发现/获取池与牌库底文本、牌库底跟踪、单向费用光环/共享词条语义联动、完整回合换算、胜率统计汇总、对战开始时/复制/全局效果/莫格莱尼与灵魂献祭整局效果、撕牌/爆牌、选牌页 OCR 名称匹配、日志解析、模式识别、演示对局端到端、日志定位与配置合并、真实日志格式兼容性、完整卡牌库解码、对手原型推测与 P0 局内追踪细节、回合计时、新版克苏恩关联修正、P0.1 证据/手动排除/计数/入场顺序、竞技场环境相关牌、三套环境数据与衍生/来源筛选、37.2.2 禁选与降频等 47 组 / 4041 条断言）
 swift run --disable-sandbox EmberstoneSelfTest
 
 # 开发时直接运行 App（可加 --demo 自动开始演示，--no-dashboard 只显示悬浮窗）
@@ -215,7 +216,7 @@ EMBER_REAL_LOG=/path/to/Power.log swift run --disable-sandbox EmberstoneSelfTest
 
 ## 项目结构
 
-> 对外产品名、App、可执行产品和版本为 stonedeck v1.4.1；内部 Swift target 和数据目录仍沿用 `Emberstone` / `EmberstoneCore`，用于兼容已有用户数据、偏好与旧版本升级。
+> 对外产品名、App、可执行产品和版本为 stonedeck v1.5；内部 Swift target 和数据目录仍沿用 `Emberstone` / `EmberstoneCore`，用于兼容已有用户数据、偏好与旧版本升级。
 
 ```
 Package.swift
@@ -263,7 +264,7 @@ Sources/
 Tests/EmberstoneSelfTest/         # 核心自测可执行目标（Check.swift / CoreChecks.swift / main.swift）
 scripts/package_app.sh            # 打包脚本
 docs/screenshots/                 # 界面预览图
-dist/                             # 构建产物：stonedeck.app 与 stonedeck-v1.4.1-macOS.zip
+dist/                             # 构建产物：stonedeck.app 与 stonedeck-v1.5-macOS.zip
 ```
 
 ## 设计要点
@@ -298,7 +299,7 @@ dist/                             # 构建产物：stonedeck.app 与 stonedeck-v
 - 主页面「炉石卡组」的累计胜率按 `Decks.log` 中的 Blizzard 卡组 ID 匹配历史记录；旧版本只按卡组名记录的战绩，改过名或同名卡组可能无法完全区分。首次读取卡组后需要打一局，对应战绩才会累计到该卡组 ID。
 - 对手的手牌/牌库中只有日志公开或被效果确定的牌才会显示真实牌名（例如莱恩国王、被复制的原牌）；其余仍是「未知卡牌」。被效果放进牌库的隐藏牌只在已知时显示，未公开的部分不会凭空补全。
 - 「全局效果」面板根据日志里的 `START_OF_GAME_KEYWORD`、`AURA` 机制、卡牌文本中的「本局对战 / 整局对战 / 整场对战」、永久英雄技能替换（如「灵魂献祭」）以及复制标签识别；没有这些标签的特殊全局机制或隐藏修改可能识别不到，面板里也不显示概率/预测类信息。疲劳值只在 `FATIGUE` 标签大于 0 后出现，未进入疲劳阶段不显示。
-- 相关卡牌池按卡牌文本推断，支持常见“发现 / 随机获取 / 抽取 + 类型/法术派系/种族/费用/机制/职业”条件；极复杂的动态条件（例如“费用等同于你的剩余法力水晶”“跟班牌”）可能只识别到部分条件或没有结果。标准/狂野/竞技场模式会标出被隐藏的系列外数量。**三套池分别记录在 `format_standard.json` / `format_wild.json` / `format_arena.json`；竞技场当前为 37.0 赛季（2026-10-13 起）：BE、TIME_TRAVEL、TITANS、WILD_WEST、ISLAND_VACATION、CORE、EVENT，`CORE_HIDDEN` 是核心系列储备，不算当前 Core Set。** 可用 `cards/standard_sets.json` / `wild_sets.json` / `arena_sets.json` 分别覆盖。当前没有建模 37.2.2 的单卡禁选/出现率名单，因此极少数被禁用但仍在系列池里的牌可能仍会出现在相关牌列表中。
+- 相关卡牌池按卡牌文本推断，支持常见“发现 / 随机获取 / 抽取 + 类型/法术派系/种族/费用/机制/职业”条件；极复杂的动态条件（例如“费用等同于你的剩余法力水晶”“跟班牌”）可能只识别到部分条件或没有结果。标准/狂野/竞技场模式会标出被隐藏的系列外数量。**三套池分别记录在 `format_standard.json` / `format_wild.json` / `format_arena.json`；竞技场当前为 37.0 赛季（2026-10-13 起）：BE、TIME_TRAVEL、TITANS、WILD_WEST、ISLAND_VACATION、CORE、EVENT，`CORE_HIDDEN` 是核心系列储备，不算当前 Core Set。** 可用 `cards/standard_sets.json` / `wild_sets.json` / `arena_sets.json` 分别覆盖。**37.2.2 竞技场平衡已建模：全局禁选 36 张、职业例外 16 条、降低出现率 2 张；禁选/职业例外会过滤相关牌与奥秘候选，降频只记录不改变候选存在性。** 只按 37.2.2 核对，后续补丁的调整需要更新仓库的 `format_arena.json`。
 - 牌库底是根据“效果文本 + 触发/创建来源”推断的（游戏日志的牌库位置恒为 0）；多数“置于/置入牌库底”的效果可记录，但在牌库内部从顶到底移动、复杂延迟触发或洗牌后重新放置等情况可能不准确；洗牌后会清空牌库底记录。
 - 鼠标悬停联动通过屏幕 OCR 找“大字号的手牌/场面卡牌预览”；如果炉石把预览放在单独的浮窗、预览被遮挡、卡名识别失败或字号低于阈值，可能不会触发或稍有延迟；它只匹配我方当前手牌/场面已有的卡名，并需要屏幕录制权限（与选牌跟随共用同一个授权按钮）。语义联动由卡牌文本推断：费用光环按“所有/你的<类别>牌的法力值消耗增加/减少”解析，共享 token 词条（如淤泥桶）由卡牌数据库的衍生/生成关系近似归组；更复杂的隐藏关系可能识别不到。抽牌渐显由日志里的新手牌实体触发。
 - 屏幕识别功能（选牌跟随 / 悬停联动）需要 macOS 的屏幕录制权限（macOS 26 在系统设置中显示为「屏幕与系统音频录制」；本 App 没有麦克风/系统音频授权请求）。只有点击控制台「授权屏幕录制」按钮才会请求授权，不会每次启动自动弹。授权后若识别仍不可用，请完全退出并重新打开 stonedeck。当前打包脚本优先用本机 Apple Development 证书签名；若环境没有证书会退回 ad-hoc，这时重新打包或复制 App 后 macOS 可能把新二进制视为新 App，需要重新授权一次；请只保留一个 `stonedeck.app`。

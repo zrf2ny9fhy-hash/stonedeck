@@ -373,6 +373,7 @@ final class AppModel: ObservableObject {
     private let decksParser = DecksLogParser()
     private var demoRunner: DemoRunner?
     private var configTimer: Timer?
+    private var formatRefreshTimer: Timer?
     private var recapWorkItem: DispatchWorkItem?
     private var previewWorkItem: DispatchWorkItem?
     private var recentlyDrawnClearWork: DispatchWorkItem?
@@ -439,6 +440,12 @@ final class AppModel: ObservableObject {
             }
             RunLoop.main.add(t, forMode: .common)
             configTimer = t
+            let formatTimer = Timer(timeInterval: 6 * 60 * 60, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.refreshFormatPools(manual: false) }
+            }
+            RunLoop.main.add(formatTimer, forMode: .common)
+            formatRefreshTimer = formatTimer
+            Task { @MainActor [weak self] in self?.refreshFormatPools(manual: false) }
         }
         // 启动时不弹系统权限框，只在控制台显示明确按钮；用户点击后才请求屏幕录制。
         if !preview, followSelectedDeck || highlightHoveredCard, !CGPreflightScreenCaptureAccess() {
@@ -448,6 +455,7 @@ final class AppModel: ObservableObject {
 
     deinit {
         configTimer?.invalidate()
+        formatRefreshTimer?.invalidate()
         recapWorkItem?.cancel()
         previewWorkItem?.cancel()
         recentlyDrawnClearWork?.cancel()
@@ -1647,13 +1655,19 @@ final class AppModel: ObservableObject {
         }.resume()
     }
 
-    /// 分别更新标准 / 狂野 / 竞技场三套环境数据；每个文件独立校验并热替换卡牌库。
+    /// 手动更新标准 / 狂野 / 竞技场三套环境数据。
     func updateFormatPools() {
+        refreshFormatPools(manual: true)
+    }
+
+    /// 启动时及每 6 小时自动检查；三份文件独立校验、独立安装，数据未变化时不重建 CardDB。
+    private func refreshFormatPools(manual: Bool) {
         guard !formatPoolsUpdating else { return }
         formatPoolsUpdating = true
-        formatPoolsMessage = "正在更新标准 / 狂野 / 竞技场环境…"
-        Task { [weak self] in
+        if manual { formatPoolsMessage = "正在更新标准 / 狂野 / 竞技场环境…" }
+        Task { @MainActor [weak self] in
             guard let self else { return }
+            let previousPools = CardDB.shared.info().formatPools
             let session = URLSession(configuration: .ephemeral)
             var success = 0
             var failures: [String] = []
@@ -1673,20 +1687,36 @@ final class AppModel: ObservableObject {
                 }
             }
             session.finishTasksAndInvalidate()
+
+            var changed = false
             if success > 0 {
-                let info = CardDB.shared.reloadFromDisk()
-                self.cardDBInfo = info
-                self.cardDBRevision &+= 1
-                if self.rawSnapshot != nil { self.applyDisplaySnapshot() }
-                CardTooltipController.shared.refreshIfVisible()
+                let newPools = FormatPoolStore.loadPools()
+                changed = newPools != previousPools
+                if changed {
+                    let info = CardDB.shared.reloadFromDisk()
+                    self.cardDBInfo = info
+                    self.cardDBRevision &+= 1
+                    if self.rawSnapshot != nil { self.applyDisplaySnapshot() }
+                    CardTooltipController.shared.refreshIfVisible()
+                }
             }
             self.formatPoolsUpdating = false
-            if failures.isEmpty {
-                self.formatPoolsMessage = "已更新标准 / 狂野 / 竞技场三套环境"
+            if manual {
+                if failures.isEmpty {
+                    self.formatPoolsMessage = changed ? "已更新标准 / 狂野 / 竞技场三套环境" : "环境数据已是最新"
+                } else if success > 0 {
+                    self.formatPoolsMessage = "已更新 \(success)/3 套；失败：\(failures.joined(separator: "；"))"
+                } else {
+                    self.formatPoolsMessage = "更新失败：\(failures.joined(separator: "；"))（保留当前环境数据）"
+                }
+            } else if changed {
+                self.formatPoolsMessage = failures.isEmpty ? "已自动更新标准 / 狂野 / 竞技场环境" : "已自动更新 \(success)/3 套；失败：\(failures.joined(separator: "；"))"
+            } else if failures.isEmpty {
+                self.formatPoolsMessage = "环境数据已是最新（自动检查）"
             } else if success > 0 {
-                self.formatPoolsMessage = "已更新 \(success)/3 套；失败：\(failures.joined(separator: "；"))"
+                self.formatPoolsMessage = "已自动检查；部分失败：\(failures.joined(separator: "；"))"
             } else {
-                self.formatPoolsMessage = "更新失败：\(failures.joined(separator: "；"))（保留当前环境数据）"
+                self.formatPoolsMessage = "自动检查失败：\(failures.joined(separator: "；"))（保留当前环境数据）"
             }
         }
     }

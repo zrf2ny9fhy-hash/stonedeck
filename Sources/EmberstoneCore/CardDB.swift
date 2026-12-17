@@ -472,8 +472,8 @@ public final class CardDB: @unchecked Sendable {
     /// 只收录可收藏、可打出类型、非冒险/战棋专属的卡牌，并按卡名去重。
     /// `standardOnly` / `wildOnly` / `arenaOnly` 分别按三套环境数据筛选。
     public func relatedPool(of cardID: String, standardOnly: Bool = false, arenaOnly: Bool = false, wildOnly: Bool = false) -> RelatedPoolResult {
-        let (byID, sets, wildSets, arenaSets) = lock.withLock {
-            (storage.byID, storage.standardSets, storage.wildSets, storage.arenaSets)
+        let (byID, sets, wildSets, arenaSets, arenaBalance) = lock.withLock {
+            (storage.byID, storage.standardSets, storage.wildSets, storage.arenaSets, storage.info.formatPools.arena.balance)
         }
         guard let source = byID[cardID] else { return RelatedPoolResult(cards: [], hidden: 0) }
         let queries = CardEffectSemantics.discoveryQueries(from: source.plainText)
@@ -495,6 +495,8 @@ public final class CardDB: @unchecked Sendable {
             if standardOnly && !StandardRotation.isStandard(set: card.set, in: sets) { continue }
             if arenaOnly && !ArenaRotation.isArena(set: card.set, in: arenaSets) { continue }
             if wildOnly && !wildSets.contains((card.set ?? "").uppercased()) { continue }
+            if arenaOnly, let arenaBalance,
+               !arenaBalance.isAllowed(cardID: card.id, sourceClasses: sourceClasses) { continue }
             allowedNames.insert(key)
             if let old = chosen[key] {
                 if poolRepresentativeScore(card) > poolRepresentativeScore(old) { chosen[key] = card }
@@ -546,8 +548,8 @@ public final class CardDB: @unchecked Sendable {
     /// 某个职业可用的奥秘牌（用于奥秘助手候选）。
     /// `standardOnly` / `wildOnly` / `arenaOnly` 分别按三套环境数据筛选，按费用、名称排序。
     public func secretCards(for heroClass: HeroClass, standardOnly: Bool = false, arenaOnly: Bool = false, wildOnly: Bool = false) -> [CardInfo] {
-        let (byID, sets, wildSets, arenaSets) = lock.withLock {
-            (storage.byID, storage.standardSets, storage.wildSets, storage.arenaSets)
+        let (byID, sets, wildSets, arenaSets, arenaBalance) = lock.withLock {
+            (storage.byID, storage.standardSets, storage.wildSets, storage.arenaSets, storage.info.formatPools.arena.balance)
         }
         let raw = heroClass.rawValue.uppercased()
         return byID.values.filter { card in
@@ -558,6 +560,8 @@ public final class CardDB: @unchecked Sendable {
             if standardOnly && !StandardRotation.isStandard(set: card.set, in: sets) { return false }
             if arenaOnly && !ArenaRotation.isArena(set: card.set, in: arenaSets) { return false }
             if wildOnly && !wildSets.contains((card.set ?? "").uppercased()) { return false }
+            if arenaOnly, let arenaBalance,
+               !arenaBalance.isAllowed(cardID: card.id, sourceClasses: [raw]) { return false }
             return true
         }.sorted { lhs, rhs in
             let lc = lhs.cost ?? 0, rc = rhs.cost ?? 0
