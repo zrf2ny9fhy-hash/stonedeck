@@ -31,6 +31,13 @@ enum PostGameRankOCR {
         if let position = parsePosition(texts) {
             return Result(position: position, stars: parseStars(texts))
         }
+        // 只凭一个数字 + 金色图案会在竞技场页面上误命中（实测「胜场1」+金色装饰被判成
+        // 青铜1 3★，随后用户一进竞技场就把天梯段位覆盖了）。必须有「段位变化」类文字上下文，
+        // 才允许走图形化数字 fallback。
+        let joined = texts.joined(separator: " ")
+        let hasRankChangeContext = ["段位", "排名", "星数", "升星", "降星", "晋级", "晋升"]
+            .contains(where: { joined.contains($0) })
+        guard hasRankChangeContext else { return nil }
         // 图形化展示：和选牌页一样，用段位数字做锚点，找亮金色已得星 + 徽章颜色。
         for observation in observations {
             guard let text = observation.topCandidates(1).first?.string else { continue }
