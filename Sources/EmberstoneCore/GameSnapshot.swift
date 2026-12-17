@@ -367,6 +367,10 @@ public struct GameSnapshot: Equatable, Sendable {
     public let burnedCards: [CardLossInfo]
     /// 被卡牌效果直接撕掉/摧毁的牌库牌。
     public let tornCards: [CardLossInfo]
+    /// F3：换牌 / 发现 / 其他选择的本地记录（未知牌保持 nil，不猜）。
+    public let choiceRecords: [ChoiceRecord]
+    /// 双方手牌打出的顺序、费用和卡牌 ID；供「上一张牌」动态关联使用。
+    public let playEvents: [PlayEvent]
     /// 对手卡组的原型推测（证据不足 / 模式不支持时为 nil）
     public var opponentDeckGuess: OpponentDeckGuess? = nil
     /// 我方 / 对手的紧凑计数器条（疲劳、尸体、法强、墓地等；没有内容时为空）
@@ -377,6 +381,13 @@ public struct GameSnapshot: Equatable, Sendable {
     public var opponentPeaks: PlayerPeaks = .zero
     /// 对手有未揭晓奥秘时的可能候选（候选，非确切答案）
     public var secretCandidates: [SecretCandidate] = []
+
+    /// A10：只暴露本地玩家已分类为发现、且确实做出了选择（超时不算）的记录。
+    public var discoverRecords: [ChoiceRecord] {
+        choiceRecords.filter {
+            $0.playerIsLocal == true && $0.kind == .discover && !$0.chosenEntityIDs.isEmpty
+        }
+    }
 
     public var remainingCount: Int { remainingDeck.reduce(0) { $0 + $1.count } }
     public var generatedCount: Int { generatedInDeck.reduce(0) { $0 + $1.count } }
@@ -755,6 +766,7 @@ public enum GameSnapshotBuilder {
         let oppSnap = makePlayerSnapshot(entity: opponentEntity, isLocal: false, hero: opponentHero, state: state, cardDB: cardDB, handCount: countHandEntities(ownerID: oppID, state: state), turn: turn)
 
         let result = resolveResult(local: localEntity, opponent: opponentEntity, phase: phase)
+        let choiceRecords = makeChoiceRecords(state: state, localID: localID, cardDB: cardDB)
 
         // 对手卡组原型推测（只在内置/覆盖原型表里有数据时生效；证据不足时自动为 nil）
         let deckGuess: OpponentDeckGuess? = {
@@ -817,6 +829,8 @@ public enum GameSnapshotBuilder {
             copyEvents: copyEvents,
             burnedCards: burnedCards,
             tornCards: tornCards,
+            choiceRecords: choiceRecords,
+            playEvents: state.playEvents,
             opponentDeckGuess: deckGuess,
             localCounters: localCounters,
             opponentCounters: opponentCounters,
@@ -891,6 +905,76 @@ public enum GameSnapshotBuilder {
         if op == "WON" { return .loss }
         if op == "TIED" { return .tie }
         return .unknown
+    }
+
+    /// F3/A10：用当前实体状态补齐隐藏选项和选择结果，并把 GENERAL + 发现来源识别为发现。
+    private static func makeChoiceRecords(state: GameLogState, localID: Int, cardDB: CardDB) -> [ChoiceRecord] {
+        state.choiceRecords.map { raw in
+            var choice = raw
+            if (choice.sourceCardID ?? "").isEmpty,
+               let sourceID = choice.sourceEntityID,
+               let source = state.entities[sourceID],
+               let cardID = state.effectiveCardID(for: source), !cardID.isEmpty {
+                choice.sourceCardID = cardID
+            }
+            if choice.playerEntityID == nil,
+               let sourceID = choice.sourceEntityID,
+               let source = state.entities[sourceID],
+               let ctrl = source.controllerRaw,
+               let player = state.playerEntity(forControllerRaw: ctrl) {
+                choice.playerEntityID = player.id
+            }
+            if choice.playerEntityID == nil,
+               let first = choice.options.first,
+               let option = state.entities[first.entityID],
+               let ctrl = option.controllerRaw,
+               let player = state.playerEntity(forControllerRaw: ctrl) {
+                choice.playerEntityID = player.id
+            }
+            choice.playerIsLocal = choice.playerEntityID.map { $0 == localID }
+
+            for i in choice.options.indices {
+                let entityID = choice.options[i].entityID
+                if let entity = state.entities[entityID],
+                   let cardID = state.effectiveCardID(for: entity), !cardID.isEmpty {
+                    choice.options[i].cardID = cardID
+                    choice.options[i].name = cardDB.displayName(for: cardID)
+                } else if let cardID = choice.options[i].cardID, !cardID.isEmpty {
+                    choice.options[i].name = cardDB.displayName(for: cardID)
+                }
+            }
+            let resolvedChosen = choice.chosenEntityIDs.compactMap { entityID -> String? in
+                guard let entity = state.entities[entityID],
+                      let cardID = state.effectiveCardID(for: entity), !cardID.isEmpty else { return nil }
+                return cardID
+            }
+            if !resolvedChosen.isEmpty {
+                choice.chosenCardIDs = resolvedChosen
+            }
+            choice.kind = classifyChoice(choice, cardDB: cardDB)
+            if choice.gameID.isEmpty {
+                choice.gameID = state.gameCreatedToken ?? ""
+            }
+            return choice
+        }
+        .sorted { $0.choiceID < $1.choiceID }
+    }
+
+    private static func classifyChoice(_ choice: ChoiceRecord, cardDB: CardDB) -> ChoiceKind {
+        let raw = (choice.rawType ?? "").uppercased()
+        if raw.contains("MULLIGAN") { return .mulligan }
+        if raw.contains("CHOOSE_ONE") || raw.contains("CHOOSEONE") { return .chooseOne }
+        if raw == "GENERAL" || raw == "UNKNOWN" || raw.isEmpty {
+            if let sourceCardID = choice.sourceCardID,
+               let info = cardDB.card(id: sourceCardID) {
+                let text = info.plainText.lowercased()
+                if text.contains("发现") || text.contains("discover") {
+                    return .discover
+                }
+            }
+            if raw == "GENERAL" { return .general }
+        }
+        return choice.kind
     }
 
     private static func heroEntity(for player: Entity, state: GameLogState) -> Entity? {

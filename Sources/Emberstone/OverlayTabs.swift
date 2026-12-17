@@ -29,6 +29,8 @@ struct TrackerRowModel: Identifiable {
     var tileColors: [Color]? = nil
     /// 刚抽到/进入手牌的牌：做短时间渐显。
     var isFresh: Bool = false
+    /// 动态「上一张…牌」关联命中时的徽章（例如宠物鹦鹉 → 上一张 1 费牌）。
+    var linkBadge: String? = nil
     /// 当前鼠标悬停在游戏里的卡牌：匹配行高亮，其余行压暗。
     var highlighted: Bool = false
     var dimmed: Bool = false
@@ -300,6 +302,17 @@ struct TrackerRowView: View {
                         .padding(.leading, 4)
                         .fixedSize()
                 }
+                if let linkBadge = row.linkBadge {
+                    Text(linkBadge)
+                        .font(.system(size: 8.5, weight: .heavy))
+                        .foregroundStyle(Palette.gold)
+                        .padding(.horizontal, 3)
+                        .frame(height: 13)
+                        .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.gold.opacity(0.20)))
+                        .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.gold.opacity(0.55), lineWidth: 0.7))
+                        .padding(.leading, 3)
+                        .fixedSize()
+                }
                 Spacer(minLength: 3)
                 if let trailing = row.trailing {
                     Text(trailing)
@@ -482,13 +495,43 @@ enum TrackerRows {
             ? localSections(snapshot, recentHandIDs: recentHandIDs)
             : opponentSections(snapshot, manuallyExcludedSecretCardIDs: manuallyExcludedSecretCardIDs)
         guard let linkSource, !linkSource.cardID.isEmpty else { return base }
-        return decorate(base, source: linkSource)
+        let decorated = decorate(base, source: linkSource, snapshot: snapshot)
+        let dynamicCardID = DynamicCardLink.referencedCardID(
+            sourceCardID: linkSource.cardID,
+            sourceIsLocal: linkSource.side == .local,
+            playEvents: snapshot.playEvents,
+            localPlayerID: snapshot.local.id,
+            opponentPlayerID: snapshot.opponent.id,
+            cardDB: CardDB.shared
+        )
+        guard let dynamicCardID, linkSource.side == side,
+              !decorated.contains(where: { section in
+                  section.rows.contains(where: { $0.cardID == dynamicCardID })
+              }) else { return decorated }
+        let info = CardDB.shared.card(id: dynamicCardID)
+        let row = TrackerRowModel(
+            id: "dynamic-link-\(dynamicCardID)",
+            cost: info?.cost ?? 0,
+            cardID: dynamicCardID,
+            name: CardDB.shared.displayName(for: dynamicCardID),
+            count: 1,
+            tooltip: cardTooltip(
+                name: CardDB.shared.displayName(for: dynamicCardID),
+                cost: info?.cost,
+                rarity: info?.rarity,
+                text: info?.text
+            ),
+            linkBadge: "关联"
+        )
+        return decorated + [TrackerSectionData(id: "dynamic-link", title: "关联牌", count: 1, rows: [row])]
     }
 
     /// 记牌器联动分两类：
     /// 1) 来源牌的文本是“所有/你的<类别>牌的法力值消耗增加/减少”这类费用光环：单向高亮牌库中对应的牌；
     /// 2) 共享 token 词条（如“淤泥桶”）的牌：双向互相高亮，任意区域都有效。
-    private static func decorate(_ sections: [TrackerSectionData], source: TrackerLinkSource) -> [TrackerSectionData] {
+    private static func decorate(
+        _ sections: [TrackerSectionData], source: TrackerLinkSource, snapshot: GameSnapshot
+    ) -> [TrackerSectionData] {
         let db = CardDB.shared
         let sourceName = source.name.map { DeckSelectionMatch.normalize($0) } ?? ""
         let sourceCard = db.card(id: source.cardID)
@@ -497,6 +540,14 @@ enum TrackerRows {
         let oneWayLinks = source.isActiveEffectSource
             ? CardEffectSemantics.costModifierLinks(from: sourceCard?.plainText ?? "")
             : []
+        let dynamicCardID = DynamicCardLink.referencedCardID(
+            sourceCardID: source.cardID,
+            sourceIsLocal: source.side == .local,
+            playEvents: snapshot.playEvents,
+            localPlayerID: snapshot.local.id,
+            opponentPlayerID: snapshot.opponent.id,
+            cardDB: db
+        )
 
         return sections.map { section in
             let sectionSide: TrackerSide = section.id.hasPrefix("opp-") ? .opponent : .local
@@ -508,6 +559,8 @@ enum TrackerRows {
                     || (!sourceName.isEmpty && rowName == sourceName)
                 let sharedKeyword = (row.cardID.map { groupIDs.contains($0) } ?? false)
                     || groupNames.contains(rowName)
+                let isDynamicLink = sectionSide == source.side
+                    && dynamicCardID != nil && row.cardID == dynamicCardID
                 var oneWay = false
                 if !sameCard, !sharedKeyword, isDeckSection,
                    let rowCard = row.cardID.flatMap({ db.card(id: $0) }) {
@@ -522,10 +575,13 @@ enum TrackerRows {
                             && CardEffectSemantics.matches(rowCard, query: link.query, sourceClasses: [])
                     }
                 }
-                if sameCard || sharedKeyword || oneWay {
+                if sameCard || sharedKeyword || oneWay || isDynamicLink {
                     copy.highlighted = true
                 } else {
                     copy.dimmed = true
+                }
+                if isDynamicLink {
+                    copy.linkBadge = "关联"
                 }
                 return copy
             }

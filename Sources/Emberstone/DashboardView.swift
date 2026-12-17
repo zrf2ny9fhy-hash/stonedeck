@@ -35,6 +35,9 @@ struct DashboardView: View {
                         VStack(spacing: 14) {
                             OverlayControlCard(model: model)
                             CardDatabaseCard(model: model)
+                            if model.history.contains(where: { $0.playMode == .arena }) {
+                                ArenaRunsCard(model: model)
+                            }
                             HistoryCard(model: model)
                         }
                         .frame(width: 330)
@@ -775,6 +778,63 @@ struct OverlayControlCard: View {
                         .font(.system(size: 11))
                         .foregroundStyle(Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Arena runs card（C19.1）
+
+struct ArenaRunsCard: View {
+    @ObservedObject var model: AppModel
+
+    private var runs: [ArenaRun] {
+        ArenaRunBuilder.build(from: model.history)
+    }
+
+    var body: some View {
+        CardShell(
+            "竞技场战绩",
+            icon: "trophy.fill",
+            trailing: {
+                Text("\(runs.count) 轮 · 按套牌 ID 推断")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Palette.textTertiary)
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 7) {
+                Text("每轮按竞技场套牌分组；3 负或 12 胜后开始下一轮。记录为本地推断，不冒充官方 run ID。")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Palette.textTertiary)
+                    .lineSpacing(1)
+                ForEach(runs.prefix(8)) { run in
+                    HStack(spacing: 8) {
+                        ClassBadge(heroClass: run.heroClass, size: 22)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 5) {
+                                Text("\(run.heroClass.displayName)（\(run.recordText)）")
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .foregroundStyle(Palette.textPrimary)
+                                Text(run.isClosed ? "已结束" : "当前")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(run.isClosed ? Palette.textTertiary : Palette.green)
+                                    .padding(.horizontal, 4)
+                                    .frame(height: 15)
+                                    .background(RoundedRectangle(cornerRadius: 3).fill((run.isClosed ? Palette.textTertiary : Palette.green).opacity(0.12)))
+                                Spacer(minLength: 0)
+                            }
+                            Text("\(run.deckName) · 胜率 \(run.winRateText) · \(formatDateTime(run.endedAt))")
+                                .font(.system(size: 10))
+                                .foregroundStyle(Palette.textSecondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.72)
+                        }
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x161F2E)))
+                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x243046), lineWidth: 1))
                 }
             }
         }

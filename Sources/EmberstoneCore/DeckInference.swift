@@ -136,6 +136,8 @@ extension GameSnapshot {
             copyEvents: copyEvents,
             burnedCards: burnedCards,
             tornCards: tornCards,
+            choiceRecords: choiceRecords,
+            playEvents: playEvents,
             opponentDeckGuess: opponentDeckGuess,
             localCounters: localCounters,
             opponentCounters: opponentCounters,

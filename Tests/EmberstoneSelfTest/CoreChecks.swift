@@ -653,6 +653,215 @@ enum CoreChecks {
         expect(decoded.matches == [new])
     }
 
+    /// F3/A10：换牌保留、GENERAL 来源分类、隐藏选项和已选牌 ID 的延后补齐。
+    static func choiceRecordsAndDiscoverClassification() throws {
+        func power(_ payload: String) -> String {
+            "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)"
+        }
+        func entityChoices(_ payload: String) -> String {
+            "D 12:00:00.000 GameState.DebugPrintEntityChoices() - \(payload)"
+        }
+        func sendChoices(_ payload: String) -> String {
+            "D 12:00:00.000 GameState.SendChoices() - \(payload)"
+        }
+        func chosen(_ payload: String) -> String {
+            "D 12:00:00.000 GameState.DebugPrintEntitiesChosen() - \(payload)"
+        }
+
+        let parser = PowerLogParser()
+        parser.setPreferredLocalAccount(hi: 1, lo: 20)
+        let lines = [
+            power("CREATE_GAME"),
+            power("    GameEntity EntityID=1"),
+            power("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=20]"),
+            power("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=10]"),
+            power("FULL_ENTITY - Creating ID=31 CardID=BE_298"),
+            power("    tag=ZONE value=PLAY"),
+            power("    tag=CONTROLLER value=1"),
+            power("    tag=CARDTYPE value=MINION"),
+            power("FULL_ENTITY - Creating ID=65 CardID=TTN_081"),
+            power("    tag=ZONE value=HAND"),
+            power("    tag=CONTROLLER value=1"),
+            power("FULL_ENTITY - Creating ID=66 CardID=CORE_CS2_029"),
+            power("    tag=ZONE value=HAND"),
+            power("    tag=CONTROLLER value=1"),
+            power("FULL_ENTITY - Creating ID=67 CardID=CORE_EX1_008"),
+            power("    tag=ZONE value=HAND"),
+            power("    tag=CONTROLLER value=1"),
+            power("FULL_ENTITY - Creating ID=86 CardID="),
+            power("    tag=ZONE value=SETASIDE"),
+            power("    tag=CONTROLLER value=1"),
+            power("FULL_ENTITY - Creating ID=87 CardID="),
+            power("    tag=ZONE value=SETASIDE"),
+            power("    tag=CONTROLLER value=1"),
+            power("FULL_ENTITY - Creating ID=88 CardID="),
+            power("    tag=ZONE value=SETASIDE"),
+            power("    tag=CONTROLLER value=1"),
+
+            entityChoices("id=1 Player=UNKNOWN HUMAN PLAYER TaskList=5 ChoiceType=MULLIGAN CountMin=0 CountMax=3"),
+            entityChoices("Source=GameEntity"),
+            entityChoices("Entities[0]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=65 zone=DECK zonePos=0 cardId= player=1]"),
+            entityChoices("Entities[1]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=66 zone=DECK zonePos=0 cardId= player=1]"),
+            sendChoices("id=1 ChoiceType=MULLIGAN"),
+            sendChoices("m_chosenEntities[0]=[entityName=颤地觉醒 id=65 zone=HAND zonePos=1 cardId=TTN_081 player=1]"),
+            chosen("id=1 Player=UNKNOWN HUMAN PLAYER EntitiesCount=1"),
+            chosen("Entities[0]=[entityName=颤地觉醒 id=65 zone=HAND zonePos=1 cardId=TTN_081 player=1]"),
+
+            entityChoices("id=2 Player=UNKNOWN HUMAN PLAYER TaskList=6 ChoiceType=GENERAL CountMin=1 CountMax=1"),
+            entityChoices("Source=[entityName=洞见之子 id=31 zone=PLAY zonePos=1 cardId=BE_298 player=1]"),
+            entityChoices("Entities[0]=[entityName=颤地觉醒 id=65 zone=HAND zonePos=1 cardId=TTN_081 player=1]"),
+            entityChoices("Entities[1]=[entityName=火球术 id=66 zone=HAND zonePos=2 cardId=CORE_CS2_029 player=1]"),
+            entityChoices("Entities[2]=[entityName=银色侍从 id=67 zone=HAND zonePos=3 cardId=CORE_EX1_008 player=1]"),
+            chosen("id=2 Player=UNKNOWN HUMAN PLAYER EntitiesCount=1"),
+            chosen("Entities[0]=[entityName=火球术 id=66 zone=HAND zonePos=2 cardId=CORE_CS2_029 player=1]"),
+
+            entityChoices("id=3 Player=UNKNOWN HUMAN PLAYER TaskList=7 ChoiceType=GENERAL CountMin=1 CountMax=1"),
+            entityChoices("Source=[entityName=火球术 id=66 zone=HAND zonePos=2 cardId=CORE_CS2_029 player=1]"),
+            entityChoices("Entities[0]=[entityName=颤地觉醒 id=65 zone=HAND zonePos=1 cardId=TTN_081 player=1]"),
+            chosen("id=3 Player=UNKNOWN HUMAN PLAYER EntitiesCount=1"),
+            chosen("Entities[0]=[entityName=颤地觉醒 id=65 zone=HAND zonePos=1 cardId=TTN_081 player=1]"),
+
+            entityChoices("id=4 Player=UNKNOWN HUMAN PLAYER TaskList=8 ChoiceType=GENERAL CountMin=1 CountMax=1"),
+            entityChoices("Source=[entityName=洞见之子 id=31 zone=PLAY zonePos=1 cardId=BE_298 player=1]"),
+            entityChoices("Entities[0]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=86 zone=SETASIDE zonePos=0 cardId= player=1]"),
+            entityChoices("Entities[1]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=87 zone=SETASIDE zonePos=0 cardId= player=1]"),
+            entityChoices("Entities[2]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=88 zone=SETASIDE zonePos=0 cardId= player=1]"),
+            chosen("id=4 Player=UNKNOWN HUMAN PLAYER EntitiesCount=1"),
+            chosen("Entities[0]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=88 zone=SETASIDE zonePos=0 cardId= player=1]"),
+
+            entityChoices("id=5 Player=UNKNOWN HUMAN PLAYER TaskList=9 ChoiceType=GENERAL CountMin=1 CountMax=1"),
+            entityChoices("Source=[entityName=洞见之子 id=31 zone=PLAY zonePos=1 cardId=BE_298 player=1]"),
+            entityChoices("Entities[0]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=86 zone=SETASIDE zonePos=0 cardId= player=1]"),
+        ]
+        parser.feed(lines)
+        guard let snap = parser.snapshot() else { fail("选择日志应生成快照"); return }
+        let mulligan = snap.choiceRecords.first { $0.choiceID == 1 }
+        expect(mulligan?.kind == .mulligan)
+        expect(mulligan?.options.count == 2)
+        expect(mulligan?.chosenEntityIDs == [65])
+        expect(mulligan?.chosenCardIDs == ["TTN_081"])
+        expect(mulligan?.playerIsLocal == true)
+
+        let discover = snap.choiceRecords.first { $0.choiceID == 2 }
+        expect(discover?.kind == .discover)
+        expect(discover?.sourceCardID == "BE_298")
+        expect(discover?.options.count == 3)
+        expect(discover?.chosenCardIDs == ["CORE_CS2_029"])
+
+        let general = snap.choiceRecords.first { $0.choiceID == 3 }
+        expect(general?.kind == .general)
+        expect(!snap.discoverRecords.contains { $0.choiceID == 3 })
+
+        let hidden = snap.choiceRecords.first { $0.choiceID == 4 }
+        expect(hidden?.kind == .discover)
+        expect(hidden?.options.allSatisfy { $0.cardID == nil } == true)
+        expect(hidden?.chosenCardIDs.isEmpty == true)
+        expect(hidden?.chosenEntityIDs == [88])
+
+        let unresolved = snap.choiceRecords.first { $0.choiceID == 5 }
+        expect(unresolved?.isResolved == false)
+        expect(snap.discoverRecords.map(\.choiceID) == [2, 4])
+    }
+
+    /// C19.1：竞技场按套牌轮次汇总，满 3 负切分，示例 5-3 与 62.5% 胜率。
+    static func arenaRunAggregation() {
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let results = ["win", "win", "win", "win", "loss", "win", "loss", "loss", "win"]
+        let records = results.enumerated().map { index, result in
+            MatchRecord(
+                date: base.addingTimeInterval(Double(index) * 60),
+                deckName: "猎人卡组", heroClassRaw: "HUNTER", opponentClassRaw: "MAGE",
+                resultRaw: result, turns: 12, modeRaw: "arena",
+                deckKey: "blizzard:arena-test", gameID: "arena-\(index)"
+            )
+        } + [
+            MatchRecord(
+                date: base.addingTimeInterval(1_000), deckName: "标准卡组",
+                heroClassRaw: "MAGE", opponentClassRaw: "WARRIOR", resultRaw: "win",
+                turns: 10, modeRaw: "standard", gameID: "standard-1"
+            )
+        ]
+        let runs = ArenaRunBuilder.build(from: records)
+        expect(runs.count == 2)
+        let completed = runs.first { $0.gameCount == 8 }
+        expect(completed?.wins == 5)
+        expect(completed?.losses == 3)
+        expect(completed?.recordText == "5-3")
+        expect(completed?.winRateText == "62.5%")
+        expect(completed?.isClosed == true)
+        expect(runs.first?.recordText == "1-0")
+        expect(runs.allSatisfy { $0.heroClassRaw == "HUNTER" })
+    }
+
+    /// 动态「上一张…牌」关联：费用、类型、亡语、另一职业、对手和紧邻上一张。
+    static func dynamicCardLinksForPreviousCards() {
+        let db = CardDB.shared
+        let localID = 2, opponentID = 3
+        let localEvents = [
+            PlayEvent(entityID: 101, playerEntityID: localID, turn: 1, cost: 3, cardID: "CORE_EX1_007"),
+            PlayEvent(entityID: 102, playerEntityID: localID, turn: 2, cost: 4, cardID: "CORE_CS2_029"),
+            PlayEvent(entityID: 103, playerEntityID: localID, turn: 3, cost: 1, cardID: "CORE_EX1_008"),
+            PlayEvent(entityID: 104, playerEntityID: localID, turn: 4, cost: 6, cardID: "CORE_EX1_534"),
+        ]
+        let opponentEvents = [
+            PlayEvent(entityID: 201, playerEntityID: opponentID, turn: 1, cost: 1, cardID: "CORE_EX1_008"),
+            PlayEvent(entityID: 202, playerEntityID: opponentID, turn: 2, cost: 4, cardID: "CORE_CS2_029"),
+            PlayEvent(entityID: 203, playerEntityID: opponentID, turn: 3, cost: 6, cardID: "CORE_EX1_534"),
+        ]
+        let events = localEvents + opponentEvents
+        func link(_ source: String, local: Bool = true, events: [PlayEvent] = events) -> String? {
+            DynamicCardLink.referencedCardID(
+                sourceCardID: source, sourceIsLocal: local, playEvents: events,
+                localPlayerID: localID, opponentPlayerID: opponentID, cardDB: db
+            )
+        }
+
+        expect(link("VAC_961") == "CORE_EX1_008", "宠物鹦鹉 → 上一张自己使用的 1 费牌")
+        expect(link("BOT_434") == "CORE_EX1_534", "软泥教授 → 上一张随从牌")
+        expect(link("THD_039hp") == "CORE_EX1_534", "再次崛起 → 上一张亡语随从牌")
+        expect(link("CATA_616") == "CORE_EX1_534", "戈隆巨人 → 紧邻上一张牌")
+        expect(link("EDR_812") == "CORE_EX1_534", "畸怪符文剑 → 紧邻上一张牌")
+        expect(link("VAC_333") == "CORE_EX1_534", "蓄谋诈骗犯 → 上一张另一职业牌")
+        expect(link("ETC_742") == nil, "摇滚巨石只承认紧邻上一张牌为 1 费")
+        expect(link("CORE_CS3_005") == "CORE_EX1_534", "范妮莎 → 对手上一张牌")
+        expect(link("TTN_859") == "CORE_EX1_534", "命运切分者 → 对手上一张牌")
+        expect(link("DINO_407") == "CORE_EX1_534", "晶化镜甲龙 → 对手上一张随从牌")
+        expect(link("RLK_608") == "CORE_CS2_029", "巨盾卫士 → 对手上一张法术牌")
+
+        let withLastOneCost = localEvents + [PlayEvent(
+            entityID: 105, playerEntityID: localID, turn: 5, cost: 1, cardID: "TTN_081"
+        )]
+        expect(link("ETC_742", events: withLastOneCost) == "TTN_081")
+        expect(link("VAC_961", events: withLastOneCost) == "TTN_081")
+
+        // 打出费用由日志事件捕获，而不是只看卡牌数据库的原始费用。
+        let parser = PowerLogParser()
+        parser.setPreferredLocalAccount(hi: 1, lo: 20)
+        func line(_ payload: String) -> String {
+            "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)"
+        }
+        parser.feed([
+            line("CREATE_GAME"),
+            line("    GameEntity EntityID=1"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=20]"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=10]"),
+            line("FULL_ENTITY - Creating ID=100 CardID=CORE_EX1_008"),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=COST value=1"),
+            line("TAG_CHANGE Entity=100 tag=ZONE value=PLAY"),
+        ])
+        guard let snap = parser.snapshot() else { fail("费用捕获日志应生成快照"); return }
+        expect(snap.playEvents.count == 1)
+        expect(snap.playEvents.first?.cost == 1)
+        expect(snap.playEvents.first?.cardID == "CORE_EX1_008")
+        expect(DynamicCardLink.referencedCardID(
+            sourceCardID: "VAC_961", sourceIsLocal: true,
+            playEvents: snap.playEvents, localPlayerID: snap.local.id,
+            opponentPlayerID: snap.opponent.id, cardDB: db
+        ) == "CORE_EX1_008")
+    }
+
     /// 快照层：对战开始时→对手牌库已知牌、复制事件、全局效果、对手已知手牌。
     static func snapshotTracksEffectsAndKnownDeck() throws {
         func line(_ payload: String) -> String {
@@ -2456,6 +2665,14 @@ extension CoreChecks {
         print("REAL LOG MODE: \(final.mode.displayName) (gameType=\(parser.game.gameTypeRaw ?? "nil") format=\(parser.game.formatTypeRaw ?? "nil") build=\(parser.game.buildNumberRaw ?? "nil"))")
         print("REAL LOG REVEALED INITIAL DECK: \(final.localInitialDeckRevealed.values.reduce(0, +)) 张 / \(final.localInitialDeckRevealed.count) 种 \(final.localInitialDeckRevealed.map { "\(CardDB.shared.displayName(for: $0.key))x\($0.value)" }.sorted())")
         print("REAL LOG GLOBAL: \(final.globalEffects.map { "\($0.name) [\($0.kind.rawValue)] source=\($0.sourceName ?? "-")" })")
+        if let target = DynamicCardLink.referencedCardID(
+            sourceCardID: "VAC_961", sourceIsLocal: true,
+            playEvents: final.playEvents, localPlayerID: final.local.id,
+            opponentPlayerID: final.opponent.id, cardDB: CardDB.shared
+        ) {
+            print("REAL LOG DYNAMIC: 宠物鹦鹉 → \(CardDB.shared.displayName(for: target))")
+        }
+        print("REAL LOG CHOICES: \(final.choiceRecords.map { "\($0.choiceID):\($0.kind.rawValue) opts=\($0.options.count) chosen=\($0.chosenCardIDs)" }) discoveries=\(final.discoverRecords.count)")
         if ProcessInfo.processInfo.environment["EMBER_DEBUG_COMPLETE"] != nil {
             let decksPath = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Application Support/Emberstone/decks.json")
             if let data = try? Data(contentsOf: URL(fileURLWithPath: decksPath)),

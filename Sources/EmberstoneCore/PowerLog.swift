@@ -82,10 +82,21 @@ public final class Entity {
     }
 }
 
-public struct PlayEvent: Sendable {
+public struct PlayEvent: Sendable, Equatable, Hashable {
     public let entityID: Int
     public let playerEntityID: Int
     public let turn: Int
+    /// 打出瞬间的法力值消耗与卡牌 ID，供「上一张…牌」动态关联使用。
+    public let cost: Int?
+    public let cardID: String?
+
+    public init(entityID: Int, playerEntityID: Int, turn: Int, cost: Int? = nil, cardID: String? = nil) {
+        self.entityID = entityID
+        self.playerEntityID = playerEntityID
+        self.turn = turn
+        self.cost = cost
+        self.cardID = cardID
+    }
 }
 
 /// 随从/地标进入战场的时序；`fromHand` 区分从手牌打出还是召唤/衍生。
@@ -139,6 +150,8 @@ public final class GameLogState {
     /// 从牌库进入墓地/被移除的牌（撕牌候选）；爆牌会另外进入 `burnedRemovalEvents`。
     public var cardRemovalEvents: [CardRemovalEvent] = []
     public var burnedRemovalEvents: [CardRemovalEvent] = []
+    /// F3：换牌 / 发现 / 其他选择的本地记录；快照层负责补齐隐藏牌 ID 和分类。
+    public var choiceRecords: [ChoiceRecord] = []
     public var burnedEntityIDs: Set<Int> = []
     public var nextCardRemovalSequence = 0
     /// 实体 ID → 玩家名（由抉择日志中的 Player=[...] 解析得到）
@@ -333,6 +346,9 @@ public final class PowerLogParser {
     private var sessionDayOffset = 0
     private var lastLogSeconds: Double?
     private var currentLineDate: Date?
+    private var choiceRecordIndexByID: [Int: Int] = [:]
+    private var activeChoiceID: Int?
+    private var activeResolvedChoiceID: Int?
     /// 正在读取的 `META_DATA - Meta=BURNED_CARD` 的 Info 行。
     private var pendingBurnInfoCount = 0
     private var pendingBurnEntityIDs: [Int] = []
@@ -362,6 +378,9 @@ public final class PowerLogParser {
         linesProcessed = 0
         sawGameStatePower = false
         pendingChoicePlayerName = nil
+        choiceRecordIndexByID.removeAll()
+        activeChoiceID = nil
+        activeResolvedChoiceID = nil
         blockStack.removeAll()
     }
 
@@ -392,6 +411,9 @@ public final class PowerLogParser {
         guard loggerPart.contains("GameState.") || loggerPart.contains("PowerTaskList.") || loggerPart.contains("DebugPrintPower") else { return }
         let isGSPower = loggerPart.contains("GameState.") && loggerPart.contains("DebugPrintPower()")
         let isPTLPower = loggerPart.contains("PowerTaskList.") && loggerPart.contains("DebugPrintPower()")
+        let isEntityChoicesLog = loggerPart.contains("DebugPrintEntityChoices()")
+        let isSendChoicesLog = loggerPart.contains("SendChoices()")
+        let isEntitiesChosenLog = loggerPart.contains("DebugPrintEntitiesChosen()")
         if isPTLPower && sawGameStatePower { return }
         if isGSPower { sawGameStatePower = true }
         let payload = line[marker.upperBound...].trimmingCharacters(in: .whitespaces)
@@ -408,6 +430,13 @@ public final class PowerLogParser {
             lastLogSeconds = seconds
         }
         process(payload)
+        if isEntityChoicesLog {
+            handleChoiceLog(payload, kind: .entityChoices)
+        } else if isSendChoicesLog {
+            handleChoiceLog(payload, kind: .sendChoices)
+        } else if isEntitiesChosenLog {
+            handleChoiceLog(payload, kind: .entitiesChosen)
+        }
         if let date = currentLineDate {
             game.lastEventAt = date
             if game.gameCreatedToken != nil, game.gameStartedAt == nil {
@@ -563,6 +592,9 @@ public final class PowerLogParser {
         nameToPlayer = [:]
         pendingNameTags = [:]
         isSetupComplete = false
+        choiceRecordIndexByID.removeAll()
+        activeChoiceID = nil
+        activeResolvedChoiceID = nil
         blockStack.removeAll()
     }
 
@@ -822,6 +854,182 @@ public final class PowerLogParser {
         }
     }
 
+    // MARK: - F3 ChoiceRecord（独立于本地身份推断）
+
+    private enum ChoiceLogKind {
+        case entityChoices
+        case sendChoices
+        case entitiesChosen
+    }
+
+    private func handleChoiceLog(_ payload: String, kind: ChoiceLogKind) {
+        switch kind {
+        case .entityChoices:
+            if payload.hasPrefix("id=") {
+                handleEntityChoicesHeader(payload)
+            } else if payload.hasPrefix("Source=") {
+                handleChoiceSource(payload)
+            } else if payload.hasPrefix("Entities[") {
+                handleChoiceOption(payload)
+            }
+        case .sendChoices:
+            if payload.hasPrefix("id=") {
+                handleChoiceResolutionHeader(payload)
+            } else if payload.contains("m_chosenEntities[") {
+                handleChosenEntity(payload)
+            }
+        case .entitiesChosen:
+            if payload.hasPrefix("id=") {
+                handleChoiceResolutionHeader(payload)
+            } else if payload.hasPrefix("Entities[") {
+                handleChosenEntity(payload)
+            }
+        }
+    }
+
+    private func handleEntityChoicesHeader(_ payload: String) {
+        guard let choiceID = PowerLogParser.intValue(after: "id=", in: payload),
+              payload.contains("ChoiceType=") else { return }
+        activeChoiceID = choiceID
+        activeResolvedChoiceID = nil
+        guard choiceRecordIndexByID[choiceID] == nil else { return }
+        let rawType = PowerLogParser.choiceTypeToken(payload)
+        let playerID = choicePlayerEntityID(in: payload)
+        let record = ChoiceRecord(
+            gameID: game.gameCreatedToken ?? "",
+            choiceID: choiceID,
+            playerEntityID: playerID,
+            rawType: rawType,
+            kind: PowerLogParser.initialChoiceKind(rawType),
+            turn: game.currentTurn,
+            startedAt: currentLineDate
+        )
+        choiceRecordIndexByID[choiceID] = game.choiceRecords.count
+        game.choiceRecords.append(record)
+    }
+
+    private func choicePlayerEntityID(in payload: String) -> Int? {
+        let refs = PowerLogParser.playerReferences(in: payload)
+        if let first = refs.first {
+            registerPlayerName(first.name, entityID: first.id)
+            return first.id
+        }
+        guard let range = payload.range(of: "Player=") else { return nil }
+        var name = String(payload[range.upperBound...])
+        for stop in [" TaskList=", " EntitiesCount=", " ChoiceType=", " CountMin="] {
+            if let sr = name.range(of: stop) { name = String(name[..<sr.lowerBound]) }
+        }
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty ? nil : nameToPlayer[trimmed]
+    }
+
+    private func handleChoiceSource(_ payload: String) {
+        guard let choiceID = activeChoiceID,
+              let idx = choiceRecordIndexByID[choiceID] else { return }
+        let value = payload.dropFirst("Source=".count).trimmingCharacters(in: .whitespaces)
+        if value == "GameEntity" {
+            game.choiceRecords[idx].sourceEntityID = game.gameEntityID
+            return
+        }
+        guard let bracket = PowerLogParser.choiceValueBracket(in: payload),
+              let sourceID = PowerLogParser.bracketID(bracket) else { return }
+        game.choiceRecords[idx].sourceEntityID = sourceID
+        if let cardID = PowerLogParser.bracketCardID(bracket), !cardID.isEmpty {
+            game.choiceRecords[idx].sourceCardID = cardID
+        } else if let source = game.entities[sourceID],
+                  let cardID = game.effectiveCardID(for: source), !cardID.isEmpty {
+            game.choiceRecords[idx].sourceCardID = cardID
+        }
+    }
+
+    private func handleChoiceOption(_ payload: String) {
+        guard let choiceID = activeChoiceID,
+              let idx = choiceRecordIndexByID[choiceID],
+              let bracket = PowerLogParser.choiceValueBracket(in: payload),
+              let entityID = PowerLogParser.bracketID(bracket) else { return }
+        guard !game.choiceRecords[idx].options.contains(where: { $0.entityID == entityID }) else { return }
+        let cardID = PowerLogParser.bracketCardID(bracket)
+        game.choiceRecords[idx].options.append(ChoiceOption(entityID: entityID, cardID: cardID))
+    }
+
+    private func handleChoiceResolutionHeader(_ payload: String) {
+        guard let choiceID = PowerLogParser.intValue(after: "id=", in: payload) else { return }
+        activeResolvedChoiceID = choiceID
+        if choiceRecordIndexByID[choiceID] == nil {
+            let rawType = PowerLogParser.choiceTypeToken(payload)
+            let record = ChoiceRecord(
+                gameID: game.gameCreatedToken ?? "",
+                choiceID: choiceID,
+                rawType: rawType,
+                kind: PowerLogParser.initialChoiceKind(rawType),
+                turn: game.currentTurn,
+                startedAt: currentLineDate,
+                resolvedAt: currentLineDate
+            )
+            choiceRecordIndexByID[choiceID] = game.choiceRecords.count
+            game.choiceRecords.append(record)
+            return
+        }
+        if let idx = choiceRecordIndexByID[choiceID], game.choiceRecords[idx].resolvedAt == nil {
+            game.choiceRecords[idx].resolvedAt = currentLineDate
+        }
+    }
+
+    private func handleChosenEntity(_ payload: String) {
+        guard let choiceID = activeResolvedChoiceID,
+              let idx = choiceRecordIndexByID[choiceID],
+              let bracket = PowerLogParser.choiceValueBracket(in: payload),
+              let entityID = PowerLogParser.bracketID(bracket) else { return }
+        if !game.choiceRecords[idx].chosenEntityIDs.contains(entityID) {
+            game.choiceRecords[idx].chosenEntityIDs.append(entityID)
+        }
+        if let cardID = PowerLogParser.bracketCardID(bracket),
+           !cardID.isEmpty,
+           !game.choiceRecords[idx].chosenCardIDs.contains(cardID) {
+            game.choiceRecords[idx].chosenCardIDs.append(cardID)
+        }
+    }
+
+    private static func choiceTypeToken(_ payload: String) -> String? {
+        guard let range = payload.range(of: "ChoiceType=") else { return nil }
+        let token = payload[range.upperBound...].prefix { $0 != " " }
+        return token.isEmpty ? nil : String(token)
+    }
+
+    private static func initialChoiceKind(_ rawType: String?) -> ChoiceKind {
+        switch (rawType ?? "").uppercased() {
+        case "MULLIGAN": return .mulligan
+        case "CHOOSE_ONE": return .chooseOne
+        case "GENERAL": return .general
+        default: return .unknown
+        }
+    }
+
+    private static func firstBracket(in s: String) -> String? {
+        guard let start = s.firstIndex(of: "[") else { return nil }
+        var depth = 0
+        var idx = start
+        while idx < s.endIndex {
+            let ch = s[idx]
+            if ch == "[" { depth += 1 }
+            else if ch == "]" {
+                depth -= 1
+                if depth == 0 { return String(s[start...idx]) }
+            }
+            idx = s.index(after: idx)
+        }
+        return nil
+    }
+
+    /// `Entities[0]=[...]` / `m_chosenEntities[0]=[...]` 的索引括号不能当成值；
+    /// 从 `=[` 开始取真正的实体括号，`Source=[...]` 仍回退到 firstBracket。
+    private static func choiceValueBracket(in s: String) -> String? {
+        if let range = s.range(of: "=[") {
+            return firstBracket(in: String(s[range.lowerBound...]))
+        }
+        return firstBracket(in: s)
+    }
+
     private func handlePlayerMeta(_ payload: String, comma: String.Index) {
         let afterID = payload[payload.index(payload.startIndex, offsetBy: "PlayerID=".count)..<comma]
         guard let pid = Int(afterID.trimmingCharacters(in: .whitespaces)) else { return }
@@ -981,7 +1189,13 @@ public final class PowerLogParser {
             let type = e.cardType ?? ""
             if ["HERO", "HERO_POWER", "PLAYER", "GAME", "ENCHANTMENT"].contains(type) { return }
             if let ctrl = e.controllerRaw, let player = game.playerEntity(forControllerRaw: ctrl) {
-                game.playEvents.append(PlayEvent(entityID: e.id, playerEntityID: player.id, turn: game.currentTurn))
+                game.playEvents.append(PlayEvent(
+                    entityID: e.id,
+                    playerEntityID: player.id,
+                    turn: game.currentTurn,
+                    cost: e.tagInt("COST"),
+                    cardID: game.effectiveCardID(for: e)
+                ))
             }
         }
     }
