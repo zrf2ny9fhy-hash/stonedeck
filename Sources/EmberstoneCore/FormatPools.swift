@@ -120,7 +120,8 @@ public struct FormatPools: Equatable, Sendable {
 /// 下载更新器把文件写入用户覆盖目录，随后 `CardDB.reloadFromDisk()` 热替换。
 public enum FormatPoolStore {
     public static let updatedAt = "2026-12-17"
-    public static let bundleBase = "https://raw.githubusercontent.com/zrf2ny9fhy-hash/stonedeck/main/Sources/EmberstoneCore/Resources/"
+    /// 使用 refs/heads/main 的 raw 路径，避免 GitHub 对不带 refs 前缀的 main 路径继续返回旧缓存。
+    public static let bundleBase = "https://raw.githubusercontent.com/zrf2ny9fhy-hash/stonedeck/refs/heads/main/Sources/EmberstoneCore/Resources/"
 
     /// 内置回退：标准环境（2026 标准年）。
     private static let standardFallback: [String] = [
