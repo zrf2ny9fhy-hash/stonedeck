@@ -591,6 +591,79 @@ enum CoreChecks {
         expect(parser.game.preferredLocalPlayerEntity()?.id == 3)
     }
 
+    /// 对手名字只以 `Entity=对手名#xxxx` / 选择行 `Player=对手名#xxxx` 出现（真实 GameState 换牌阶段常见）：
+    /// 应尽早绑定到对手玩家实体。否则对手的 MULLIGAN_STATE 等标签一直挂在 pending 队列里，
+    /// 表现为阶段卡在「换牌阶段」、对手只显示「对手」。
+    static func opponentNameBindingFromTagLines() throws {
+        func line(_ payload: String, logger: String = "GameState.DebugPrintPower()") -> String {
+            "D 12:00:00.000 \(logger) - \(payload)"
+        }
+        let parser = PowerLogParser()
+        parser.feed([
+            line("CREATE_GAME"),
+            line("    GameEntity EntityID=1"),
+            line("        tag=TURN value=1"),
+            line("        tag=STEP value=BEGIN_MULLIGAN"),
+            line("        tag=STATE value=RUNNING"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=68810312]"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=157012658]"),
+            line("    FULL_ENTITY - Creating ID=6 CardID=HERO_06"),
+            line("        tag=ZONE value=PLAY"),
+            line("        tag=CONTROLLER value=1"),
+            line("        tag=CARDTYPE value=HERO"),
+            line("        tag=HEALTH value=30"),
+            line("    FULL_ENTITY - Creating ID=7 CardID=HERO_10"),
+            line("        tag=ZONE value=PLAY"),
+            line("        tag=CONTROLLER value=2"),
+            line("        tag=CARDTYPE value=HERO"),
+            line("        tag=HEALTH value=30"),
+            line("TAG_CHANGE Entity=[name=我 id=2 zone=PLAY zonePos=0 cardId= player=1] tag=HERO_ENTITY value=6"),
+            line("TAG_CHANGE Entity=[name=你 id=3 zone=PLAY zonePos=0 cardId= player=2] tag=HERO_ENTITY value=7"),
+            line("PlayerID=1, PlayerName=UNKNOWN HUMAN PLAYER", logger: "GameState.DebugPrintGame()"),
+            line("PlayerID=2, PlayerName=我方丨玩家#5277", logger: "GameState.DebugPrintGame()"),
+            line("TAG_CHANGE Entity=我方丨玩家#5277 tag=MULLIGAN_STATE value=INPUT"),
+            // 对手名字在换牌确认（EntitiesCount=0）里首次出现
+            line("id=1 Player=对手丨玩家#5535 EntitiesCount=0", logger: "GameState.DebugPrintEntitiesChosen()"),
+        ])
+        expect(parser.game.resolvedLocalPlayerEntityID() == 3, "本地仍应解析为 PlayerID=2 的玩家实体 3")
+        expect(parser.game.playerNames[2] == "对手丨玩家#5535", "对手名字应绑定到 PlayerID=1 的玩家实体 2，实际 \(String(describing: parser.game.playerNames[2]))")
+        expect(parser.game.playerNames[3] == "我方丨玩家#5277")
+        if let snap = parser.snapshot() {
+            expect(snap.opponent.name == "对手丨玩家#5535", "对手快照名字应为对手 BattleTag，实际 \(snap.opponent.name)")
+            expect(snap.local.name == "我方丨玩家#5277")
+        } else {
+            fail("应生成快照")
+        }
+
+        // 随后只带名字的玩家标签：必须直接作用到对手实体（而不是继续 pending）
+        parser.feed([
+            line("TAG_CHANGE Entity=对手丨玩家#5535 tag=MULLIGAN_STATE value=DEALING"),
+            line("TAG_CHANGE Entity=对手丨玩家#5535 tag=MULLIGAN_STATE value=WAITING"),
+            line("TAG_CHANGE Entity=对手丨玩家#5535 tag=MULLIGAN_STATE value=DONE"),
+            line("TAG_CHANGE Entity=我方丨玩家#5277 tag=MULLIGAN_STATE value=DONE"),
+            line("TAG_CHANGE Entity=对手丨玩家#5535 tag=CURRENT_PLAYER value=1"),
+            line("TAG_CHANGE Entity=1 tag=STEP value=MAIN_READY"),
+        ])
+        if let snap = parser.snapshot() {
+            expect(snap.phase == .playing, "双方换牌完成后阶段应进入对局（不再卡在换牌），实际 \(snap.phase)")
+            expect(snap.opponent.isCurrent, "对手的 CURRENT_PLAYER 标签应作用到对手实体")
+            expect(snap.local.isCurrent == false)
+        } else {
+            fail("应生成快照")
+        }
+
+        // 名字无法唯一确定时不能乱绑：双方都还没有真实名字时应保持未绑定（走 pending 队列）。
+        let anonymous = PowerLogParser()
+        anonymous.feed([
+            line("CREATE_GAME"),
+            line("    GameEntity EntityID=1"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=11]"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=22]"),
+            line("TAG_CHANGE Entity=某对手#9999 tag=MULLIGAN_STATE value=DEALING"),
+        ])
+        expect(anonymous.game.playerNames.isEmpty, "两名玩家都未识别时不应猜测名字归属")
+    }
+
     /// 对战开始时效果把一张隐藏牌放进对手牌库（莱恩国王），应被记录并能还原卡牌身份。
     static func startOfGameTriggerTracksHiddenDeckCard() throws {
         func line(_ payload: String) -> String {
@@ -2732,6 +2805,91 @@ extension CoreChecks {
             bundledURL: nil
         )
         expect(fromDownloaded.first?.name == "下载测试原型")
+    }
+
+    /// D2：段位分段胜率（手动段位）：分段口径、平局分母、未记段位不混入、旧记录兼容。
+    static func rankBracketStats() throws {
+        expect(RankBracket.ordered.count == 6)
+        expect(RankBracket.ordered.map(\.title) == [
+            "钻五以下", "钻五到传说", "传说 10000 开外", "传说 10000–5000", "传说 5000–500", "传说 500 以内",
+        ])
+        expect(RankBracket.legendTop500.isLegend)
+        expect(!RankBracket.diamond5ToLegend.isLegend)
+
+        func rec(_ deck: String, _ key: String?, _ result: MatchResult, _ rank: RankBracket?) -> MatchRecord {
+            MatchRecord(
+                date: Date(),
+                deckName: deck,
+                heroClassRaw: "PALADIN",
+                opponentClassRaw: "MAGE",
+                resultRaw: result.rawValue,
+                turns: 10,
+                modeRaw: PlayMode.standard.rawValue,
+                deckKey: key,
+                rankBracketRaw: rank?.rawValue
+            )
+        }
+        let records: [MatchRecord] = [
+            rec("报告骑", "deck-a", .win, .belowDiamond5),
+            rec("报告骑", "deck-a", .loss, .belowDiamond5),
+            rec("报告骑", "deck-a", .win, .diamond5ToLegend),
+            rec("报告骑", "deck-a", .tie, .diamond5ToLegend),   // 平局计入场次，不进胜率分母
+            rec("报告骑", "deck-a", .win, .legendTop500),
+            rec("报告骑", "deck-a", .loss, .legendTop500),
+            rec("报告骑", "deck-a", .loss, .legendTop500),
+            rec("报告骑", "deck-a", .win, nil),                 // 未记段位
+            rec("报告骑", "deck-a", .loss, nil),
+            rec("报告骑", "deck-a", .unknown, .legend5000To500), // 结果未知：完全忽略
+            rec("另一套牌", "deck-b", .win, .diamond5ToLegend),
+            rec("报告骑", nil, .win, .diamond5ToLegend),           // 旧记录没有 deckKey：按名字兜底
+        ]
+
+        let summary = RankBracketStatsBuilder.build(records: records)
+        guard summary.brackets.count == 6 else { fail("应固定返回 6 个段位"); return }
+        let below = summary.brackets.first { $0.bracket == .belowDiamond5 }
+        expect(below?.wins == 1 && below?.losses == 1, "钻五以下应为 1 胜 1 负")
+        expect(below?.winRate != nil && abs((below?.winRate ?? 0) - 0.5) < 0.0001)
+        let d5 = summary.brackets.first { $0.bracket == .diamond5ToLegend }
+        expect(d5?.wins == 3 && d5?.losses == 0 && d5?.ties == 1, "钻五到传说应为 3 胜 0 负 1 平（含另一套牌与旧记录）")
+        expect(d5?.games == 4 && d5?.decisiveGames == 3)
+        expect(abs((d5?.winRate ?? 0) - 1.0) < 0.0001, "胜率只按分出胜负的场次计算")
+        expect(d5?.winRateText == "100.0%")
+        let top500 = summary.brackets.first { $0.bracket == .legendTop500 }
+        expect(top500?.wins == 1 && top500?.losses == 2)
+        expect(abs((top500?.winRate ?? 0) - (1.0 / 3.0)) < 0.0001)
+        let empty = summary.brackets.first { $0.bracket == .legend5000To500 }
+        expect(empty?.games == 0, "结果未知的记录不应计入任何段位")
+        expect(empty?.winRate == nil && empty?.winRateText == "—")
+        // 未记段位不混入任何分段
+        expect(summary.unrankedWins == 1 && summary.unrankedLosses == 1)
+        expect(summary.unrankedDecided == 2)
+        expect(summary.brackets.reduce(0) { $0 + $1.games } == 9, "6 个段位合计应为 9 场（不含 2 场未记段位与 1 场未知）")
+
+        // 按卡组过滤（deckKey 优先；旧记录无 deckKey 时按名字兜底）
+        let deckA = RankBracketStatsBuilder.build(records: records, deckName: "报告骑", deckKey: "deck-a")
+        expect(deckA.brackets.first { $0.bracket == .diamond5ToLegend }?.wins == 2, "deckKey 优先；旧记录无 key 时按名字兜底")
+        expect(deckA.brackets.first { $0.bracket == .legendTop500 }?.wins == 1)
+        expect(deckA.unrankedWins == 1 && deckA.unrankedLosses == 1)
+        let byName = RankBracketStatsBuilder.build(records: records, deckName: "报告骑")
+        expect(byName.brackets.first { $0.bracket == .diamond5ToLegend }?.wins == 2, "未给 deckKey 时按卡组名过滤")
+        expect(byName.brackets.first { $0.bracket == .diamond5ToLegend }?.games == 3, "按名字过滤应排除另一套牌")
+
+        // MatchRecord 兼容：旧 JSON（无 rankBracketRaw）→ nil；新 JSON 往返保留段位
+        let oldJSON = #"{"id":"11111111-1111-1111-1111-111111111111","date":0,"deckName":"旧卡组","heroClassRaw":"PALADIN","opponentClassRaw":"MAGE","resultRaw":"win","turns":10}"#
+        let decoder = JSONDecoder()
+        let old = try decoder.decode(MatchRecord.self, from: Data(oldJSON.utf8))
+        expect(old.rankBracket == nil, "旧记录没有段位字段时应为 nil")
+        expect(old.rankBracketRaw == nil)
+        let encoder = JSONEncoder()
+        let encoded = try encoder.encode(rec("新卡组", "k", .win, .legend10000To5000))
+        let decoded = try decoder.decode(MatchRecord.self, from: encoded)
+        expect(decoded.rankBracket == .legend10000To5000, "段位字段应能往返保存")
+        // 未知段位值不崩溃、按未记段位处理
+        var bad = rec("新卡组", "k", .win, nil)
+        bad.rankBracketRaw = "some_future_bracket"
+        expect(bad.rankBracket == nil)
+        let badSummary = RankBracketStatsBuilder.build(records: [bad])
+        expect(badSummary.unrankedWins == 1 && !badSummary.hasRankedGames)
     }
 
     /// A13：对手牌表手动导入：牌表解析、剩余扣除、职业门槛、本地持久化。

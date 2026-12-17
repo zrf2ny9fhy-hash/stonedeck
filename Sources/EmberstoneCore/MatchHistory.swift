@@ -26,6 +26,8 @@ public struct MatchRecord: Codable, Identifiable, Equatable, Sendable {
     public var gameBuild: String? = nil
     public var gameTypeRaw: String? = nil
     public var formatRaw: String? = nil
+    /// D2：记录本局时的天梯段位分段（手动选择的当前段位；旧记录 / 未选择时为 nil，不混入任何段位）
+    public var rankBracketRaw: String? = nil
 
     public init(
         id: UUID = UUID(), date: Date = Date(), deckName: String,
@@ -33,7 +35,8 @@ public struct MatchRecord: Codable, Identifiable, Equatable, Sendable {
         modeRaw: String? = nil, deckKey: String? = nil, opponentName: String? = nil,
         opponentAccountID: String? = nil, gameID: String? = nil,
         startedAt: Date? = nil, endedAt: Date? = nil, localIsFirst: Bool? = nil,
-        gameBuild: String? = nil, gameTypeRaw: String? = nil, formatRaw: String? = nil
+        gameBuild: String? = nil, gameTypeRaw: String? = nil, formatRaw: String? = nil,
+        rankBracketRaw: String? = nil
     ) {
         self.id = id
         self.date = date
@@ -53,6 +56,7 @@ public struct MatchRecord: Codable, Identifiable, Equatable, Sendable {
         self.gameBuild = gameBuild
         self.gameTypeRaw = gameTypeRaw
         self.formatRaw = formatRaw
+        self.rankBracketRaw = rankBracketRaw
     }
 
     public var heroClass: HeroClass { HeroClass(rawValue: heroClassRaw) ?? .neutral }
@@ -77,6 +81,11 @@ public struct MatchRecord: Codable, Identifiable, Equatable, Sendable {
     public var playMode: PlayMode? {
         guard let modeRaw, let m = PlayMode(rawValue: modeRaw), m != .unknown else { return nil }
         return m
+    }
+    /// 本局记录的段位分段；旧记录/未选择段位时为 nil。
+    public var rankBracket: RankBracket? {
+        guard let rankBracketRaw else { return nil }
+        return RankBracket(rawValue: rankBracketRaw)
     }
 
     public var resultText: String {

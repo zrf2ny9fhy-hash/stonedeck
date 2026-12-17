@@ -797,6 +797,11 @@ public final class PowerLogParser {
                 registerPlayerName(token, entityID: n)
             } else {
                 pendingNameTags[token, default: []].append((tag, value))
+                // 名字只以 `Entity=对手#1234` 出现且尚未映射：若是玩家专属标签且另一名玩家已识别，
+                // 立即按排除法绑定并补放 pending 标签（否则对手的 MULLIGAN_STATE 等会一直挂着）。
+                if PowerLogParser.playerScopedTags.contains(tag) {
+                    bindUnnamedPlayerIfUnambiguous(token)
+                }
             }
             return
         }
@@ -824,6 +829,48 @@ public final class PowerLogParser {
 
     // MARK: - Choice lines（玩家名字 / 本地玩家判定）
 
+    /// 只有玩家实体才会带的 tag：用于把「只出现名字」的 TAG_CHANGE 绑定到尚未命名的玩家实体。
+    private static let playerScopedTags: Set<String> = [
+        "MULLIGAN_STATE", "CURRENT_PLAYER", "FIRST_PLAYER", "PLAYSTATE",
+        "RESOURCES", "RESOURCES_USED", "TEMP_RESOURCES", "MAXRESOURCES",
+        "OVERLOAD_LOCKED", "OVERLOAD_OWED", "TURN", "FATIGUE",
+        "NUM_CARDS_DRAWN_THIS_TURN", "NUM_CARDS_PLAYED_THIS_TURN", "TIMEOUT",
+    ]
+
+    /// 把日志里只以名字出现（`Entity=名字#1234` / `Player=名字#1234`）的玩家绑定到玩家实体。
+    ///
+    /// 真实日志里对手的 BattleTag 常先出现在 `TAG_CHANGE Entity=对手#1234 tag=MULLIGAN_STATE ...`
+    /// 这类行里，但此时还没有名字→实体的映射。若名字已经在已知玩家名里（如 DebugPrintGame 的
+    /// PlayerName）就直接绑定；否则对局只有两名玩家，当其中一名已有名字时，另一个未知名字必属于剩下的
+    /// 那名玩家，按排除法绑定。绑定后 `registerPlayerName` 会把此前暂存的 pending 标签一并补上，
+    /// 避免对手的 MULLIGAN_STATE 等状态长期不生效（表现为阶段卡在换牌、对手只显示「对手」）。
+    @discardableResult
+    private func bindUnnamedPlayerIfUnambiguous(_ rawName: String) -> Bool {
+        let name = rawName.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, !name.uppercased().hasPrefix("UNKNOWN"), name != "你", name != "对手" else { return false }
+        if nameToPlayer[name] != nil { return true }
+        let players = game.playerEntitiesInOrder()
+        guard players.count == 2 else { return false }
+        // 名字已经是某位玩家的已知名字（例如 DebugPrintGame 的 PlayerName）→ 直接绑定到那位玩家。
+        if let owner = players.first(where: { game.playerNames[$0.id] == name || game.metaPlayerNames[$0.id] == name }) {
+            registerPlayerName(name, entityID: owner.id)
+            return true
+        }
+        let named = players.filter { p in
+            let a = game.playerNames[p.id] ?? ""
+            let b = game.metaPlayerNames[p.id] ?? ""
+            return !a.isEmpty || !b.isEmpty
+        }
+        let unnamed = players.filter { p in
+            let a = game.playerNames[p.id] ?? ""
+            let b = game.metaPlayerNames[p.id] ?? ""
+            return a.isEmpty && b.isEmpty
+        }
+        guard named.count == 1, unnamed.count == 1 else { return false }
+        registerPlayerName(name, entityID: unnamed[0].id)
+        return true
+    }
+
     private func handleChoiceLine(_ payload: String) {
         // 1) 现代日志：Player=[name=xxx id=2 ...]，直接得到玩家实体 ID
         let bracketRefs = PowerLogParser.playerReferences(in: payload)
@@ -838,7 +885,11 @@ public final class PowerLogParser {
                 if let sr = name.range(of: stop) { name = name[..<sr.lowerBound] }
             }
             let trimmed = name.trimmingCharacters(in: .whitespaces)
-            if !trimmed.isEmpty { pendingChoicePlayerName = trimmed }
+            if !trimmed.isEmpty {
+                pendingChoicePlayerName = trimmed
+                // 对手的换牌确认（EntitiesCount=0）等行只会带名字；尽早绑定，后续 TAG_CHANGE 才能生效。
+                bindUnnamedPlayerIfUnambiguous(trimmed)
+            }
         }
 
         // 2) 旧式日志：利用抉择候选项的 controller 反推玩家实体

@@ -263,6 +263,32 @@ final class AppModel: ObservableObject {
             if !isPreview { UserDefaults.standard.set(historyModeFilter.rawValue, forKey: "historyModeFilter") }
         }
     }
+    /// D2：当前段位分段（手动选择；之后结束的对局会记录该段位）。nil = 未设置。
+    @Published var currentRankBracket: RankBracket? {
+        didSet {
+            guard oldValue != currentRankBracket else { return }
+            if !isPreview {
+                if let raw = currentRankBracket?.rawValue {
+                    UserDefaults.standard.set(raw, forKey: "currentRankBracket")
+                } else {
+                    UserDefaults.standard.removeObject(forKey: "currentRankBracket")
+                }
+            }
+        }
+    }
+    /// 主控制台历史/胜率统计的段位筛选；nil = 全部段位。
+    @Published var historyRankFilter: RankBracket? {
+        didSet {
+            guard oldValue != historyRankFilter else { return }
+            if !isPreview {
+                if let raw = historyRankFilter?.rawValue {
+                    UserDefaults.standard.set(raw, forKey: "historyRankFilter")
+                } else {
+                    UserDefaults.standard.removeObject(forKey: "historyRankFilter")
+                }
+            }
+        }
+    }
     @Published var deckTitle: String = "等待对局"
     @Published var logsDirectory: URL?
     /// 本局自动检测到的卡组（按日志里已揭示的牌逐步匹配）
@@ -391,6 +417,12 @@ final class AppModel: ObservableObject {
         if let raw = defaults.string(forKey: "historyModeFilter"),
            let filter = HistoryModeFilter(rawValue: raw) {
             historyModeFilter = filter
+        }
+        if let raw = defaults.string(forKey: "currentRankBracket"), let bracket = RankBracket(rawValue: raw) {
+            currentRankBracket = bracket
+        }
+        if let raw = defaults.string(forKey: "historyRankFilter"), let bracket = RankBracket(rawValue: raw) {
+            historyRankFilter = bracket
         }
         // 恢复上一局可靠识别出的本地账号：以后开局直接锁定我方，减少双方读反。
         if defaults.object(forKey: "localAccountHi") != nil, defaults.object(forKey: "localAccountLo") != nil {
@@ -1389,17 +1421,22 @@ final class AppModel: ObservableObject {
 
     /// 当前卡组的战绩汇总：只含「套牌胜率」与「对阵本局对手职业的胜率」两行。
     /// 演示对局用示例战绩；真实对局按当前标题对应的卡组名过滤本地历史战绩。
+    /// 局内统计只看本局模式，**不受主控制台「段位筛选」影响**（避免在局内切段位后数字突然变化）。
     func winStats() -> DeckWinStats {
         let name = deckTitle
         let opponent = snapshot?.opponent.heroClass
         if isDemoRunning { return DeckWinStats.demo(deckName: name).focusing(on: opponent) }
         // 局内顶部战绩按当前这一局的模式显示，标准/狂野/竞技场不混在一起。
         let mode = HistoryModeFilter(playMode: snapshot?.mode)
-        return winStats(named: name, key: currentDeckKey, filter: mode).focusing(on: opponent)
+        return winStats(named: name, key: currentDeckKey, filter: mode, rankFilter: nil).focusing(on: opponent)
     }
 
-    private func historyEntries(filter: HistoryModeFilter) -> [DeckWinStats.Entry] {
-        history.filter { filter.matches($0) }.map {
+    private func historyEntries(filter: HistoryModeFilter, rankFilter: RankBracket? = nil) -> [DeckWinStats.Entry] {
+        history.filter { record in
+            guard filter.matches(record) else { return false }
+            if let rankFilter { return record.rankBracket == rankFilter }
+            return true
+        }.map {
             DeckWinStats.Entry(
                 deckName: $0.deckName,
                 opponentClass: $0.opponentClass,
@@ -1410,18 +1447,37 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func winStats(named name: String, key: String?, filter: HistoryModeFilter) -> DeckWinStats {
-        DeckWinStats.summarize(entries: historyEntries(filter: filter), deckName: name, deckKey: key)
+    private func winStats(named name: String, key: String?, filter: HistoryModeFilter, rankFilter: RankBracket? = nil) -> DeckWinStats {
+        DeckWinStats.summarize(entries: historyEntries(filter: filter, rankFilter: rankFilter), deckName: name, deckKey: key)
     }
 
-    /// 主页面「我的卡组」用：某一副导入/卡组的历史累计胜率（按卡组身份过滤）。
+    /// 主页面「我的卡组」用：某一副导入/卡组的历史累计胜率（按卡组身份过滤，并跟随当前模式 + 段位筛选）。
     func winStats(forDeck deck: Deck) -> DeckWinStats {
-        winStats(named: deck.name, key: deckKey(for: deck), filter: historyModeFilter)
+        winStats(named: deck.name, key: deckKey(for: deck), filter: historyModeFilter, rankFilter: historyRankFilter)
     }
 
-    /// 主页面「炉石卡组」用：从炉石 Decks.log 读到的某副收藏卡组的累计胜率。
+    /// 主页面「炉石卡组」用：从炉石 Decks.log 读到的某副收藏卡组的累计胜率（同样跟随模式 + 段位筛选）。
     func winStats(forCollectionDeck deck: CollectionDeck) -> DeckWinStats {
-        winStats(named: deck.name, key: "blizzard:\(deck.id)", filter: historyModeFilter)
+        winStats(named: deck.name, key: "blizzard:\(deck.id)", filter: historyModeFilter, rankFilter: historyRankFilter)
+    }
+
+    /// D2：当前模式筛选下的段位分段胜率（全部卡组）。传 `deck` 时按该卡组的身份过滤。
+    func rankBracketSummary(forDeck deck: Deck? = nil) -> RankBracketSummary {
+        let records = history.filter { historyModeFilter.matches($0) }
+        if let deck {
+            return RankBracketStatsBuilder.build(records: records, deckName: deck.name, deckKey: deckKey(for: deck))
+        }
+        return RankBracketStatsBuilder.build(records: records)
+    }
+
+    /// 当前模式下、各段位筛选各自有多少场对局（用于历史筛选项的计数）。
+    func rankFilterCounts() -> [RankBracket: Int] {
+        var out: [RankBracket: Int] = [:]
+        for record in history where historyModeFilter.matches(record) {
+            guard let bracket = record.rankBracket, record.result != .unknown else { continue }
+            out[bracket, default: 0] += 1
+        }
+        return out
     }
 
     // MARK: - Deck management
@@ -1687,7 +1743,8 @@ final class AppModel: ObservableObject {
             localIsFirst: localIsFirst,
             gameBuild: snap.buildNumberRaw,
             gameTypeRaw: snap.gameTypeRaw,
-            formatRaw: snap.formatTypeRaw
+            formatRaw: snap.formatTypeRaw,
+            rankBracketRaw: currentRankBracket?.rawValue
         )
         let fingerprint = record.legacyDedupeKey
         let token = snap.gameCreatedToken

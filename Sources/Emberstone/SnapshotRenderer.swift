@@ -212,10 +212,13 @@ enum SnapshotRenderer {
         }
         let now = Date()
         let history: [MatchRecord] = [
-            MatchRecord(date: now.addingTimeInterval(-3600 * 2), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "MAGE", resultRaw: "win", turns: 21, modeRaw: PlayMode.standard.rawValue),
-            MatchRecord(date: now.addingTimeInterval(-3600 * 5), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "WARLOCK", resultRaw: "loss", turns: 9, modeRaw: PlayMode.wild.rawValue),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 2), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "MAGE", resultRaw: "win", turns: 21, modeRaw: PlayMode.standard.rawValue, rankBracketRaw: RankBracket.diamond5ToLegend.rawValue),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 5), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "WARLOCK", resultRaw: "loss", turns: 9, modeRaw: PlayMode.wild.rawValue, rankBracketRaw: RankBracket.belowDiamond5.rawValue),
             MatchRecord(date: now.addingTimeInterval(-3600 * 26), deckName: "牧师卡组", heroClassRaw: "PRIEST", opponentClassRaw: "WARRIOR", resultRaw: "win", turns: 14, modeRaw: PlayMode.arena.rawValue),
-            MatchRecord(date: now.addingTimeInterval(-3600 * 30), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "DRUID", resultRaw: "win", turns: 11, modeRaw: PlayMode.standard.rawValue),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 30), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "DRUID", resultRaw: "win", turns: 11, modeRaw: PlayMode.standard.rawValue, rankBracketRaw: RankBracket.legend5000To500.rawValue),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 34), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "ROGUE", resultRaw: "loss", turns: 13, modeRaw: PlayMode.standard.rawValue, rankBracketRaw: RankBracket.legend5000To500.rawValue),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 38), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "SHAMAN", resultRaw: "win", turns: 15, modeRaw: PlayMode.standard.rawValue, rankBracketRaw: RankBracket.legendTop500.rawValue),
+            MatchRecord(date: now.addingTimeInterval(-3600 * 42), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "PRIEST", resultRaw: "win", turns: 17, modeRaw: PlayMode.standard.rawValue, rankBracketRaw: RankBracket.legend10000To5000.rawValue),
         ]
         let dashPlan = OpponentDeckPlan(name: "对手法师牌表", heroClassRaw: "MAGE", cards: DemoScript.opponentDeckCardCounts)
         dashModel.setPreviewState(
@@ -235,6 +238,10 @@ enum SnapshotRenderer {
         render(DashboardView(model: dashModel), size: CGSize(width: 960, height: 700), name: "dashboard_main", dir: dir)
         let planCard = OpponentPlanCard(model: dashModel)
         render(planCard, size: CGSize(width: 600, height: max(220, fittingHeight(planCard, width: 600))), name: "opponent_plan_card", dir: dir)
+        // D2：段位分段卡片预览（当前段位 + 各段位胜率）
+        dashModel.currentRankBracket = .diamond5ToLegend
+        let rankCard = RankBracketCard(model: dashModel)
+        render(rankCard, size: CGSize(width: 340, height: max(260, fittingHeight(rankCard, width: 340))), name: "rank_brackets", dir: dir)
         let historyView = HistoryCard(model: dashModel)
         render(historyView, size: CGSize(width: 340, height: max(240, fittingHeight(historyView, width: 340))), name: "history_modes", dir: dir)
 

@@ -37,6 +37,7 @@ struct DashboardView: View {
                         VStack(spacing: 14) {
                             OverlayControlCard(model: model)
                             CardDatabaseCard(model: model)
+                            RankBracketCard(model: model)
                             if !model.history.isEmpty {
                                 PlaystyleProfileCard(model: model)
                             }
@@ -951,6 +952,143 @@ struct OverlayControlCard: View {
     }
 }
 
+// MARK: - Rank bracket card（D2 手动段位分段）
+
+struct RankBracketCard: View {
+    @ObservedObject var model: AppModel
+
+    private var summary: RankBracketSummary { model.rankBracketSummary() }
+
+    private func pct(_ stat: RankBracketStats) -> String {
+        stat.games == 0 ? "—" : stat.winRateText
+    }
+
+    var body: some View {
+        CardShell(
+            "段位分段",
+            icon: "chart.bar.doc.horizontal",
+            trailing: {
+                Text(model.currentRankBracket.map { "当前：\($0.title)" } ?? "未设置当前段位")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(model.currentRankBracket == nil ? Palette.textTertiary : Palette.gold)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("炉石日志不提供段位，需要手动选择「当前段位」；之后结束的对局会记入该段位，胜率按段位分段统计。未选择段位的对局不混入任何分段。")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Palette.textTertiary)
+                    .lineSpacing(1)
+
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 82), spacing: 4)], alignment: .leading, spacing: 4) {
+                    rankChip(title: "未设置", selected: model.currentRankBracket == nil) {
+                        model.currentRankBracket = nil
+                    }
+                    ForEach(RankBracket.ordered) { bracket in
+                        rankChip(title: bracket.title, selected: model.currentRankBracket == bracket) {
+                            model.currentRankBracket = bracket
+                        }
+                    }
+                }
+
+                Divider().overlay(Color.white.opacity(0.06))
+
+                HStack(spacing: 4) {
+                    Text("段位")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(Palette.textTertiary)
+                    Spacer(minLength: 0)
+                    Text("胜率")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(Palette.textTertiary)
+                        .frame(width: 56, alignment: .trailing)
+                    Text("胜 / 负")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(Palette.textTertiary)
+                        .frame(width: 58, alignment: .trailing)
+                }
+
+                if !summary.hasRankedGames && summary.unrankedGames == 0 {
+                    Text("还没有已分出胜负的对局。")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.textTertiary)
+                        .padding(.vertical, 4)
+                } else {
+                    ForEach(summary.brackets) { stat in
+                        HStack(spacing: 4) {
+                            Text(stat.bracket.title)
+                                .font(.system(size: 11, weight: stat.games > 0 ? .semibold : .regular))
+                                .foregroundStyle(stat.games > 0 ? Palette.textPrimary : Palette.textTertiary)
+                                .lineLimit(1)
+                            if stat.games > 0 {
+                                Text("\(stat.games) 场")
+                                    .font(.system(size: 9.5, weight: .medium))
+                                    .foregroundStyle(Palette.textTertiary)
+                            }
+                            Spacer(minLength: 0)
+                            Text(pct(stat))
+                                .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                .foregroundStyle(stat.games == 0 ? Palette.textTertiary : Palette.green)
+                                .frame(width: 56, alignment: .trailing)
+                            Text(stat.games == 0 ? "—" : stat.recordText)
+                                .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                                .foregroundStyle(Palette.textSecondary)
+                                .frame(width: 58, alignment: .trailing)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    if summary.unrankedGames > 0 {
+                        HStack(spacing: 4) {
+                            Text("未记段位")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(Palette.textSecondary)
+                            Text("\(summary.unrankedGames) 场")
+                                .font(.system(size: 9.5, weight: .medium))
+                                .foregroundStyle(Palette.textTertiary)
+                            Spacer(minLength: 0)
+                            Text(DeckWinStats.percentText(summary.unrankedDecided > 0 ? Double(summary.unrankedWins) / Double(summary.unrankedDecided) : nil))
+                                .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                .foregroundStyle(Palette.textSecondary)
+                                .frame(width: 56, alignment: .trailing)
+                            Text("\(summary.unrankedWins) / \(summary.unrankedLosses)")
+                                .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                                .foregroundStyle(Palette.textSecondary)
+                                .frame(width: 58, alignment: .trailing)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+                Text("统计范围：\(model.historyModeFilter.title) 模式下的全部卡组；主控制台的段位筛选会影响卡组胜率与历史列表。")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(Palette.textTertiary)
+                    .lineSpacing(1)
+            }
+        }
+    }
+
+    private func rankChip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(selected ? Palette.textPrimary : Palette.textSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity)
+                .frame(height: 22)
+                .background(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(selected ? Palette.accent.opacity(0.20) : Color.clear)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .strokeBorder(selected ? Palette.accent.opacity(0.34) : Color(hex: 0x263349), lineWidth: 0.8)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 // MARK: - Playstyle profile card（D1）
 
 struct PlaystyleProfileCard: View {
@@ -1110,7 +1248,11 @@ struct HistoryCard: View {
     @ObservedObject var model: AppModel
 
     private var filteredHistory: [MatchRecord] {
-        model.history.filter { model.historyModeFilter.matches($0) }
+        model.history.filter { record in
+            guard model.historyModeFilter.matches(record) else { return false }
+            if let rank = model.historyRankFilter { return record.rankBracket == rank }
+            return true
+        }
     }
     private var wins: Int { filteredHistory.filter { $0.result == .win }.count }
     private var losses: Int { filteredHistory.filter { $0.result == .loss }.count }
@@ -1155,8 +1297,9 @@ struct HistoryCard: View {
                     .padding(.horizontal, 10)
                 } else {
                     modeFilterRow
+                    rankFilterRow
                     if filteredHistory.isEmpty {
-                        Text("「\(model.historyModeFilter.title)」暂时没有对局记录，切换上方模式查看其它对局。")
+                        Text("「\(model.historyModeFilter.title)\(model.historyRankFilter.map { " · \($0.title)" } ?? "")」暂时没有对局记录，切换上方模式或段位查看其它对局。")
                             .font(.system(size: 11))
                             .foregroundStyle(Palette.textTertiary)
                             .frame(maxWidth: .infinity)
@@ -1211,6 +1354,45 @@ struct HistoryCard: View {
             Spacer(minLength: 0)
         }
     }
+
+    /// 段位筛选（只列当前模式下有记录的段位 + 「全部」；未记段位不混入任何段位）。
+    private var rankFilterRow: some View {
+        let counts = model.rankFilterCounts()
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                rankChip(title: "全部段位", selected: model.historyRankFilter == nil, count: nil) {
+                    model.historyRankFilter = nil
+                }
+                ForEach(RankBracket.ordered) { bracket in
+                    let count = counts[bracket] ?? 0
+                    if count > 0 || model.historyRankFilter == bracket {
+                        rankChip(title: bracket.shortTitle, selected: model.historyRankFilter == bracket, count: count) {
+                            model.historyRankFilter = bracket
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func rankChip(title: String, selected: Bool, count: Int?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(count.map { $0 > 0 ? "\(title) \($0)" : title } ?? title)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(selected ? Palette.textPrimary : Palette.textSecondary)
+                .padding(.horizontal, 7)
+                .frame(height: 22)
+                .background(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(selected ? Palette.gold.opacity(0.18) : Color.clear)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .strokeBorder(selected ? Palette.gold.opacity(0.34) : Color(hex: 0x263349), lineWidth: 0.8)
+                )
+        }
+        .buttonStyle(.plain)
+    }
 }
 
 struct SummaryStat: View {
@@ -1258,7 +1440,7 @@ struct HistoryRow: View {
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(Palette.textPrimary)
                     .lineLimit(1)
-                Text("\(record.deckName)\(record.playMode.map { " · \($0.shortName)" } ?? "") · \(formatDateTime(record.date))")
+                Text("\(record.deckName)\(record.playMode.map { " · \($0.shortName)" } ?? "")\(record.rankBracket.map { " · \($0.shortTitle)" } ?? "") · \(formatDateTime(record.date))")
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)
