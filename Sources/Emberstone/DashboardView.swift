@@ -36,11 +36,18 @@ struct DashboardView: View {
                         VStack(spacing: 14) {
                             OverlayControlCard(model: model)
                             CardDatabaseCard(model: model)
-                            RankBracketCard(model: model, openDeckDetail: { openDeckDetail($0) })
+                            if model.historyModeFilter == .arena {
+                                ArenaRunsCard(model: model, openDeckDetail: { openDeckDetail($0) })
+                            } else {
+                                RankBracketCard(model: model, openDeckDetail: { target in
+                                    openDeckDetail(target, statsLadder: model.activeRankLadder)
+                                })
+                            }
                             if !model.history.isEmpty {
                                 PlaystyleProfileCard(model: model)
                             }
-                            if model.history.contains(where: { $0.playMode == .arena }) {
+                            if model.historyModeFilter != .arena,
+                               model.history.contains(where: { $0.playMode == .arena }) {
                                 ArenaRunsCard(model: model, openDeckDetail: { openDeckDetail($0) })
                             }
                             HistoryCard(model: model)
@@ -60,8 +67,8 @@ struct DashboardView: View {
     }
 
     /// 卡组详情以独立 macOS 窗口打开（与主控制台同一套窗口外观和左上角红黄绿按钮）。
-    private func openDeckDetail(_ target: DeckDetailTarget) {
-        DeckDetailWindowManager.shared.show(model: model, target: target)
+    private func openDeckDetail(_ target: DeckDetailTarget, statsLadder: RankedLadder? = nil) {
+        DeckDetailWindowManager.shared.show(model: model, target: target, statsLadder: statsLadder)
     }
 }
 
@@ -986,6 +993,13 @@ struct RankBracketCard: View {
 
     private var unrankedCount: Int { model.unrankedRecordCount() }
 
+    private var rankHeaderText: String {
+        if let pos = model.currentRankPosition {
+            return "\(model.activeRankLadder.title) · \(pos.title)"
+        }
+        return "\(model.activeRankLadder.title) · \(bracket.title)"
+    }
+
     private func pct(wins: Int, losses: Int) -> String {
         DeckWinStats.percentText(wins + losses > 0 ? Double(wins) / Double(wins + losses) : nil)
     }
@@ -995,7 +1009,7 @@ struct RankBracketCard: View {
             "记录胜率",
             icon: "chart.bar.doc.horizontal",
             trailing: {
-                Text(model.currentRankPosition.map { "当前段位：\($0.title)" } ?? "段位：\(bracket.title)")
+                Text(rankHeaderText)
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(Palette.gold)
                     .lineLimit(1)
@@ -1003,10 +1017,46 @@ struct RankBracketCard: View {
             }
         ) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("新结束的对局会记入下方所选段位。选段位、点第一行职业，即可看到该职业在当前段位的**卡组列表**与该职业总胜率；点任一卡组的「卡组详情」打开详情，查看该卡组对战总胜率和对阵全职业胜率。")
+                Text("新结束的天梯对局会记入当前记录模式（标准/狂野）与下方所选段位。选段位、点第一行职业，即可看到该职业在当前段位的**卡组列表**与该职业总胜率；点任一卡组的「卡组详情」打开详情，查看该卡组对战总胜率和对阵全职业胜率。")
                     .font(.system(size: 10))
                     .foregroundStyle(Palette.textTertiary)
                     .lineSpacing(1)
+
+                // 记录胜率的模式：标准/狂野独立统计，不随「最近对局」的“全部”混合。
+                HStack(spacing: 5) {
+                    Text("记录模式")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Palette.textSecondary)
+                    ForEach([RankedLadder.standard, .wild], id: \.self) { ladder in
+                        Button {
+                            model.selectRankLadder(ladder)
+                        } label: {
+                            Text(ladder.title)
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(model.activeRankLadder == ladder ? Palette.textPrimary : Palette.textSecondary)
+                                .padding(.horizontal, 9)
+                                .frame(height: 22)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .fill(model.activeRankLadder == ladder ? Palette.accent.opacity(0.20) : Color(hex: 0x141D2D))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .strokeBorder(
+                                            model.activeRankLadder == ladder ? Palette.accent.opacity(0.55) : Color(hex: 0x243047),
+                                            lineWidth: 1
+                                        )
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer(minLength: 0)
+                    Text("标准 / 狂野胜率分开统计")
+                        .font(.system(size: 9))
+                        .foregroundStyle(Palette.textTertiary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
 
                 // 当前精确段位（开机屏识别 / 手动选择）+ 重新识别按钮
                 currentRankRow
@@ -1179,7 +1229,7 @@ struct RankBracketCard: View {
                     }
                 }
 
-                Text("统计范围：\(model.historyModeFilter.title) 模式 · 新对局会记入所选段位；也可在「最近对局」里按段位筛选。局内悬浮窗保持两行胜率，不受段位影响。")
+                Text("记录胜率按天梯分开统计：当前只计入「\(model.activeRankLadder.title)」对局，标准和狂野的段位、胜率互不混合；上方「记录模式」可切换。局内悬浮窗保持两行胜率，不受段位影响。")
                     .font(.system(size: 9))
                     .foregroundStyle(Palette.textTertiary)
                     .lineSpacing(1)
@@ -1195,7 +1245,7 @@ struct RankBracketCard: View {
     private var currentRankRow: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text("当前段位")
+                Text("当前\(model.activeRankLadder.title)段位")
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(Palette.textSecondary)
                     .fixedSize()
@@ -1222,9 +1272,13 @@ struct RankBracketCard: View {
                     }
                 } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: "medal.fill")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Palette.gold)
+                        if let pos = model.currentRankPosition {
+                            RankEmblemView(position: pos, size: 18)
+                        } else {
+                            Image(systemName: "medal.fill")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(Palette.gold)
+                        }
                         Text(model.currentRankPosition?.title ?? "未设置（仅按 \(bracket.title) 分组）")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(Palette.textPrimary)
@@ -1269,7 +1323,7 @@ struct RankBracketCard: View {
                     .foregroundStyle(status.contains("未能") || status.contains("需要") ? Palette.gold : Palette.textTertiary)
                     .lineSpacing(1)
             } else {
-                Text("天梯开局会自动识别屏幕左下角的段位徽章（如「铂金 9」），并归入对应的 6 段分组；识别不到时可手动选择。")
+                Text("天梯开局会自动识别屏幕左下角的段位徽章（如「铂金 9」），并归入对应的 6 段分组；标准与狂野的段位分别保存、互不覆盖。识别不到时可手动选择。")
                     .font(.system(size: 9))
                     .foregroundStyle(Palette.textTertiary)
                     .lineSpacing(1)
@@ -1486,6 +1540,10 @@ struct ArenaRunsCard: View {
         ArenaRunBuilder.build(from: model.history)
     }
 
+    private var featuredRun: ArenaRun? {
+        runs.first(where: { !$0.isClosed }) ?? runs.first
+    }
+
     var body: some View {
         CardShell(
             "竞技场战绩",
@@ -1497,6 +1555,9 @@ struct ArenaRunsCard: View {
             }
         ) {
             VStack(alignment: .leading, spacing: 7) {
+                if let featuredRun {
+                    ArenaScorePanel(wins: featuredRun.wins, losses: featuredRun.losses, isCurrent: !featuredRun.isClosed)
+                }
                 Text("每轮按竞技场套牌分组；3 负或 12 胜后开始下一轮。点任意一轮打开本轮详情：套牌牌表、对阵全职业胜率与详细对局记录。记录为本地推断，不冒充官方 run ID。")
                     .font(.system(size: 10))
                     .foregroundStyle(Palette.textTertiary)

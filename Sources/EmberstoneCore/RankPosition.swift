@@ -33,6 +33,42 @@ public enum RankLeague: String, CaseIterable, Codable, Hashable, Sendable, Ident
     public var hasTiers: Bool { self != .legend }
 }
 
+/// 天梯各自独立的段位簿：标准、狂野、经典、幻变互不覆盖。
+public enum RankedLadder: String, CaseIterable, Codable, Hashable, Sendable {
+    case standard
+    case wild
+    case classic
+    case twist
+
+    public init?(mode: PlayMode) {
+        switch mode {
+        case .standard: self = .standard
+        case .wild: self = .wild
+        case .classic: self = .classic
+        case .twist: self = .twist
+        default: return nil
+        }
+    }
+
+    public var mode: PlayMode {
+        switch self {
+        case .standard: return .standard
+        case .wild: return .wild
+        case .classic: return .classic
+        case .twist: return .twist
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .standard: return "标准"
+        case .wild: return "狂野"
+        case .classic: return "经典"
+        case .twist: return "幻变"
+        }
+    }
+}
+
 /// 精确段位的来源。
 public enum RankPositionSource: String, Codable, Sendable {
     /// 屏幕识别段位徽章

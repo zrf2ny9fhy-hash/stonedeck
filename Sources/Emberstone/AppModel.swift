@@ -42,6 +42,17 @@ enum HistoryModeFilter: String, CaseIterable, Identifiable {
     }
 }
 
+extension HistoryModeFilter {
+    /// 标准/狂野筛选项对应各自独立的天梯簿；全部/竞技场不把自己的过滤当成一个段位。
+    var rankedLadder: RankedLadder? {
+        switch self {
+        case .standard: return .standard
+        case .wild: return .wild
+        default: return nil
+        }
+    }
+}
+
 /// D3：可合并的卡组条目。
 struct DeckVariantCandidate: Identifiable, Hashable {
     let key: String
@@ -281,31 +292,39 @@ final class AppModel: ObservableObject {
         didSet {
             guard oldValue != historyModeFilter else { return }
             if !isPreview { UserDefaults.standard.set(historyModeFilter.rawValue, forKey: "historyModeFilter") }
+            if let ladder = historyModeFilter.rankedLadder { activateRankLadder(ladder) }
         }
     }
-    /// D2：当前段位分段（手动选择；之后结束的对局会记录该段位）。nil = 未设置。
-    @Published var currentRankBracket: RankBracket? {
-        didSet {
-            guard oldValue != currentRankBracket else { return }
-            if !isPreview {
-                if let raw = currentRankBracket?.rawValue {
-                    UserDefaults.standard.set(raw, forKey: "currentRankBracket")
-                } else {
-                    UserDefaults.standard.removeObject(forKey: "currentRankBracket")
-                }
-            }
+    /// 每个天梯模式各自的段位簿：标准/狂野/经典/幻变互不覆盖。
+    @Published private(set) var rankPositionsByLadder: [String: RankPosition] = [:] {
+        didSet { saveRankLaddersIfNeeded() }
+    }
+    @Published private(set) var rankBracketsByLadder: [String: RankBracket] = [:] {
+        didSet { saveRankLaddersIfNeeded() }
+    }
+    /// 当前「记录胜率」卡片所展示的天梯（跟随 historyModeFilter 的标准/狂野；其他过滤保留上一次）。
+    @Published private(set) var activeRankLadder: RankedLadder = .standard {
+        didSet { if oldValue != activeRankLadder { saveRankLaddersIfNeeded() } }
+    }
+    /// D2：当前天梯的段位分段（手动选择；之后结束的对局会记录该段位）。nil = 未设置。
+    var currentRankBracket: RankBracket? {
+        get { currentRankPosition?.bracket ?? rankBracketsByLadder[activeRankLadder.rawValue] }
+        set {
+            let key = activeRankLadder.rawValue
+            if let newValue { rankBracketsByLadder[key] = newValue }
+            else { rankBracketsByLadder.removeValue(forKey: key) }
         }
     }
-    /// 当前精确段位（联赛 + 级数 / 传说名次）：来自屏幕识别或手动设置；nil = 只知道 6 段分组。
-    @Published var currentRankPosition: RankPosition? {
-        didSet {
-            guard oldValue != currentRankPosition else { return }
-            if !isPreview {
-                if let encoded = currentRankPosition?.encoded {
-                    UserDefaults.standard.set(encoded, forKey: "currentRankPosition")
-                } else {
-                    UserDefaults.standard.removeObject(forKey: "currentRankPosition")
-                }
+    /// 当前天梯的精确段位（标准与狂野分别保存；切模式不会继承另一边的段位）。
+    var currentRankPosition: RankPosition? {
+        get { rankPositionsByLadder[activeRankLadder.rawValue] }
+        set {
+            let key = activeRankLadder.rawValue
+            if let newValue {
+                rankPositionsByLadder[key] = newValue
+                rankBracketsByLadder[key] = newValue.bracket
+            } else {
+                rankPositionsByLadder.removeValue(forKey: key)
             }
         }
     }
@@ -468,12 +487,31 @@ final class AppModel: ObservableObject {
            let filter = HistoryModeFilter(rawValue: raw) {
             historyModeFilter = filter
         }
-        if let raw = defaults.string(forKey: "currentRankPosition"), let pos = RankPosition(encoded: raw) {
-            currentRankPosition = pos
-            currentRankBracket = pos.bracket
-        } else if let raw = defaults.string(forKey: "currentRankBracket"), let bracket = RankBracket(rawValue: raw) {
-            currentRankBracket = bracket
-        } else {
+        let initialLadder = historyModeFilter.rankedLadder ?? .standard
+        activeRankLadder = initialLadder
+        let rankDecoder = JSONDecoder()
+        if let data = defaults.data(forKey: "rankPositionsByLadderV1"),
+           let saved = try? rankDecoder.decode([String: RankPosition].self, from: data) {
+            rankPositionsByLadder = saved
+        }
+        if let data = defaults.data(forKey: "rankBracketsByLadderV1"),
+           let saved = try? rankDecoder.decode([String: RankBracket].self, from: data) {
+            rankBracketsByLadder = saved
+        }
+        // 精确段位隐含了所属分组；缺失时补齐（例如旧版本只写过 currentRankPosition）。
+        for (ladder, position) in rankPositionsByLadder {
+            rankBracketsByLadder[ladder] = position.bracket
+        }
+        if rankPositionsByLadder.isEmpty && rankBracketsByLadder.isEmpty {
+            // 旧版只有一个当前段位：迁入当前显示的天梯（默认标准），不把它伪装成另一个模式的段位。
+            if let raw = defaults.string(forKey: "currentRankPosition"), let pos = RankPosition(encoded: raw) {
+                rankPositionsByLadder[initialLadder.rawValue] = pos
+                rankBracketsByLadder[initialLadder.rawValue] = pos.bracket
+            } else if let raw = defaults.string(forKey: "currentRankBracket"), let bracket = RankBracket(rawValue: raw) {
+                rankBracketsByLadder[initialLadder.rawValue] = bracket
+            }
+        }
+        if currentRankBracket == nil {
             // 新界面固定显示 6 个段位选项；未选择过时默认从最低段位开始，避免出现「空段位」。
             currentRankBracket = .belowDiamond5
         }
@@ -482,6 +520,7 @@ final class AppModel: ObservableObject {
         } else {
             historyRankFilter = currentRankBracket
         }
+        saveRankLaddersIfNeeded()
         // 恢复上一局可靠识别出的本地账号：以后开局直接锁定我方，减少双方读反。
         if defaults.object(forKey: "localAccountHi") != nil, defaults.object(forKey: "localAccountLo") != nil {
             let hi = defaults.integer(forKey: "localAccountHi")
@@ -1530,13 +1569,15 @@ final class AppModel: ObservableObject {
     }
 
     /// 主页面「我的卡组」用：某一副导入/卡组的历史累计胜率（按卡组身份过滤，并跟随当前模式 + 段位筛选）。
-    func winStats(forDeck deck: Deck) -> DeckWinStats {
-        winStats(named: deck.name, key: deckKey(for: deck), filter: historyModeFilter, rankFilter: historyRankFilter)
+    func winStats(forDeck deck: Deck, ladderScope: RankedLadder? = nil) -> DeckWinStats {
+        let filter = ladderScope.map { HistoryModeFilter(playMode: $0.mode) } ?? historyModeFilter
+        return winStats(named: deck.name, key: deckKey(for: deck), filter: filter, rankFilter: historyRankFilter)
     }
 
     /// 主页面「炉石卡组」用：从炉石 Decks.log 读到的某副收藏卡组的累计胜率（同样跟随模式 + 段位筛选）。
-    func winStats(forCollectionDeck deck: CollectionDeck) -> DeckWinStats {
-        winStats(named: deck.name, key: deckKey(forCollectionDeck: deck), filter: historyModeFilter, rankFilter: historyRankFilter)
+    func winStats(forCollectionDeck deck: CollectionDeck, ladderScope: RankedLadder? = nil) -> DeckWinStats {
+        let filter = ladderScope.map { HistoryModeFilter(playMode: $0.mode) } ?? historyModeFilter
+        return winStats(named: deck.name, key: deckKey(forCollectionDeck: deck), filter: filter, rankFilter: historyRankFilter)
     }
 
     /// D2：当前模式筛选下的段位分段胜率（全部卡组）。传 `deck` 时按该卡组的身份过滤。
@@ -1568,22 +1609,33 @@ final class AppModel: ObservableObject {
 
     /// 记录胜率卡片：某段位下有对局的我方职业（按场次从多到少）。
     func rankClassStats(in bracket: RankBracket) -> [ClassWinStat] {
-        let records = history.filter { historyModeFilter.matches($0) && $0.rankBracket == bracket }
+        let records = history.filter { $0.playMode == activeRankLadder.mode && $0.rankBracket == bracket }
         return RankBracketStatsBuilder.classBreakdown(records: records, rankBracket: bracket)
     }
 
     /// 段位卡片：某职业下的各卡组胜率（`heroClass == nil` 时列出全部职业的卡组）。
     func rankDeckStats(heroClass: HeroClass?) -> [DeckClassWinStat] {
-        let records = history.filter { historyModeFilter.matches($0) }
+        let records = history.filter { $0.playMode == activeRankLadder.mode }
         return RankBracketStatsBuilder.deckBreakdown(records: records, localClass: heroClass)
+    }
+
+    /// 控制台「记录胜率」的独立模式：标准与狂野不共用段位/胜率。
+    /// `最近对局` 的筛选有「全部/竞技场」时，也可以单独查看这两个天梯。
+    func selectRankLadder(_ ladder: RankedLadder) {
+        if historyModeFilter == .standard || historyModeFilter == .wild {
+            historyModeFilter = ladder == .wild ? .wild : .standard
+        } else {
+            activateRankLadder(ladder)
+        }
     }
 
     /// D2：切换段位。既是之后新对局的记录段位，也是主控制台统计/卡组详情的段位筛选。
     /// 若当前精确段位（如「铂金 9」）不属于所选分段，则清除精确段位，只保留 6 段分组。
     func selectRankBracket(_ bracket: RankBracket) {
         currentRankBracket = bracket
-        if let pos = currentRankPosition, pos.bracket != bracket {
-            currentRankPosition = nil
+        let key = activeRankLadder.rawValue
+        if let pos = rankPositionsByLadder[key], pos.bracket != bracket {
+            rankPositionsByLadder.removeValue(forKey: key)
             rankPositionSource = nil
             rankDetectionStatus = nil
         }
@@ -1591,28 +1643,33 @@ final class AppModel: ObservableObject {
     }
 
     /// 设置精确段位（手动选择或屏幕识别结果），并同步 6 段分组与统计筛选。
-    func selectRankPosition(_ position: RankPosition, source: RankPositionSource) {
-        currentRankPosition = position
-        currentRankBracket = position.bracket
-        rankPositionSource = source
-        historyRankFilter = position.bracket
-        rankDetectionStatus = source == .screen
-            ? "屏幕识别：\(position.title)（\(position.bracket.title)）"
-            : "手动设置：\(position.title)（\(position.bracket.title)）"
+    /// `ladder` 明确来自对局模式时只更新该模式；手动选择时默认当前控制台所选的天梯。
+    func selectRankPosition(_ position: RankPosition, source: RankPositionSource, ladder: RankedLadder? = nil) {
+        let target = ladder ?? activeRankLadder
+        rankPositionsByLadder[target.rawValue] = position
+        rankBracketsByLadder[target.rawValue] = position.bracket
+        if target == activeRankLadder {
+            rankPositionSource = source
+            historyRankFilter = position.bracket
+            rankDetectionStatus = source == .screen
+                ? "\(target.title)段位屏幕识别：\(position.title)（\(position.bracket.title)）"
+                : "\(target.title)段位手动设置：\(position.title)（\(position.bracket.title)）"
+        }
         let token = snapshot?.gameCreatedToken ?? ""
         if source == .manual, !token.isEmpty { manualRankGameToken = token }
         // 正在打的天梯对局立即应用新段位（悬浮窗徽章与结算记录都用它）。
         if let snap = snapshot, snap.phase != .ended, !token.isEmpty,
            RankBracket.isRankedLadder(gameTypeRaw: snap.gameTypeRaw, mode: snap.mode),
-           gameRankBracketToken == token {
+           gameRankBracketToken == token,
+           RankedLadder(mode: snap.mode) == target {
             currentGameRankPosition = position
             currentGameRankBracket = position.bracket
         }
     }
 
     /// Watcher 在开局后自动识别到段位时调用。
-    func applyScreenDetectedRank(_ position: RankPosition) {
-        selectRankPosition(position, source: .screen)
+    func applyScreenDetectedRank(_ position: RankPosition, mode: PlayMode? = nil) {
+        selectRankPosition(position, source: .screen, ladder: mode.flatMap { RankedLadder(mode: $0) })
     }
 
     /// 控制台「识别屏幕」按钮：请求 Watcher 立即重新识别一次。
@@ -1628,9 +1685,47 @@ final class AppModel: ObservableObject {
         return !token.isEmpty && manualRankGameToken == token
     }
 
+    /// 切换控制台当前天梯：标准/狂野使用各自的段位和 6 段分组，不继承另一模式。
+    private func activateRankLadder(_ ladder: RankedLadder) {
+        if activeRankLadder != ladder {
+            activeRankLadder = ladder
+            rankPositionSource = nil
+            rankDetectionStatus = nil
+        }
+        if currentRankBracket == nil {
+            // 新天梯未设置时只用最低分组起点，不继承另一模式的分段/精确段位。
+            currentRankBracket = .belowDiamond5
+        }
+        // 即使回到同一个天梯，也把历史筛选的段位分组同步为这个天梯当前分组。
+        historyRankFilter = currentRankBracket
+    }
+
+    /// 新版本按天梯字典保存；旧版单值 key 继续写当前天梯，便于回退。
+    private func saveRankLaddersIfNeeded() {
+        guard !isPreview else { return }
+        let defaults = UserDefaults.standard
+        let encoder = JSONEncoder()
+        if let data = try? encoder.encode(rankPositionsByLadder) {
+            defaults.set(data, forKey: "rankPositionsByLadderV1")
+        }
+        if let data = try? encoder.encode(rankBracketsByLadder) {
+            defaults.set(data, forKey: "rankBracketsByLadderV1")
+        }
+        if let pos = currentRankPosition {
+            defaults.set(pos.encoded, forKey: "currentRankPosition")
+        } else {
+            defaults.removeObject(forKey: "currentRankPosition")
+        }
+        if let bracket = currentRankBracket {
+            defaults.set(bracket.rawValue, forKey: "currentRankBracket")
+        } else {
+            defaults.removeObject(forKey: "currentRankBracket")
+        }
+    }
+
     /// 段位卡片：某职业在指定段位下的总胜率与各卡组胜率（只统计当前模式筛选内的对局）。
     func rankClassDeckStats(heroClass: HeroClass, bracket: RankBracket) -> (total: (wins: Int, losses: Int, ties: Int), decks: [DeckClassWinStat]) {
-        let records = history.filter { historyModeFilter.matches($0) && $0.rankBracket == bracket }
+        let records = history.filter { $0.playMode == activeRankLadder.mode && $0.rankBracket == bracket }
         var w = 0, l = 0, t = 0
         for r in records where r.heroClass == heroClass && r.result != .unknown {
             switch r.result {
@@ -1646,14 +1741,14 @@ final class AppModel: ObservableObject {
 
     /// 当前模式筛选下、尚未记录段位的旧对局数量（结果已分出胜负/平局）。
     func unrankedRecordCount() -> Int {
-        history.filter { historyModeFilter.matches($0) && $0.rankBracket == nil && $0.result != .unknown }.count
+        history.filter { $0.playMode == activeRankLadder.mode && $0.rankBracket == nil && $0.result != .unknown }.count
     }
 
     /// 把未记段位的旧对局归入选中的段位（用户主动操作；不自动猜测）。
     @discardableResult
     func assignUnrankedRecords(to bracket: RankBracket) -> Int {
         var count = 0
-        for i in history.indices where historyModeFilter.matches(history[i]) && history[i].rankBracket == nil && history[i].result != .unknown {
+        for i in history.indices where history[i].playMode == activeRankLadder.mode && history[i].rankBracket == nil && history[i].result != .unknown {
             history[i].rankBracketRaw = bracket.rawValue
             count += 1
         }
@@ -1732,6 +1827,26 @@ final class AppModel: ObservableObject {
         DeckWinStats.summarize(records: arenaRunMatches(run), deckName: run.deckName)
     }
 
+    /// 当前竞技场轮次（优先按正在使用的竞技场 deckKey 匹配；否则取最近未结束的一轮）。
+    /// 这是本地历史推断的胜负，不是官方 run ID。
+    var currentArenaRun: ArenaRun? {
+        let runs = ArenaRunBuilder.build(from: history)
+        if let key = currentDeckKey, let run = runs.first(where: { $0.deckKey == key }) {
+            return run
+        }
+        return runs.first(where: { !$0.isClosed }) ?? runs.first
+    }
+
+    /// 记牌器/控制台在竞技场模式显示的胜-负标识（例如 5-2）。
+    var currentArenaRecordText: String? {
+        if let run = currentArenaRun { return run.recordText }
+        return snapshot?.mode == .arena ? "0-0" : nil
+    }
+
+    /// 给翅膀胜场徽记拆开的数字（与 `currentArenaRecordText` 同源）。
+    var currentArenaWins: Int { currentArenaRun?.wins ?? 0 }
+    var currentArenaLosses: Int { currentArenaRun?.losses ?? 0 }
+
     /// 竞技场战绩卡片 / 详情跳转使用。
     func deckDetailTarget(for run: ArenaRun) -> DeckDetailTarget {
         .arenaRun(run)
@@ -1789,9 +1904,10 @@ final class AppModel: ObservableObject {
     }
 
     /// 历史记录里某副卡组（可能本机没有卡表）的战绩：按当前模式 + 段位筛选 + 我方职业过滤，返回总胜率与对阵各职业。
-    func winStatsForHistoryDeck(name: String, key: String?, heroClass: HeroClass) -> DeckWinStats {
+    func winStatsForHistoryDeck(name: String, key: String?, heroClass: HeroClass, ladderScope: RankedLadder? = nil) -> DeckWinStats {
+        let modeFilter = ladderScope.map { HistoryModeFilter(playMode: $0.mode) } ?? historyModeFilter
         let filtered = history.filter { record in
-            guard historyModeFilter.matches(record) else { return false }
+            guard modeFilter.matches(record) else { return false }
             if let rank = historyRankFilter, record.rankBracket != rank { return false }
             return record.heroClass == heroClass
         }.map {
@@ -2180,9 +2296,17 @@ final class AppModel: ObservableObject {
         if gameRankBracketToken != token {
             gameRankBracketToken = token
             let ranked = RankBracket.isRankedLadder(gameTypeRaw: snap.gameTypeRaw, mode: snap.mode)
-            let pos = ranked ? currentRankPosition : nil
+            let ladder = RankedLadder(mode: snap.mode)
+            // 新天梯开局即自动切到对应模式：标准/狂野的段位簿、记录胜率、卡组详情口径一起跟随。
+            if ranked, let ladder, activeRankLadder != ladder {
+                activateRankLadder(ladder)
+            }
+            let pos = ranked
+                ? (ladder.flatMap { rankPositionsByLadder[$0.rawValue] } ?? (ladder == nil ? currentRankPosition : nil))
+                : nil
+            let bracket = ladder.flatMap { rankBracketsByLadder[$0.rawValue] } ?? (ladder == nil ? currentRankBracket : .belowDiamond5)
             currentGameRankPosition = pos
-            currentGameRankBracket = ranked ? (pos?.bracket ?? currentRankBracket) : nil
+            currentGameRankBracket = ranked ? (pos?.bracket ?? bracket) : nil
         }
     }
 
@@ -2194,6 +2318,9 @@ final class AppModel: ObservableObject {
             if let pos = currentGameRankPosition { return pos.bracket }
             if let locked = currentGameRankBracket { return locked }
         }
+        if let ladder = RankedLadder(mode: snap.mode) {
+            return rankPositionForRecord(snap)?.bracket ?? rankBracketsByLadder[ladder.rawValue] ?? .belowDiamond5
+        }
         return rankPositionForRecord(snap)?.bracket ?? currentRankBracket
     }
 
@@ -2202,6 +2329,9 @@ final class AppModel: ObservableObject {
         guard RankBracket.isRankedLadder(gameTypeRaw: snap.gameTypeRaw, mode: snap.mode) else { return nil }
         let token = snap.gameCreatedToken
         if !token.isEmpty, gameRankBracketToken == token, let locked = currentGameRankPosition { return locked }
+        if let ladder = RankedLadder(mode: snap.mode) {
+            return rankPositionsByLadder[ladder.rawValue]
+        }
         return currentRankPosition
     }
 

@@ -400,6 +400,36 @@ enum CoreChecks {
         }
     }
 
+    /// 50 个联赛/级数段位徽记、传说徽记和竞技场胜场翅膀资源必须全部随包存在。
+    static func rankEmblemArtworkIsBundled() throws {
+        var resources = Set<String>()
+        for league in RankLeague.ordered where league.hasTiers {
+            for tier in 1...10 {
+                let position = RankPosition(league: league, tier: tier)
+                resources.insert(RankEmblemArtwork.resourceName(for: position))
+                guard let url = RankEmblemArtwork.url(for: position) else {
+                    fail("缺少段位徽记资源：\(league.rawValue) \(tier)")
+                    continue
+                }
+                let data = try Data(contentsOf: url)
+                expect(data.prefix(8) == Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
+                guard data.count >= 24 else { continue }
+                let width = data[16..<20].reduce(0) { ($0 << 8) | Int($1) }
+                let height = data[20..<24].reduce(0) { ($0 << 8) | Int($1) }
+                expect(width == 96 && height == 96, "\(league.rawValue)\(tier) 应为 96×96")
+            }
+        }
+        let legend = RankPosition(legendRank: 501)
+        resources.insert(RankEmblemArtwork.resourceName(for: legend))
+        expect(RankEmblemArtwork.url(for: legend) != nil, "缺少传说段位徽记资源")
+        expect(resources.count == 51)
+        guard let wings = RankEmblemArtwork.arenaWinsWingsURL else {
+            fail("缺少竞技场胜场翅膀资源")
+            return
+        }
+        expect(try Data(contentsOf: wings).count > 5000)
+    }
+
     /// 宇宙具象等把随机牌洗入牌库：未知牌仍要按来源/数量记录，对手侧也要有。
     static func deckInsertionTracksUnknownShuffleForBothSides() throws {
         func line(_ payload: String) -> String {
@@ -3708,6 +3738,23 @@ extension CoreChecks {
         expectSyntheticBadge(digit: "4", league: .diamond, color: (0.48, 0.32, 0.72))
         expectSyntheticBadge(digit: "7", league: .bronze, color: (0.55, 0.33, 0.18))
         expectSyntheticBadge(digit: "2", league: .silver, color: (0.60, 0.64, 0.70))
+
+        // 标准/狂野/经典/幻变各自有独立的天梯段位簿；竞技场等非天梯模式返回 nil。
+        expect(RankedLadder(mode: .standard) == .standard && RankedLadder(mode: .wild) == .wild)
+        expect(RankedLadder(mode: .classic) == .classic && RankedLadder(mode: .twist) == .twist)
+        expect(RankedLadder(mode: .arena) == nil && RankedLadder(mode: .tavernBrawl) == nil)
+        for ladder in RankedLadder.allCases {
+            expect(RankedLadder(mode: ladder.mode) == ladder)
+            expect(ladder.mode.rawValue == ladder.rawValue)
+        }
+        let rankBook = [
+            "standard": RankPosition(league: .platinum, tier: 7),
+            "wild": RankPosition(league: .gold, tier: 3)
+        ]
+        let rankBookData = try JSONEncoder().encode(rankBook)
+        let decodedRankBook = try JSONDecoder().decode([String: RankPosition].self, from: rankBookData)
+        expect(decodedRankBook == rankBook, "标准/狂野段位字典应可持久化往返且互不覆盖")
+        expect(decodedRankBook["standard"]?.tier == 7 && decodedRankBook["wild"]?.tier == 3)
 
         // 真实炉石窗口截图（3024×1776，铂金7）的数字规范化字形：
         // 顶部宽横 + 斜笔、没有 2 的底部横。旧的膨胀 IoU 会让 2 略高于 7；

@@ -142,7 +142,7 @@ final class RankMedalWatcher {
             // 等待截图期间可能已经换局或用户手动设置了段位
             guard token == self.currentToken, !model.isManualRankLockedForCurrentGame() else { return }
             finishedToken = token
-            model.applyScreenDetectedRank(guess.position)
+            model.applyScreenDetectedRank(guess.position, mode: snap.mode)
         }
     }
 }

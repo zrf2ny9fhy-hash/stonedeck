@@ -20,9 +20,9 @@ final class DeckDetailWindowManager: NSObject, NSWindowDelegate {
         super.init()
     }
 
-    func show(model: AppModel, target: DeckDetailTarget) {
+    func show(model: AppModel, target: DeckDetailTarget, statsLadder: RankedLadder? = nil) {
         self.model = model
-        let view = DeckDetailView(model: model, target: target)
+        let view = DeckDetailView(model: model, target: target, statsLadder: statsLadder)
         if let window, let host {
             // 已经开着：换内容，保持当前窗口位置/大小
             host.rootView = view

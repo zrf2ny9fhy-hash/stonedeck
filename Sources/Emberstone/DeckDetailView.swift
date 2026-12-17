@@ -24,6 +24,8 @@ enum DeckDetailTarget: Identifiable {
 struct DeckDetailView: View {
     @ObservedObject var model: AppModel
     let target: DeckDetailTarget
+    /// 从「记录胜率」打开时固定该卡所展示的天梯；其他入口为 nil，继续跟随「最近对局」的模式筛选。
+    let statsLadder: RankedLadder?
 
     @Environment(\.dismiss) private var dismiss
     /// 点击固定住的卡牌（停留显示，直到点另一张或点别处）
@@ -36,9 +38,10 @@ struct DeckDetailView: View {
     @State private var variantSelection: Set<String> = []
     @State private var variantGroupName = ""
 
-    init(model: AppModel, target: DeckDetailTarget, initialSelectedCardID: String? = nil) {
+    init(model: AppModel, target: DeckDetailTarget, initialSelectedCardID: String? = nil, statsLadder: RankedLadder? = nil) {
         self.model = model
         self.target = target
+        self.statsLadder = statsLadder
         self._selectedCardID = State(initialValue: initialSelectedCardID)
     }
 
@@ -99,10 +102,10 @@ struct DeckDetailView: View {
 
     private var stats: DeckWinStats {
         switch target {
-        case .imported(let deck): return model.winStats(forDeck: deck)
-        case .collection(let deck): return model.winStats(forCollectionDeck: deck)
+        case .imported(let deck): return model.winStats(forDeck: deck, ladderScope: statsLadder)
+        case .collection(let deck): return model.winStats(forCollectionDeck: deck, ladderScope: statsLadder)
         case .history(let name, let key, let heroClass):
-            return model.winStatsForHistoryDeck(name: name, key: key, heroClass: heroClass)
+            return model.winStatsForHistoryDeck(name: name, key: key, heroClass: heroClass, ladderScope: statsLadder)
         case .arenaRun(let run):
             return model.arenaRunStats(run)
         }
