@@ -557,19 +557,24 @@ struct DeckDetailView: View {
                     GridItem(.flexible(), spacing: 8),
                 ], alignment: .leading, spacing: 5) {
                     ForEach(rows) { row in
-                        Button {
-                            if let id = row.cardID { selectedCardID = id }
-                        } label: {
-                            TrackerRowView(row: row, mode: playMode, enableHover: false)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                        .strokeBorder(
-                                            selectedCardID == row.cardID ? Palette.accent.opacity(0.85) : Color.clear,
-                                            lineWidth: 1
-                                        )
+                        // 注意：TrackerRowView 自身带 onTapGesture（用于局内点牌），会把外层 Button 的点击吞掉，
+                        // 所以这里不要用 Button 包，而是直接用 onRowTap 处理点击；enableHover 打开后悬停也会弹出卡牌详情。
+                        TrackerRowView(
+                            row: row,
+                            mode: playMode,
+                            enableHover: true,
+                            onRowTap: {
+                                if let id = row.cardID { selectedCardID = id }
+                            }
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .strokeBorder(
+                                    selectedCardID == row.cardID ? Palette.accent.opacity(0.85) : Color.clear,
+                                    lineWidth: 1
                                 )
-                        }
-                        .buttonStyle(.plain)
+                                .allowsHitTesting(false)
+                        )
                         .contentShape(Rectangle())
                     }
                 }
@@ -581,27 +586,76 @@ struct DeckDetailView: View {
 
     // MARK: - Arena run detail（套牌牌表 + 本轮对阵胜率 + 本轮详细对局）
 
-    /// 有牌表时：右侧栏（宽 330）= 对阵全职业胜率（紧凑两列）+ 本轮对局记录（可滚动）。
+    /// 有牌表时：右侧栏（宽 330）= 卡牌详情（点击左侧卡牌后显示）/ 对阵全职业胜率（紧凑两列）
+    /// + 本轮对局记录（可滚动）。
     private func arenaSidePanel(_ run: ArenaRun) -> some View {
         ScrollView(.vertical, showsIndicators: true) {
             VStack(alignment: .leading, spacing: 8) {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
-                        Text("对阵全职业胜率")
-                            .font(.system(size: 12.5, weight: .bold))
-                            .foregroundStyle(Palette.textPrimary)
-                        Text("本轮 \(stats.games) 场 · \(recordText)")
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(Palette.textTertiary)
-                        Spacer(minLength: 0)
-                    }
-                    LazyVGrid(columns: [
-                        GridItem(.flexible(), spacing: 5),
-                        GridItem(.flexible(), spacing: 5),
-                    ], alignment: .leading, spacing: 4) {
-                        ForEach(allMatchups, id: \.heroClass) { matchup in
-                            arenaCompactMatchupRow(matchup)
+                if let selectedCardID, let content = CardTooltipContent.build(cardID: selectedCardID, mode: playMode) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "rectangle.stack.fill")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(Palette.accentSoft)
+                            Text(CardDB.shared.displayName(for: selectedCardID))
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(Palette.textPrimary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                            Spacer(minLength: 0)
+                            Button {
+                                self.selectedCardID = nil
+                            } label: {
+                                HStack(spacing: 2) {
+                                    Image(systemName: "chevron.left")
+                                        .font(.system(size: 7.5, weight: .bold))
+                                    Text("返回对阵")
+                                }
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundStyle(Palette.accentSoft)
+                                .padding(.horizontal, 6)
+                                .frame(height: 20)
+                                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.accent.opacity(0.16)))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .strokeBorder(Palette.accent.opacity(0.30), lineWidth: 0.7)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .help("关闭卡牌详情，返回对阵全职业胜率")
                         }
+                        CardTooltipBody(content: content, interactiveRelated: false)
+                            .frame(width: 306)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 6) {
+                            Text("对阵全职业胜率")
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(Palette.textPrimary)
+                            Text("本轮 \(stats.games) 场 · \(recordText)")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(Palette.textTertiary)
+                            Spacer(minLength: 0)
+                        }
+                        LazyVGrid(columns: [
+                            GridItem(.flexible(), spacing: 5),
+                            GridItem(.flexible(), spacing: 5),
+                        ], alignment: .leading, spacing: 4) {
+                            ForEach(allMatchups, id: \.heroClass) { matchup in
+                                arenaCompactMatchupRow(matchup)
+                            }
+                        }
+                        HStack(spacing: 4) {
+                            Image(systemName: "hand.tap.fill")
+                                .font(.system(size: 8.5, weight: .semibold))
+                                .foregroundStyle(Palette.accentSoft)
+                            Text("点击左侧任意卡牌，在这里查看卡图与完整卡牌详情")
+                                .font(.system(size: 9.5, weight: .medium))
+                                .foregroundStyle(Palette.textTertiary)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.top, 2)
                     }
                 }
                 Divider().overlay(Color.white.opacity(0.07))

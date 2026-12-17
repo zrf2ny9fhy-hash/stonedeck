@@ -282,6 +282,14 @@ enum SnapshotRenderer {
                 name: "deck_detail_arena",
                 dir: dir
             )
+            if let firstCard = arenaPreviewCards.first?.cardID {
+                render(
+                    DeckDetailView(model: dashModel, target: .arenaRun(arenaRun), initialSelectedCardID: firstCard),
+                    size: CGSize(width: 960, height: 700),
+                    name: "deck_detail_arena_card",
+                    dir: dir
+                )
+            }
         }
         // 历史记录卡组详情（本机没有卡表）：总胜率 + 对阵全职业
         render(
