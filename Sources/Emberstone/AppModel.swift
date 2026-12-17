@@ -279,6 +279,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var arenaDraftInProgress: Bool = false
     /// 正在通过屏幕 OCR 跟随标准/狂野套牌编辑器。
     @Published private(set) var deckEditorPreviewActive: Bool = false
+    /// 编辑器顶部实际符文槽（从左到右）；nil 时回退到按卡牌需求计算。
+    @Published private(set) var deckEditorRuneSlots: [RuneKind]?
     @Published private(set) var showingDeckPreview: Bool = false
     /// 当前对局补全牌库用的卡组来自炉石收藏/开始匹配日志（而不是手动导入）
     @Published private(set) var usingCollectionDeck: Bool = false
@@ -608,6 +610,7 @@ final class AppModel: ObservableObject {
     /// 先把它作为「已选卡组」整副显示出来；进对局后直接用它补全整个牌库。
     private func handleStartedDeck(_ deck: CollectionDeck, kind: DeckStartKind?) {
         if deckEditorPreviewActive { deckEditorPreviewActive = false }
+        if deckEditorRuneSlots != nil { deckEditorRuneSlots = nil }
         if kind == .arena {
             lastArenaDeck = deck.asDeck()
         }
@@ -658,6 +661,7 @@ final class AppModel: ObservableObject {
     private func clearDeckPreview() {
         cancelPreviewTimer()
         if deckEditorPreviewActive { deckEditorPreviewActive = false }
+        if deckEditorRuneSlots != nil { deckEditorRuneSlots = nil }
         if showingDeckPreview { showingDeckPreview = false }
         if previewDeck != nil { previewDeck = nil }
         if previewDeckKind != nil { previewDeckKind = nil }
@@ -747,6 +751,7 @@ final class AppModel: ObservableObject {
         guard allowWhileGameActive || snapshot == nil || snapshot?.phase == .ended else { return }
         arenaScreenSuppression = false
         deckEditorPreviewActive = false
+        deckEditorRuneSlots = nil
         let unchanged = selectedCollectionDeck?.id == deck.id
             && previewDeck?.name == deck.name
             && showingDeckPreview
@@ -766,7 +771,7 @@ final class AppModel: ObservableObject {
 
     /// 套牌编辑器 OCR 跟随：右侧套牌列表实时变化时更新预览，
     /// 死亡骑士的符文需求随 DeckRuneStrip 自动更新。
-    func followDeckEditorFromScreen(_ deck: Deck) {
+    func followDeckEditorFromScreen(_ deck: Deck, runeSlots: [RuneKind]? = nil) {
         guard !isDemoRunning else { return }
         guard snapshot == nil || snapshot?.phase == .ended else { return }
         arenaScreenSuppression = false
@@ -774,7 +779,9 @@ final class AppModel: ObservableObject {
             && previewDeck?.name == deck.name
             && previewDeck?.heroClass == deck.heroClass
             && previewDeck?.cards == deck.cards
+            && deckEditorRuneSlots == runeSlots
         deckEditorPreviewActive = true
+        deckEditorRuneSlots = runeSlots
         if unchanged { return }
         previewDeck = deck
         previewDeckKind = nil
@@ -792,6 +799,7 @@ final class AppModel: ObservableObject {
         guard deckEditorPreviewActive else { return }
         guard snapshot == nil || snapshot?.phase == .ended else { return }
         deckEditorPreviewActive = false
+        deckEditorRuneSlots = nil
         recomputeOverlayVisibility()
     }
 
@@ -1084,6 +1092,7 @@ final class AppModel: ObservableObject {
     func followArenaFromScreen(active: Bool) {
         guard !isDemoRunning else { return }
         if deckEditorPreviewActive { deckEditorPreviewActive = false }
+        if deckEditorRuneSlots != nil { deckEditorRuneSlots = nil }
         if active, let deck = arenaDraftDeck ?? lastArenaDeck {
             arenaScreenSuppression = false
             guard snapshot == nil || snapshot?.phase == .ended else { return }

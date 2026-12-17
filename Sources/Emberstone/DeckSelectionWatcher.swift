@@ -100,11 +100,22 @@ final class DeckSelectionWatcher {
             let normalizedTop = topLines.map { DeckSelectionMatch.normalize($0).lowercased() }
             // 套牌编辑器：右侧整套牌列表 + 底部「5/30 卡牌」「完成」。
             let panelRect = CGRect(x: W * 0.66, y: H * 0.04, width: W * 0.27, height: H * 0.92)
-            let panelTokens = recognizePanelTokens(image: image, rect: panelRect)
+            guard let panelImage = image.cropping(to: panelRect) else { return }
+            let panelTokens = recognizePanelTokens(image: panelImage)
             if let editor = DeckEditorOCRParser.parse(tokens: panelTokens) {
                 model.leaveArenaScreen()
                 let deck = Deck(name: editor.name, heroClass: editor.heroClass, cards: editor.cards)
-                model.followDeckEditorFromScreen(deck)
+                // 顶部三枚符文槽的真实状态（与卡牌需求不一定相同，用户可手动调整组合）。
+                var runeSlots: [RuneKind]?
+                if let topToken = panelTokens.min(by: { $0.y < $1.y }) {
+                    let titleBottom = topToken.y + topToken.height
+                    runeSlots = RuneSlotDetector.detect(
+                        image: panelImage,
+                        bandTop: titleBottom + 0.025,
+                        bandBottom: min(0.5, titleBottom + 0.108)
+                    )
+                }
+                model.followDeckEditorFromScreen(deck, runeSlots: runeSlots)
                 return
             }
             model.leaveDeckEditorScreen()
@@ -138,8 +149,7 @@ final class DeckSelectionWatcher {
     }
 
     /// 右侧套牌列表 OCR。坐标转成左上原点、相对裁剪区域的 0...1，用于牌名/张数解析。
-    private func recognizePanelTokens(image: CGImage, rect: CGRect) -> [DeckEditorOCRToken] {
-        guard let cropped = image.cropping(to: rect) else { return [] }
+    private func recognizePanelTokens(image cropped: CGImage) -> [DeckEditorOCRToken] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = false

@@ -30,6 +30,7 @@ let checks: [(String, () throws -> Void)] = [
     ("deathKnightRuneRequirements", CoreChecks.deathKnightRuneRequirements),
     ("arenaLogDraftTracking", CoreChecks.arenaLogDraftTracking),
     ("deckEditorOCRFollowsCardsAndRunes", CoreChecks.deckEditorOCRFollowsCardsAndRunes),
+    ("runeSlotDetectorReadsOfficialIcons", CoreChecks.runeSlotDetectorReadsOfficialIcons),
     ("deckSelectionScreenNameMatching", CoreChecks.deckSelectionScreenNameMatching),
     ("discoveryPoolsAndDeckBottomText", CoreChecks.discoveryPoolsAndDeckBottomText),
     ("deckBottomTracking", CoreChecks.deckBottomTracking),

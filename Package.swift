@@ -19,6 +19,9 @@ let package = Package(
                 .copy("Resources/format_wild.json"),
                 .copy("Resources/format_arena.json"),
                 .copy("Resources/key_cards_zhCN.json"),
+                .copy("Resources/rune_blood.png"),
+                .copy("Resources/rune_frost.png"),
+                .copy("Resources/rune_unholy.png"),
             ]
         ),
         .executableTarget(

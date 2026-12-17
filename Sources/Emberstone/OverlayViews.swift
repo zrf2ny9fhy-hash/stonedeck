@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import EmberstoneCore
 
 /// 悬浮窗分栏：左侧记录对手，右侧记录自己（仿 Firestone 局内双栏记牌器）。
@@ -260,7 +261,10 @@ struct TrackerDeckPreviewHeader: View {
                     .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(TrackerTheme.textFaint)
                     .lineLimit(1)
-                DeckRuneStrip(requirement: deck.runeRequirement())
+                DeckRuneStrip(
+                    requirement: deck.runeRequirement(),
+                    slots: model.deckEditorPreviewActive ? model.deckEditorRuneSlots : nil
+                )
             }
             Spacer(minLength: 2)
         }
@@ -1133,31 +1137,53 @@ struct ClassBadge: View {
 /// 死亡骑士套牌符文需求：鲜血 / 冰霜 / 邪恶。
 struct DeckRuneStrip: View {
     let requirement: DeckRuneRequirement
+    var slots: [RuneKind]? = nil
+    var iconSize: CGFloat = 18
 
-    private func chip(_ label: String, _ count: Int, _ color: Color) -> some View {
-        HStack(spacing: 2) {
-            Circle().fill(color).frame(width: 6, height: 6)
-            Text("\(label) \(count)")
-                .font(.system(size: 8.5, weight: .bold))
-                .foregroundStyle(color)
-        }
-        .padding(.horizontal, 3)
-        .frame(height: 14)
-        .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(color.opacity(0.12)))
+    private var kinds: [RuneKind] {
+        if let slots { return Array(slots.prefix(3)) }
+        var result: [RuneKind] = []
+        result.append(contentsOf: Array(repeating: .blood, count: requirement.blood))
+        result.append(contentsOf: Array(repeating: .frost, count: requirement.frost))
+        result.append(contentsOf: Array(repeating: .unholy, count: requirement.unholy))
+        return Array(result.prefix(3))
     }
 
     var body: some View {
-        if requirement.total > 0 {
-            HStack(spacing: 3) {
-                if requirement.blood > 0 { chip("鲜血", requirement.blood, Color(hex: 0xD9574F)) }
-                if requirement.frost > 0 { chip("冰霜", requirement.frost, Color(hex: 0x4A9CE8)) }
-                if requirement.unholy > 0 { chip("邪恶", requirement.unholy, Color(hex: 0x5BBF65)) }
-                if !requirement.isValid {
+        let kinds = kinds
+        let overrun = slots == nil && !requirement.isValid
+        if !kinds.isEmpty || overrun {
+            HStack(spacing: 2) {
+                ForEach(Array(kinds.enumerated()), id: \.offset) { _, kind in
+                    RuneSlotIcon(kind: kind, size: iconSize)
+                }
+                if overrun {
                     Text("符文超限")
                         .font(.system(size: 8.5, weight: .bold))
                         .foregroundStyle(Palette.gold)
                 }
             }
+        }
+    }
+}
+
+/// 炉石同款符文图标（鲜血菱形 / 冰霜圆形 / 邪恶方形）。
+struct RuneSlotIcon: View {
+    let kind: RuneKind
+    let size: CGFloat
+
+    var body: some View {
+        if let url = RuneIconArtwork.url(for: kind), let image = NSImage(contentsOf: url) {
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: size, height: size)
+                .accessibilityLabel("\(kind.displayName)符文")
+        } else {
+            Circle()
+                .fill(kind == .blood ? Color(hex: 0xD9574F) : (kind == .frost ? Color(hex: 0x4A9CE8) : Color(hex: 0x5BBF65)))
+                .frame(width: size * 0.75, height: size * 0.75)
+                .accessibilityLabel("\(kind.displayName)符文")
         }
     }
 }

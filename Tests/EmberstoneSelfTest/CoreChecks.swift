@@ -346,6 +346,34 @@ enum CoreChecks {
         expect(DeckEditorOCRParser.parse(tokens: Array(tokens.prefix(3))) == nil)
     }
 
+    /// 编辑器顶部符文槽：按颜色从左到右识别为真实符文，并确认官方图标资源存在。
+    static func runeSlotDetectorReadsOfficialIcons() {
+        let width = 300, height = 90
+        var rgba = [UInt8](repeating: 0, count: width * height * 4)
+        func fill(_ x0: Int, _ x1: Int, _ r: UInt8, _ g: UInt8, _ b: UInt8) {
+            for y in 25..<65 {
+                for x in x0..<x1 {
+                    let i = (y * width + x) * 4
+                    rgba[i] = r; rgba[i + 1] = g; rgba[i + 2] = b; rgba[i + 3] = 255
+                }
+            }
+        }
+        fill(30, 70, 200, 40, 40)      // 鲜血（红）
+        fill(110, 150, 40, 120, 230)   // 冰霜（蓝）
+        fill(190, 230, 90, 200, 90)    // 邪恶（绿）
+        fill(250, 270, 210, 170, 50)   // 金色边框不应被识别为符文
+        let slots = RuneSlotDetector.detect(
+            rgba: rgba, width: width, height: height, bandTop: 0.2, bandBottom: 0.8
+        )
+        expect(slots == [.blood, .frost, .unholy])
+        expect(RuneSlotDetector.detect(
+            rgba: rgba, width: width, height: height, bandTop: 0.0, bandBottom: 0.2
+        ) == nil)
+        for kind in RuneKind.allCases {
+            expect(RuneIconArtwork.url(for: kind) != nil)
+        }
+    }
+
     static func decksLogParserReadsCollectionAndStartedDeck() throws {
         // 真实卡组代码：狂野暗牧 / 标准德鲁伊
         let code = "AAEBAZ/HAgKRvAK79wMOoQSRD+mwA7q2A9fOA633A42BBN2kBZWqBcSoBvyoBte6BtXBBtzzBgAA"
