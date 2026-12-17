@@ -61,6 +61,57 @@ public enum RankMedalRecognizer {
         return RankMedalGuess(position: position, digitConfidence: res.digitConfidence, leagueConfidence: res.leagueConfidence)
     }
 
+    /// 天梯「选择套牌」页面：数字来自 Vision OCR，这里只取徽章颜色判定联赛。
+    /// 与对局左下角的识别共用同一套色相规则；`digitBox` 为 Vision 归一化坐标（左下原点）。
+    public static func leagueForLobby(image: CGImage, digitBox: CGRect) -> (league: RankLeague, confidence: Double)? {
+        guard let (rgba, width, height) = RankStarRecognizer.rgba(from: image) else { return nil }
+        return leagueForLobby(rgba: rgba, width: width, height: height, digitBox: digitBox)
+    }
+
+    public static func leagueForLobby(
+        rgba: [UInt8], width: Int, height: Int, digitBox: CGRect
+    ) -> (league: RankLeague, confidence: Double)? {
+        guard width > 64, height > 64, rgba.count >= width * height * 4,
+              digitBox.width > 0, digitBox.height > 0 else { return nil }
+        let bx = max(0, Int((Double(width) * digitBox.minX).rounded()))
+        let by = max(0, Int((Double(height) * (1.0 - digitBox.maxY)).rounded()))
+        let bw = max(1, Int((Double(width) * digitBox.width).rounded()))
+        let bh = max(1, Int((Double(height) * digitBox.height).rounded()))
+        let lh = bh
+        let padX = Int(Double(lh) * 1.15)
+        let padY = Int(Double(lh) * 0.25)
+        let inner = Int(Double(lh) * 0.20)
+        let sx0 = max(0, bx - padX), sx1 = min(width - 1, bx + bw + padX)
+        let sy0 = max(0, by - padY)
+        let sy1 = min(height - 1, by + bh + Int(Double(lh) * 1.15))
+        guard sx1 > sx0, sy1 > sy0 else { return nil }
+        var hues: [Double] = [], sats: [Double] = [], vals: [Double] = []
+        for y in sy0...sy1 {
+            for x in sx0...sx1 {
+                if x >= bx - inner, x <= bx + bw + inner, y >= by - inner, y <= by + bh + inner { continue }
+                let i = (y * width + x) * 4
+                let r = Double(rgba[i]) / 255, g = Double(rgba[i + 1]) / 255, b = Double(rgba[i + 2]) / 255
+                let mx = max(r, g, b), mn = min(r, g, b), d = mx - mn
+                let v = mx
+                let s = mx > 0 ? d / mx : 0
+                guard v >= 0.28, v <= 0.94, s >= 0.08, s <= 0.75 else { continue }
+                var h = 0.0
+                if d > 1e-6 {
+                    if mx == r { h = ((g - b) / d).truncatingRemainder(dividingBy: 6) }
+                    else if mx == g { h = (b - r) / d + 2 }
+                    else { h = (r - g) / d + 4 }
+                    h *= 60
+                    if h < 0 { h += 360 }
+                }
+                hues.append(h); sats.append(s); vals.append(v)
+            }
+        }
+        guard hues.count >= 40 else { return nil }
+        let (league, conf) = classifyLeague(hue: median(hues), sat: median(sats), val: median(vals))
+        guard league != .legend else { return nil }
+        return (league, conf)
+    }
+
     /// 输入 RGBA8（第一行是图片顶部），返回识别到的段位。
     public static func recognize(rgba: [UInt8], width: Int, height: Int) -> Result? {
         guard width > 120, height > 120, rgba.count >= width * height * 4 else { return nil }

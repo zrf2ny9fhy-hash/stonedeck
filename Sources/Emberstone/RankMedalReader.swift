@@ -52,6 +52,30 @@ enum RankMedalCamera {
             return nil
         }
     }
+
+    /// 只取炉石窗口截图，给「对战结束后的中央段位变化」识别用。
+    static func captureWindowImage() async -> CGImage? {
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+            let windows = content.windows.filter { w in
+                (w.owningApplication?.bundleIdentifier ?? "") == "unity.Blizzard Entertainment.Hearthstone"
+                    && w.frame.width > 800 && w.frame.height > 400
+            }
+            guard let window = windows.max(by: {
+                $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height
+            }) else { return nil }
+            let filter = SCContentFilter(desktopIndependentWindow: window)
+            let cfg = SCStreamConfiguration()
+            cfg.width = Int(window.frame.width) * 2
+            cfg.height = Int(window.frame.height) * 2
+            cfg.showsCursor = false
+            cfg.capturesAudio = false
+            if #available(macOS 15.0, *) { cfg.captureMicrophone = false }
+            return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
+        } catch {
+            return nil
+        }
+    }
 }
 
 /// 天梯对局开始后自动读取左下角段位徽章：识别成功就更新当前段位（悬浮窗徽章 + 之后的历史记录）。
@@ -68,6 +92,11 @@ final class RankMedalWatcher {
     private var lastNonce = 0
     private var reportedFailureToken: String?
     private var reportedPermission = false
+    private var postGameToken = ""
+    private var postGameStartedAt: Date?
+    private var postGameAttempts = 0
+    private var postGameFinished = false
+    private var lastPostGameAttemptAt: Date?
 
     init(model: AppModel) {
         self.model = model
@@ -85,8 +114,12 @@ final class RankMedalWatcher {
     private func poll() {
         guard !model.isDemoRunning else { return }
         guard HearthstoneApp.isRunning else { return }
-        guard let snap = model.snapshot, snap.phase != .ended,
-              RankBracket.isRankedLadder(gameTypeRaw: snap.gameTypeRaw, mode: snap.mode) else { return }
+        guard let snap = model.snapshot else { return }
+        if snap.phase == .ended {
+            pollPostGame(snap)
+            return
+        }
+        guard RankBracket.isRankedLadder(gameTypeRaw: snap.gameTypeRaw, mode: snap.mode) else { return }
         let token = snap.gameCreatedToken
         guard !token.isEmpty else { return }
 
@@ -142,7 +175,51 @@ final class RankMedalWatcher {
             // 等待截图期间可能已经换局或用户手动设置了段位
             guard token == self.currentToken, !model.isManualRankLockedForCurrentGame() else { return }
             finishedToken = token
+            // 天梯选牌页能同时读出「联赛+级数+星数」，是更强的信号；对局内徽章更小、受背景光影响，
+            // 已有选牌页识别结果时不要用这里的低置信颜色分类把它覆盖（实测铂金5曾被误判成青铜5）。
+            if let ladder = RankedLadder(mode: snap.mode),
+               model.rankStarsByLadder[ladder.rawValue] != nil,
+               model.rankPositionsByLadder[ladder.rawValue] != nil {
+                return
+            }
             model.applyScreenDetectedRank(guess.position, mode: snap.mode)
+        }
+    }
+
+    /// 对战结束后几秒内，屏幕正中央会显示段位/星数变化（不同局可能出现在点击继续前后）。
+    /// 这里短时间重试读取中央；读不到不会改动已有值，之后选牌页的识别仍会校准。
+    private func pollPostGame(_ snap: GameSnapshot) {
+        guard RankBracket.isRankedLadder(gameTypeRaw: snap.gameTypeRaw, mode: snap.mode),
+              let ladder = RankedLadder(mode: snap.mode) else { return }
+        let token = snap.gameCreatedToken
+        guard !token.isEmpty else { return }
+        if token != postGameToken {
+            postGameToken = token
+            postGameStartedAt = Date()
+            postGameAttempts = 0
+            postGameFinished = false
+            lastPostGameAttemptAt = nil
+        }
+        guard !postGameFinished else { return }
+        if let start = postGameStartedAt, Date().timeIntervalSince(start) > 25 { return }
+        guard postGameAttempts < 25, !busy else { return }
+        if let last = lastPostGameAttemptAt, Date().timeIntervalSince(last) < 0.8 { return }
+        guard CGPreflightScreenCaptureAccess(), !model.isManualRankLockedForCurrentGame() else { return }
+        busy = true
+        postGameAttempts += 1
+        lastPostGameAttemptAt = Date()
+        Task { @MainActor in
+            defer { self.busy = false }
+            guard let image = await RankMedalCamera.captureWindowImage(),
+                  self.postGameToken == token,
+                  let result = PostGameRankOCR.recognize(image: image) else { return }
+            if self.model.currentRankPosition != result.position {
+                self.model.selectRankPosition(result.position, source: .screen, ladder: ladder)
+            }
+            if let stars = result.stars {
+                self.model.applyScreenDetectedRankStars(stars, ladder: ladder)
+            }
+            self.postGameFinished = true
         }
     }
 }

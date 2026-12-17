@@ -340,6 +340,8 @@ final class AppModel: ObservableObject {
     @Published var rankDetectionStatus: String?
     /// 竞技场「你的等级」实时分数（屏幕 OCR；仅在主控制台显示，不进记牌器）。
     @Published private(set) var arenaRating: Int?
+    /// 酒馆战棋等级积分（屏幕 OCR，与竞技场/天梯分别保存、分别显示）。
+    @Published private(set) var battlegroundsRating: Int?
     /// 屏幕识别请求信号：Watcher 监听它做一次立即重试（控制台「识别屏幕」按钮）。
     @Published private(set) var rankRescanNonce: Int = 0
     /// 手动改段位时记下当时的对局 token：这一局不再被自动识别覆盖。
@@ -466,6 +468,8 @@ final class AppModel: ObservableObject {
     private var didRecordGame = false
     private var recapHidden = false
     private var isPreview: Bool = false
+    /// 启动加载段位簿时暂停 didSet 回写：rankPositions 先赋值会触发 save，把尚未加载的 rankStars 写回 {}。
+    private var isLoadingPersistedRankState = true
     private var demoDeckName: String?
     private var cancellables = Set<AnyCancellable>()
     /// 自动学习去重：当前这局是否已经计入 gamesSeen
@@ -512,8 +516,13 @@ final class AppModel: ObservableObject {
            let saved = try? rankDecoder.decode([String: Int].self, from: data) {
             rankStarsByLadder = saved
         }
-        if let savedRating = defaults.object(forKey: "arenaRating") as? Int {
-            arenaRating = savedRating
+        // 「你的等级」是酒馆战棋的等级积分；前几版误存成 arenaRating 的旧值直接清掉，
+        // 不再出现在「竞技场战绩」卡片里（酒馆战棋有独立的 battlegroundsRating 和卡片）。
+        if defaults.object(forKey: "arenaRating") != nil {
+            defaults.removeObject(forKey: "arenaRating")
+        }
+        if let savedBG = defaults.object(forKey: "battlegroundsRating") as? Int, savedBG > 0 {
+            battlegroundsRating = savedBG
         }
         // 精确段位隐含了所属分组；缺失时补齐（例如旧版本只写过 currentRankPosition）。
         for (ladder, position) in rankPositionsByLadder {
@@ -537,6 +546,7 @@ final class AppModel: ObservableObject {
         } else {
             historyRankFilter = currentRankBracket
         }
+        isLoadingPersistedRankState = false
         saveRankLaddersIfNeeded()
         // 恢复上一局可靠识别出的本地账号：以后开局直接锁定我方，减少双方读反。
         if defaults.object(forKey: "localAccountHi") != nil, defaults.object(forKey: "localAccountLo") != nil {
@@ -647,11 +657,22 @@ final class AppModel: ObservableObject {
         let hero = state.heroCardID.flatMap { CardDB.shared.heroClass(forCardID: $0) }
         var counts: [String: Int] = [:]
         for card in state.cards { counts[card, default: 0] += 1 }
-        // 重选 5 张后、弃牌完成前，日志仍是旧的 27 张快照；用上一份完整套牌 + 新选 5 张推导临时 35 张。
-        if state.phase == .activeDeck, !state.redraftPicks.isEmpty {
+        // Arena.log 的 `Draft deck contains` 在重选弃牌后常回退成 28 张（截图实测），不能覆盖
+        // Decks.log 已写出的 30 张完整套牌。重选结束后以 arenaDecks 的完整 30 张记录为底；
+        // 若还在选新牌，则再加 redraftPicks 组成暂态 35 张。只有不存在完整记录时才退回日志列表。
+        let savedArenaRecord = state.deckID.flatMap { arenaDecks[$0] }
+        let savedArenaTotal = savedArenaRecord?.cards.reduce(0) { $0 + $1.count } ?? 0
+        if savedArenaRecord != nil, savedArenaTotal == 30, state.redraftPicks.isEmpty,
+           state.phase == .activeDeck || state.phase == .redrafting {
+            counts.removeAll()
+            for entry in savedArenaRecord!.cards { counts[entry.cardID, default: 0] += entry.count }
+        } else if state.phase == .activeDeck || state.phase == .redrafting,
+                  !state.redraftPicks.isEmpty {
             counts.removeAll()
             if let base = lastArenaDeck {
                 for entry in base.cards { counts[entry.cardID, default: 0] += entry.count }
+            } else if let record = savedArenaRecord {
+                for entry in record.cards { counts[entry.cardID, default: 0] += entry.count }
             } else {
                 for card in state.cards { counts[card, default: 0] += 1 }
             }
@@ -678,6 +699,9 @@ final class AppModel: ObservableObject {
         )
         arenaDraftDeck = deck
         arenaDraftInProgress = inProgress
+        if !inProgress, state.redraftPicks.isEmpty, deck.totalCards == 30 {
+            lastArenaDeck = deck
+        }
         if !state.redraftPicks.isEmpty {
             // 重选/弃牌期间不让编辑器 OCR 的半截列表覆盖日志推导的完整套牌。
             if deckEditorPreviewActive { deckEditorPreviewActive = false }
@@ -1763,10 +1787,20 @@ final class AppModel: ObservableObject {
 
     /// 从竞技场界面的「你的等级 996」写入；只给主控制台展示。
     func applyScreenDetectedArenaRating(_ rating: Int) {
-        let clamped = max(0, min(99_999, rating))
+        guard rating > 0 else { return }
+        let clamped = min(99_999, rating)
         guard arenaRating != clamped else { return }
         arenaRating = clamped
         if !isPreview { UserDefaults.standard.set(clamped, forKey: "arenaRating") }
+    }
+
+    /// 酒馆战棋页面的「你的等级 996」单独保存，不能和竞技场等级混用。
+    func applyScreenDetectedBattlegroundsRating(_ rating: Int) {
+        guard rating > 0 else { return }
+        let clamped = min(99_999, rating)
+        guard battlegroundsRating != clamped else { return }
+        battlegroundsRating = clamped
+        if !isPreview { UserDefaults.standard.set(clamped, forKey: "battlegroundsRating") }
     }
 
     /// 控制台「识别屏幕」按钮：请求 Watcher 立即重新识别一次。
@@ -1799,7 +1833,7 @@ final class AppModel: ObservableObject {
 
     /// 新版本按天梯字典保存；旧版单值 key 继续写当前天梯，便于回退。
     private func saveRankLaddersIfNeeded() {
-        guard !isPreview else { return }
+        guard !isPreview, !isLoadingPersistedRankState else { return }
         let defaults = UserDefaults.standard
         let encoder = JSONEncoder()
         if let data = try? encoder.encode(rankPositionsByLadder) {

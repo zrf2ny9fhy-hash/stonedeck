@@ -50,6 +50,7 @@ struct DashboardView: View {
                                model.history.contains(where: { $0.playMode == .arena }) {
                                 ArenaRunsCard(model: model, openDeckDetail: { openDeckDetail($0) })
                             }
+                            BattlegroundsScoreCard(model: model)
                             HistoryCard(model: model)
                         }
                         .frame(width: 330)
@@ -2252,6 +2253,57 @@ struct CardDatabaseCard: View {
                         .foregroundStyle(Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+            }
+        }
+    }
+}
+
+// MARK: - Battlegrounds score card
+
+/// 酒馆战棋的等级积分单独成卡：与「竞技场战绩」的竞技场等级、天梯的标准/狂野段位互不混用。
+struct BattlegroundsScoreCard: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        CardShell(
+            "酒馆战棋",
+            icon: "crown.fill",
+            trailing: {
+                Text("等级积分")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Palette.textTertiary)
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(LinearGradient(colors: [Color(hex: 0x2B3D62), Color(hex: 0x16243A)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .frame(width: 54, height: 54)
+                        Image(systemName: "dice.fill")
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundStyle(Palette.blue)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("酒馆战棋分数")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Palette.textSecondary)
+                        if let rating = model.battlegroundsRating {
+                            Text("\(rating)")
+                                .font(.system(size: 27, weight: .heavy, design: .rounded))
+                                .foregroundStyle(Palette.blue)
+                        } else {
+                            Text("等待识别")
+                                .font(.system(size: 15, weight: .bold, design: .rounded))
+                                .foregroundStyle(Palette.textTertiary)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                Text("进入酒馆战棋页面后自动从屏幕识别并保存；与标准/狂野段位、竞技场等级分别保存、分别显示。记牌器不显示此分数。")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Palette.textTertiary)
+                    .lineSpacing(1)
             }
         }
     }

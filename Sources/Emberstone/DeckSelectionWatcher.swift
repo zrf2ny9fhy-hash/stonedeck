@@ -106,10 +106,23 @@ final class DeckSelectionWatcher {
             let lobbyArenaMode = normalizedTop.contains(where: { $0.contains("竞技场") || $0.contains("arena") })
                 || normalizedRight.contains(where: { $0.contains("通票") || $0.contains("最佳奖励") || $0.contains("查看套牌") })
                 || normalizedTop.contains(where: { $0.contains("draft") || $0.contains("选牌") || $0.contains("新卡牌") })
+            let lobbyBattlegroundsMode = normalizedTop.contains(where: {
+                $0.contains("酒馆战棋") || $0.contains("战棋") || $0.contains("battleground")
+            }) || normalizedRight.contains(where: {
+                $0.contains("酒馆战棋") || $0.contains("战棋") || $0.contains("battleground")
+            })
             let lobbyHasStart = normalizedRight.contains(where: { $0.contains("开始") })
+            let lobbyLadder: RankedLadder? = {
+                for ladder in RankedLadder.allCases where normalizedTop.contains(where: { $0.contains(ladder.title) }) {
+                    return ladder
+                }
+                return nil
+            }()
 
             // 中部 OCR：竞技场「你的等级 996」以及天梯选牌页的段位数字（星数锚点）。
-            let lobbyRect = CGRect(x: W * 0.25, y: H * 0.02, width: W * 0.50, height: H * 0.58)
+            // 高度覆盖到 0.70H：竞技场界面的「996」正好在「你的等级」下方，0.58H 会把它裁掉，
+            // 只剩标题时正则可能抓到下一行的其它数字。
+            let lobbyRect = CGRect(x: W * 0.25, y: H * 0.02, width: W * 0.50, height: H * 0.70)
             if let lobbyImage = image.cropping(to: lobbyRect) {
                 let lobbyRequest = VNRecognizeTextRequest()
                 lobbyRequest.recognitionLevel = .accurate
@@ -118,21 +131,54 @@ final class DeckSelectionWatcher {
                 if (try? VNImageRequestHandler(cgImage: lobbyImage, options: [:]).perform([lobbyRequest])) != nil {
                     let observations = lobbyRequest.results ?? []
                     let lobbyLines = observations.compactMap { $0.topCandidates(1).first?.string }
+                    // 「你的等级」是酒馆战棋的等级积分；竞技场页面即使出现同样的文案，
+                    // 也不能把该数字归到竞技场等级（用户实测这是酒馆战棋的分数）。
                     if let rating = ArenaRatingTextParser.extract(from: lobbyLines) {
-                        model.applyScreenDetectedArenaRating(rating)
+                        if lobbyBattlegroundsMode {
+                            model.applyScreenDetectedBattlegroundsRating(rating)
+                        }
                     }
-                    if !lobbyArenaMode, lobbyHasStart,
-                       let expectedTier = model.currentRankPosition?.tier {
-                        for observation in observations {
+                }
+            }
+            // 标题必须真的出现「标准/狂野/经典/幻变」：否则对局里的卡牌文字里碰巧有「开始」等
+            // 词时，下半屏的牌面数字会被误识别成段位（实测会把铂金5覆盖成青铜5）。
+            if !lobbyArenaMode, !lobbyBattlegroundsMode, lobbyHasStart, let lobbyLadder {
+                // 段位徽章在有宽窄两套布局中位置差很多（标准选牌页实测在画面右上区域）；
+                // 用较窄的 OCR 裁剪区单独读数字，避开中间大量文字导致 Vision 漏掉单个数字。
+                // 0.70H 的中央大裁剪用于读竞技场等级，太大会让段位数字 OCR 漏识别。
+                let rankRect = CGRect(x: W * 0.35, y: H * 0.02, width: W * 0.50, height: H * 0.48)
+                if let rankImage = image.cropping(to: rankRect) {
+                    let rankRequest = VNRecognizeTextRequest()
+                    rankRequest.recognitionLevel = .accurate
+                    rankRequest.usesLanguageCorrection = true
+                    rankRequest.recognitionLanguages = ["zh-Hans", "en-US"]
+                    if (try? VNImageRequestHandler(cgImage: rankImage, options: [:]).perform([rankRequest])) != nil {
+                        for observation in rankRequest.results ?? [] {
                             guard let text = observation.topCandidates(1).first?.string else { continue }
                             let compact = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                            guard let tier = Int(compact), tier == expectedTier else { continue }
-                            if let stars = RankStarRecognizer.countFilledStars(
-                                image: lobbyImage, digitBox: observation.boundingBox
-                            ) {
-                                model.applyScreenDetectedRankStars(stars)
-                                break
+                            guard let tier = Int(compact), (1...10).contains(tier),
+                                  // 段位数字在裁剪后的 OCR 框里约 0.06～0.10 高；牌表上的法力值/其它小数字约 0.02，
+                                  // 不先按字号过滤会把「2」等随缘数字也当成段位。
+                                  observation.boundingBox.height >= 0.04,
+                                  let stars = RankStarRecognizer.countFilledStars(
+                                      image: rankImage, digitBox: observation.boundingBox
+                                  ) else { continue }
+                            // 选牌页的徽章比方角小徽章大很多；数字由 Vision OCR，颜色用同一套联赛分类器。
+                            let color = RankMedalRecognizer.leagueForLobby(
+                                image: rankImage, digitBox: observation.boundingBox
+                            )
+                            let league = (color?.confidence ?? 0) >= 0.55
+                                ? color?.league
+                                : model.currentRankPosition?.league
+                            guard let league, league != .legend else { continue }
+                            let ladder = lobbyLadder
+                            if ladder != model.activeRankLadder { model.selectRankLadder(ladder) }
+                            let position = RankPosition(league: league, tier: tier)
+                            if model.currentRankPosition != position {
+                                model.selectRankPosition(position, source: .screen, ladder: ladder)
                             }
+                            model.applyScreenDetectedRankStars(stars, ladder: ladder)
+                            break
                         }
                     }
                 }
