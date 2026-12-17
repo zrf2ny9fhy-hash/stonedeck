@@ -442,9 +442,6 @@ struct TrackerTitleBar: View {
                         .help(helpText)
                 }
             }
-            if side == .local, model.snapshot?.mode == .arena, !model.isShowingDeckPreview {
-                ArenaCompactScoreBadge(wins: model.currentArenaWins, losses: model.currentArenaLosses)
-            }
             if !model.isShowingDeckPreview, let mode = model.snapshot?.mode, !mode.shortName.isEmpty {
                 ModeBadge(mode: mode)
             }
@@ -635,6 +632,10 @@ struct TrackerHeroHeader: View {
                                 .fixedSize()
                                 .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.green.opacity(0.16)))
                                 .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.green.opacity(0.34), lineWidth: 0.8))
+                        }
+                        if side == .local, snapshot.mode == .arena {
+                            ArenaCompactScoreBadge(wins: model.currentArenaWins, losses: model.currentArenaLosses)
+                                .padding(.leading, 6)
                         }
                         if side == .opponent, let progress = snapshot.opponentPlanProgress {
                             Text("已导入牌表")

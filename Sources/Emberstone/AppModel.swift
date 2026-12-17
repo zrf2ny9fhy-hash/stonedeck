@@ -1827,14 +1827,19 @@ final class AppModel: ObservableObject {
         DeckWinStats.summarize(records: arenaRunMatches(run), deckName: run.deckName)
     }
 
-    /// 当前竞技场轮次（优先按正在使用的竞技场 deckKey 匹配；否则取最近未结束的一轮）。
+    /// 当前竞技场轮次：只认正在使用的竞技场 deckKey。
+    /// 新开的一轮还没有结束过任何对局时返回 nil（界面显示 0-0），不能拿上一轮已结束的 5-3 充数。
+    /// 没有 deckKey 兜底时也优先取未结束轮次；竞技场对局进行中绝不回退到往轮。
     /// 这是本地历史推断的胜负，不是官方 run ID。
     var currentArenaRun: ArenaRun? {
         let runs = ArenaRunBuilder.build(from: history)
-        if let key = currentDeckKey, let run = runs.first(where: { $0.deckKey == key }) {
-            return run
+        if let key = currentDeckKey, !key.isEmpty {
+            return runs.first(where: { $0.deckKey == key })
         }
-        return runs.first(where: { !$0.isClosed }) ?? runs.first
+        if let open = runs.first(where: { !$0.isClosed }) {
+            return open
+        }
+        return snapshot?.mode == .arena ? nil : runs.first
     }
 
     /// 记牌器/控制台在竞技场模式显示的胜-负标识（例如 5-2）。

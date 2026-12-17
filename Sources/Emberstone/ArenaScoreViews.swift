@@ -23,19 +23,43 @@ struct ArenaWinEmblemView: View {
                     .fill(LinearGradient(colors: [Color(hex: 0xE5BD63), Color(hex: 0x8B5A1C)], startPoint: .top, endPoint: .bottom))
                     .frame(width: width, height: height)
             }
-            Text("\(wins)")
-                .font(.system(size: width * (wins >= 10 ? 0.35 : 0.48), weight: .black, design: .serif))
-                .foregroundStyle(Color(hex: 0x1A100C))
-                .lineLimit(1)
-                .minimumScaleFactor(0.40)
-                .frame(width: width * 0.32, height: height * 0.70)
-                .background(Ellipse().fill(Color(hex: 0xFFFBF1)))
-                .overlay(Ellipse().stroke(Color(hex: 0x100A08), lineWidth: max(1.1, width * 0.032)))
-                .offset(y: height * 0.045)
+            ArenaOutlinedNumber(
+                text: "\(wins)",
+                fontSize: width * (wins >= 10 ? 0.40 : 0.58),
+                outline: max(1.3, width * 0.055)
+            )
+            .frame(width: width * 0.48, height: height * 0.72)
+            .offset(y: height * 0.045)
         }
         .frame(width: width, height: height)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("竞技场 \(wins) 胜"))
+    }
+}
+
+/// 炉石竞技场同款数字：白色字心 + 黑色描边（0 的中心是透明的，会露出金色徽记）。
+private struct ArenaOutlinedNumber: View {
+    let text: String
+    let fontSize: CGFloat
+    let outline: CGFloat
+
+    var body: some View {
+        ZStack {
+            ForEach(0..<16, id: \.self) { index in
+                let angle = Double(index) * .pi * 2.0 / 16.0
+                Text(text)
+                    .font(.system(size: fontSize, weight: .black, design: .serif))
+                    .foregroundStyle(Color(hex: 0x080604))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.40)
+                    .offset(x: CGFloat(cos(angle)) * outline, y: CGFloat(sin(angle)) * outline)
+            }
+            Text(text)
+                .font(.system(size: fontSize, weight: .black, design: .serif))
+                .foregroundStyle(Color(hex: 0xFFFCF5))
+                .lineLimit(1)
+                .minimumScaleFactor(0.40)
+        }
     }
 }
 
