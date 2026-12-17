@@ -1,12 +1,12 @@
-# stonedeck v2.0.10
+# stonedeck v2.0.11
 
 > macOS 端的炉石传说记牌器，仿照 Firestone 的「局内悬浮记牌器」体验，用原生 Swift / SwiftUI 独立实现。
 > 默认只读取炉石自己写出的 `Power.log`、`Decks.log` 与 `Arena.log`，不读写游戏内存、不注入、不模拟任何操作；可选开启屏幕录制，仅用于识别选牌页当前卡组名称、套牌编辑器右侧套牌列表（不保存、不上传截图）。
 
 ## 下载
 
-- 最新版：[GitHub Releases · stonedeck v2.0.10](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（macOS 14+，公开仓库，所有人可直接下载）
-- 直接下载：[stonedeck-v2.0.10-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v2.0.10/stonedeck-v2.0.10-macOS.zip)
+- 最新版：[GitHub Releases · stonedeck v2.0.11](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（macOS 14+，公开仓库，所有人可直接下载）
+- 直接下载：[stonedeck-v2.0.11-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v2.0.11/stonedeck-v2.0.11-macOS.zip)
 - 解压后把 `stonedeck.app` 拖进「应用程序」；首次打开如果被 Gatekeeper 拦截，右键选择「打开」。只需要保留一个 `stonedeck.app`，不要复制多份。
 
 ![双面板悬浮记牌器](docs/screenshots/overlay_duo.png)
@@ -148,6 +148,7 @@ Firestone 是 Windows 上（Overwolf 平台）非常流行的炉石伴侣，核�
 - **竞技场实时成绩修正（v2.0.8）**：新开的竞技场轮次（当前套牌还没有结束过任何对局）现在显示 `0 胜 / 0 负`，不会回退显示上一轮已结束的 `5-3`；当前轮只认正在使用的竞技场 deckKey。实时翅膀胜场徽记从顶端标题栏移到我方英雄标题的「来自炉石」标记之后，并留出一点间距；胜场数字使用炉石同款黑色描边、白色字心（0 的中空处透明）。
 - **客户端竞技场战绩图标统一（v2.0.9）**：控制台每条 `英雄（胜-负）` 后也使用与记牌器相同的 `ArenaCompactScoreBadge`（金色翅膀胜场数字 + 3 个失败方格，黑边白心数字）。
 - **标准/狂野实时段位移位放大（v2.0.10）**：记牌器的标准/狂野实时段位从顶端标题栏移到「来自炉石」后，和竞技场实时成绩同一位置；段位徽章由 22pt 放大到 28pt，悬停仍提示本局记录段位与对应统计分组。
+- **竞技场胜场底图去 0（v2.0.11）**：清理 `arena_wins_wings.png` 中烘死的旧数字 0（补成金色盾牌底纹）；胜场数字全部由 `ArenaOutlinedNumber` 按当前胜场动态绘制，黑边白心，不会再透出旧 0。
 - **记录胜率（D2 段位 + 职业/卡组下钻）**：卡片顶部与第一行先选**段位**（下拉 6 个选项，由低到高：钻五以下 / 钻五到传说 / 传说 10000 开外 / 传说 10000–5000 / 传说 5000–500 / 传说 500 以内），新结束的对局会记入所选段位；当前精确段位（如铂金 9）属于哪个分组，就自动记入哪个分组。第一行显示全部炉石职业（战士、萨满祭司、潜行者、圣骑士、猎人、德鲁伊、术士、法师、牧师、恶魔猎手、死亡骑士，各带该段位场次）；点职业显示**该职业在当前段位的总胜率**与该职业下**各卡组胜率**；点击卡组打开**卡组详情**，显示该卡组在当前段位/模式下的**对战总胜率**与**对阵全职业分别的胜率**（没交手过的职业显示 —）。旧版本里没记段位的对局不会混入任何段位，卡片会提示「另有 N 场旧对局未记录段位」，可一键归入当前选中段位（手动操作，不自动猜测）。「最近对局」仍可按段位筛选并与模式筛选叠加；**局内悬浮窗仍只显示「套牌胜率 + 对阵本局对手职业胜率」两行**，不受段位影响
 - **记牌器记录当前段位并同步到客户端段位胜率**：每局**开局时**锁定要记录的段位（对局中途改段位不会改写正在进行的这局；自动识别到精确段位后会更新本局锁定）；**只有天梯（`GT_RANKED`）对局记入段位**，竞技场 / 乱斗 / 休闲 / 好友 / 练习按未记段位处理。悬浮窗我方标题栏显示当前记录段位小徽章（如「钻5-传」「500内」，悬停有完整说明）；菜单栏新增「记录段位」子菜单可直接切换，主控制台「记录胜率」卡片里的段位下拉与它同步。对局结束时写入历史 `rankBracketRaw`，立刻归类到对应段位，并同步进客户端「记录胜率」卡片的职业 / 卡组 / 段位胜率、卡组详情的总胜率与对阵全职业胜率，以及「最近对局」的段位筛选
 - **卡组版本合并（D3）**：同一副牌改了牌、或在炉石里另存/新建了一套（卡组 ID 变了）时，在卡组详情页点「合并其他版本…」，勾选同一副牌的其它版本并命名版本组；合并后卡组详情、累计胜率、对阵职业、段位统计都会把组内所有版本一起计算，历史记录仍保留原始卡组身份，点「拆分」恢复各自独立统计；旧历史没有卡组 ID 时按版本组内成员名兜底匹配。同一卡组身份不会同时属于多个版本组（合并时自动从旧组移出，旧组不足 2 个版本自动解散）；版本组保存在本机 `deck_variant_groups.json`，可改名、可移除单个版本
@@ -167,7 +168,7 @@ Firestone 是 Windows 上（Overwolf 平台）非常流行的炉石伴侣，核�
 
 ## 快速开始
 
-1. 把 `dist/stonedeck.app`（或解压 zip 得到的 `stonedeck.app`）安装到固定位置，推荐 `/Applications/stonedeck.app`。也可以运行 `scripts/install_local_app.sh [App或zip]`：它会覆盖安装到固定路径并打开；以后更新继续用同一个脚本即可。版本 v2.0.10。
+1. 把 `dist/stonedeck.app`（或解压 zip 得到的 `stonedeck.app`）安装到固定位置，推荐 `/Applications/stonedeck.app`。也可以运行 `scripts/install_local_app.sh [App或zip]`：它会覆盖安装到固定路径并打开；以后更新继续用同一个脚本即可。版本 v2.0.11。
    菜单栏会出现火焰图标，同时打开主控制台。
 2. **先看效果**：点击主页的「**开始演示对局**」。约 3 秒后屏幕左右两边各出现一块窄面板（左对手、右我方），完整播放一局 21 回合的圣骑士 vs 法师演示对局并循环重播。演示使用真实的日志解析链路。
 3. **接入真实炉石**：
@@ -191,7 +192,7 @@ stonedeck 的左右面板和全局效果面板是**独立于炉石的悬浮窗�
 4. 炉石尽量使用**窗口模式 / 无边框窗口**，关闭或移开 stonedeck 主控制台、聊天软件和其它私人窗口；把左右面板和全局效果面板摆到炉石画面内、对齐好位置。
 5. 插件本身没有音频；直播声音仍由直播姬的麦克风/系统音频源负责。若桌面还有其他窗口，可在直播姬里裁剪或换一份干净的桌面场景。
 
-> 悬浮窗现在带有窗口标题：`stonedeck 我方`、`stonedeck 对手`、`stonedeck 全局效果`；直播姬的窗口捕捉列表里可以看到它们（`stonedeck v2.0.10` 是主控制台，不是悬浮窗）。但只捕获 `Hearthstone` 窗口仍然拍不到插件；要一个源同时拍炉石和插件，还是请用**显示器捕获**。若坚持用窗口捕获，需要把炉石窗口和这三个悬浮窗分别加为窗口源，再手动排版；一般不如显示器捕获方便。
+> 悬浮窗现在带有窗口标题：`stonedeck 我方`、`stonedeck 对手`、`stonedeck 全局效果`；直播姬的窗口捕捉列表里可以看到它们（`stonedeck v2.0.11` 是主控制台，不是悬浮窗）。但只捕获 `Hearthstone` 窗口仍然拍不到插件；要一个源同时拍炉石和插件，还是请用**显示器捕获**。若坚持用窗口捕获，需要把炉石窗口和这三个悬浮窗分别加为窗口源，再手动排版；一般不如显示器捕获方便。
 
 如果当前直播姬版本不支持「显示器捕获」或不支持排除直播姬窗口，可以改用 OBS Studio：添加「显示器捕获」+ 裁剪到炉石区域，再用 B站推流码开播；OBS 里同样可以把 stonedeck 的悬浮窗口一起捕获。
 
@@ -264,7 +265,7 @@ EMBER_REAL_LOG=/path/to/Power.log swift run --disable-sandbox EmberstoneSelfTest
 
 ## 项目结构
 
-> 对外产品名、App、可执行产品和版本为 stonedeck v2.0.10；内部 Swift target 和数据目录仍沿用 `Emberstone` / `EmberstoneCore`，用于兼容已有用户数据、偏好与旧版本升级。
+> 对外产品名、App、可执行产品和版本为 stonedeck v2.0.11；内部 Swift target 和数据目录仍沿用 `Emberstone` / `EmberstoneCore`，用于兼容已有用户数据、偏好与旧版本升级。
 
 ```
 Package.swift
@@ -313,7 +314,7 @@ Tests/EmberstoneSelfTest/         # 核心自测可执行目标（Check.swift / 
 scripts/package_app.sh            # 打包脚本（固定 Apple Development 签名并校验 designated requirement）
 scripts/install_local_app.sh      # 安装/更新到固定路径；旧 ad-hoc 授权可一次性 --reset-screen-permission
 docs/screenshots/                 # 界面预览图
-dist/                             # 构建产物：stonedeck.app 与 stonedeck-v2.0.10-macOS.zip
+dist/                             # 构建产物：stonedeck.app 与 stonedeck-v2.0.11-macOS.zip
 ```
 
 ## 设计要点
