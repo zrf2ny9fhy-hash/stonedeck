@@ -1,19 +1,19 @@
 # stonedeck 对齐 Firestone 功能开发文档（v0.2）
 
 > 版本：v0.2 · 2026-12-17（进度更新）
-> 适用基线：stonedeck **v1.5.1**（2026-12-17 自测 **47 组 / 4041 条断言通过**）
+> 适用基线：stonedeck **v1.5.2**（2026-12-17 自测 **48 组 / 4048 条断言通过**）
 > 代码范围：`Sources/EmberstoneCore`（解析与快照）+ `Sources/Emberstone`（App/UI）+ `Tests/EmberstoneSelfTest` + `scripts/` + `docs/`
 > 定位：面向 Firestone 功能对齐的可执行开发文档；已实现项在 §0.0、§0.3、§1.2 和各节标题中标注，未标注的 P1 及之后项目默认尚未实现。
 
 ## 0. v0.1 审阅结论
 
-### 0.0 当前对齐到哪里（v1.5.1，2026-12-17）
+### 0.0 当前对齐到哪里（v1.5.2，2026-12-17）
 
 **一句话结论**：目前对齐到 **Firestone 的 Constructed（标准/狂野/乱斗等）局内记牌器基础盘**，**P0 与 P0.1 已收尾**，并交付了 P1 的第一个可验证功能 **A9 回合计时器**。**尚未开始** B 组社区后端、D 组个人分析/段位，以及 C 组 Arena、酒馆战棋、决斗、回放、成就/收藏等模块；P1 余项 A8/A10/F2/F3 还没有实现。
 
 这不是“已对齐 Firestone 全部功能”的进度。当前版本可以替代 Firestone 的**局内基础记牌体验**，但不能替代它的环境统计、换牌/卡牌统计、竞技场/战棋、个人 profile、回放和成就收藏。
 
-**环境数据（v1.5.1）**：标准 / 狂野 / 竞技场各有独立系列池资源，进入 `CardDB.Info.formatPools`；启动时与每 6 小时自动检查，也可从控制台分别下载、校验并热替换三个文件，用户也可分别覆盖。衍生牌、相关牌、生成来源与奥秘候选都使用当前环境池；竞技场 37.2.2 禁选/职业例外/降频已建模。
+**环境数据（v1.5.2）**：标准 / 狂野 / 竞技场各有独立系列池资源，进入 `CardDB.Info.formatPools`；启动时与每 6 小时自动检查，也可从控制台分别下载、校验并热替换三个文件，用户也可分别覆盖。衍生牌、相关牌、生成来源与奥秘候选都使用当前环境池；竞技场 37.2.2 禁选/职业例外/降频已建模。随机释放的永久全局法术也会记录 CREATOR 来源（如混乱触须 → 弃明投暗）。
 
 #### 已交付里程碑
 
@@ -29,6 +29,7 @@
 | M3.3 | v1.4.1 · 2026-12-17 | **衍生牌 / 生成来源也接入三套环境池**；环境更新后相关牌、衍生牌、来源与奥秘候选自动重算 | 消除“只有相关牌按环境筛”的不一致 |
 | M3.4 | v1.5 · 2026-12-17 | **环境数据启动时/每 6 小时自动检查**；37.2.2 竞技场禁选 36 张、职业例外 16 条、降频 2 张入库并对相关牌/奥秘候选过滤 | 补齐后台更新和单卡平衡数据 |
 | M3.5 | v1.5.1 · 2026-12-17 | 环境更新 URL 改用 `refs/heads/main` 的 raw 路径，避开旧缓存 | 自动更新能及时拿到新平衡名单 |
+| M3.6 | v1.5.2 · 2026-12-17 | 随机释放的永久全局法术进入全局影响；识别弃明投暗式牌池替换并记录 CREATOR 来源 | 修复混乱触须释放的弃明投暗漏记 |
 | M4（下一） | 待定 | P1 余项：F1 剩余、F2、F3、A8 关键牌、A10 发现记录 | 完成 Constructed 结算/时序/选择基础 |
 | M5（后续） | 待定 | A13 对手牌表导入、D1 个人分析、D3 卡组版本合并 | 对齐 Firestone App 的个人与手动牌表能力 |
 | M6（后续） | 待定 | F5 rank 数据源 + B 组 opt-in 后端 + B14/B15/B19 + B13/B16（rank 可用时） | 对齐社区环境/换牌/卡牌统计 |
@@ -86,7 +87,7 @@ v0.1 的分层和 A/B/C 拆分基本正确，A1–A12 的 80% 设计可以继续
 | 13 | 后端只给了选型和骨架 | 没有校验/防滥用/限流/重放、raw 数据保留期限、删除入口、schema 版本、样本偏差、实验/回滚 | §4.4 后端规格；§4.12 数据质量与合规 |
 | 14 | 工程验收不足 | 没有历史迁移、资源校验、真实日志回归语料、性能预算、隐私测试、发布前版本一致性检查 | §8–§10 质量与发布门禁 |
 | 15 | 法律/数据授权没有提 | archetype 快照来源、HearthstoneJSON、Firestone 商标/代码/数据不可直接复制 | §8 数据与合规；风险 R1 |
-| 16 | 当前测试命令/基线已变化 | v1.5.1 为 47 组 / 4041 条断言；`swift run --disable-sandbox EmberstoneSelfTest` 仍可用 | §1.3 更新命令和基线 |
+| 16 | 当前测试命令/基线已变化 | v1.5.2 为 48 组 / 4048 条断言；`swift run --disable-sandbox EmberstoneSelfTest` 仍可用 | §1.3 更新命令和基线 |
 
 ### 0.3 Firestone 功能覆盖矩阵
 
@@ -139,10 +140,12 @@ v0.1 的分层和 A/B/C 拆分基本正确，A1–A12 的 80% 设计可以继续
 - **v1.4.1 衍生/来源环境化**：`derivedCards` / `generatorCards` / 隐藏数量也按当前环境筛选；环境热更新后自动重算，无需手工改关系图；自测 47 组 / 4031 条断言。
 - **v1.5 自动检查 + 37.2.2 平衡**：环境数据启动时与每 6 小时自动检查；`ArenaBalance` 记录全局禁选 36 张、职业例外 16 条、降频 2 张，并过滤相关牌/奥秘候选；自测 47 组 / 4041 条断言。
 - **v1.5.1 自动更新源修复**：`raw.githubusercontent.com/.../refs/heads/main/...` 替代不带 refs 的 main 路径，避免 GitHub raw 缓存继续返回旧环境文件。
+- **v1.5.2 随机全局法术**：全局影响不再只看手牌 `playEvents`，改看全部入场事件；弃明投暗式牌池替换被识别，CREATOR 来源显示为「由混乱触须释放」。自测 48 组 / 4048 条断言。
+- **v1.5.2 签名/权限持久化**：打包脚本固定 Apple Development 证书指纹并拒绝静默 ad-hoc；`install_local_app.sh` 固定安装路径，旧 ad-hoc 授权可用显式 reset 迁移；requirement 实测前后一致。
 
 ---
 
-## 1. 当前基线（v1.5.1）
+## 1. 当前基线（v1.5.2）
 
 ### 1.1 现有架构
 
@@ -166,7 +169,7 @@ AppModel ──► OverlayViews / OverlayTabs / EffectsPanel / Dashboard
 
 核心原则仍然是：**Core 层不依赖 AppKit/SwiftUI；UI 只读 GameSnapshot；不能为了 UI 在 View 中重新解析日志。**
 
-### 1.2 P0 实现审计（截至 v1.5.1）
+### 1.2 P0 实现审计（截至 v1.5.2）
 
 | 项 | 当前状态 | 现有实现 | 残留/需修正 |
 | --- | --- | --- | --- |
@@ -187,7 +190,7 @@ AppModel ──► OverlayViews / OverlayTabs / EffectsPanel / Dashboard
 
 ### 1.3 开发命令、基线与约定
 
-已验证的命令（2026-12-17，v1.5.1）：
+已验证的命令（2026-12-17，v1.5.2）：
 
 ```bash
 swift build --disable-sandbox
@@ -217,7 +220,7 @@ swift run --disable-sandbox stonedeck --snapshot /tmp/stonedeck-shots
 
 ### F1 逐行时间戳与对局时钟
 
-**现状（v1.5.1 部分落地）**：`PowerLogParser.feed` 已解析每行当日秒数并记录 `turnStartedAtSeconds`，供 A9 使用；但还没有绝对日期、`gameStartedAt`/`gameEndedAt`、逐事件时间和回放时长。A8/A10/回放仍需 F1 的剩余部分。
+**现状（v1.5.2 部分落地）**：`PowerLogParser.feed` 已解析每行当日秒数并记录 `turnStartedAtSeconds`，供 A9 使用；但还没有绝对日期、`gameStartedAt`/`gameEndedAt`、逐事件时间和回放时长。A8/A10/回放仍需 F1 的剩余部分。
 
 **实现方案**：
 
@@ -446,7 +449,7 @@ public struct ChoiceRecord: Codable, Hashable, Sendable {
 - **随包资源**：`Resources/format_standard.json`、`format_wild.json`、`format_arena.json` 分别记录；用户覆盖文件为 `cards/standard_sets.json`、`wild_sets.json`、`arena_sets.json`。优先级：用户覆盖 > 随包资源 > 代码内置回退。
 - **默认内容**：标准 = 当前 2026 标准年系列；竞技场 = 37.0 赛季（2026-10-13 起）7 系列；狂野 = 当前卡牌库中的可构筑系列（不含 `CORE_HIDDEN` 核心储备和 `HERO_SKINS` 英雄皮肤，共 47 个系列）。狂野列表是客户端可用卡池，不代表官方每个补丁的禁卡表。
 - **实时更新**：控制台「卡牌数据库」卡片有「更新环境数据」；`AppModel.updateFormatPools()` 可手动触发，`refreshFormatPools(manual:)` 在 App 启动时与每 6 小时自动检查一次。每次依次下载项目仓库 `refs/heads/main` 的 `format_standard.json` / `format_wild.json` / `format_arena.json`，每个文件独立校验（格式标签、非空 sets），分别写入用户覆盖文件；数据有变化时调用 `CardDB.reloadFromDisk()` 热替换，当前界面与相关牌/衍生牌/生成来源/奥秘候选立即重算，失败文件保留旧数据。
-- **测试**：`formatPoolsAreIndependent` 覆盖三套池互不相同、标准/竞技场均为狂野子集、`CardDB.Info.formatPools` 与集合一致、狂野相关牌/奥秘候选、临时用户文件覆盖与拒绝错误格式；新增自定义 CardDB 测试验证衍生牌/生成来源/隐藏数按环境筛选、父卡令牌继承；`arenaRotationCardPool` 继续覆盖竞技场 6 张猎人奥秘。47 组 / 4041 条断言通过。
+- **测试**：`formatPoolsAreIndependent` 覆盖三套池互不相同、标准/竞技场均为狂野子集、`CardDB.Info.formatPools` 与集合一致、狂野相关牌/奥秘候选、临时用户文件覆盖与拒绝错误格式；新增自定义 CardDB 测试验证衍生牌/生成来源/隐藏数按环境筛选、父卡令牌继承；`arenaRotationCardPool` 继续覆盖竞技场 6 张猎人奥秘。48 组 / 4048 条断言通过。
 - **边界**：下载源是 stonedeck 仓库的资源快照，不是 Blizzard 官方 API；标准/狂野/竞技场赛季变化时需要更新仓库 JSON（或用户手工覆盖）。自动检查依赖网络，离线时保留旧数据；没有逐分钟轮询。
 
 ### 3.3.3 37.2.2 竞技场单卡平衡（v1.5）
@@ -456,6 +459,15 @@ public struct ChoiceRecord: Codable, Hashable, Sendable {
 - **应用**：`CardDB.relatedPool(...arenaOnly:true)` 与 `secretCards(...arenaOnly:true)` 使用该平衡数据（并作用于竞技场奥秘候选）；禁选或职业不允许的牌不进入候选，降频只记录、不改变是否出现。降频数量在控制台卡牌数据库卡片显示。
 - **测试**：`formatPoolsAreIndependent` 验证实际数据数量、职业例外判定，以及自定义竞技场来源按职业过滤禁选/受限随从。自测 47 组 / 4041 条断言通过。
 - **边界**：模型记录的是 37.2.2 公布的静态名单；新补丁改变禁选/降频时需更新 `format_arena.json`。本版本未实现按降频权重模拟抽牌概率（那属于竞技场选牌模拟），仅保存并展示该名单。
+
+### 3.3.4 本地更新时的签名与屏幕录制权限（v1.5.2）
+
+- **结论**：TCC 的屏幕录制授权绑定代码签名身份（designated requirement），不是 UserDefaults，也不能由 App 自动绕过。只要更新前后使用同一 bundle ID 与同一张 Apple Development 证书，macOS 视为同一 App，授权可跨版本保留。
+- **本次加固**：`scripts/package_app.sh` 固定优先使用 SHA-1 `F7B9BFAC3501A8DF1DD06219B3A92FCE99ECF128` 的 Apple Development 证书，并显式 `--identifier app.emberstone.mac`；找不到证书时默认拒绝 ad-hoc 构建（仅 `ALLOW_ADHOC=1` 可临时构建）。这样不会再因 cdhash 变化被当成新 App；签名后会打印 designated requirement 供核对。
+- **安装路径**：新增 `scripts/install_local_app.sh`，默认安装/覆盖到 `/Applications/stonedeck.app`（不可写则 `~/Applications`），支持传 App/zip；`--reset-screen-permission` 仅供从旧 ad-hoc 授权迁移时手动清理一次。以后更新用同一脚本覆盖同一路径。
+- **旧授权迁移**：如果早期 ad-hoc 版本的 TCC 记录把 cdhash 固定，系统设置里可能显示开启但新版本仍提示未授权；需要一次性执行上述 reset 后重新授权，这是旧记录的迁移，之后稳定签名版本之间更新不再需要。此次没有自动运行 `tccutil reset`。
+- **音频**：屏幕捕获配置为 `capturesAudio = false`；App 没有麦克风/系统音频授权请求。macOS 26 的权限页面名称是「屏幕与系统音频录制」，界面文案已同步说明；录音开关误显的是系统合并命名。
+- **验证**：通过代码签名 requirement 对比（同一 bundle ID + 同一 Apple Development 证书）确认更新前后 requirement 一致；实际 TCC 授权仍需在 macOS 首次安装时由用户点选。没有把“重新安装后一定不会弹”当成已完成的人工 TCC 测试。
 
 ### 3.4 A10 发现/选择记录（本地）
 

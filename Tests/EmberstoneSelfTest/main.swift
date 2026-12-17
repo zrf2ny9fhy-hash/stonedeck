@@ -45,6 +45,7 @@ let checks: [(String, () throws -> Void)] = [
     ("externalCardsDecode", CoreChecks.externalCardsDecode),
     ("opponentArchetypeGuess", CoreChecks.opponentArchetypeGuess),
     ("p0LocalTrackingDetails", CoreChecks.p0LocalTrackingDetails),
+    ("randomCastGlobalEffect", CoreChecks.randomCastGlobalEffect),
     ("arenaRotationCardPool", CoreChecks.arenaRotationCardPool),
     ("formatPoolsAreIndependent", CoreChecks.formatPoolsAreIndependent),
     ("realLogSmoke", CoreChecks.realLogSmoke),

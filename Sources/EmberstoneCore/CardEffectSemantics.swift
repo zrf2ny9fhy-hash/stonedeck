@@ -143,7 +143,11 @@ public enum CardEffectSemantics {
         let replacesHeroPower = text.contains("英雄技能变为")
             || text.contains("英雄技能改为")
             || text.contains("英雄技能替换为")
-        if replacesHeroPower,
+            || text.contains("英雄技能替换成")
+        // 弃明投暗这类「英雄技能 + 其他卡牌一起永久替换」的效果。
+        let replacesHeroPowerAndCards = text.contains("将你的英雄技能")
+            && (text.contains("卡牌替换成") || text.contains("卡牌替换为"))
+        if (replacesHeroPower || replacesHeroPowerAndCards),
            !text.contains("本回合"), !text.contains("本回合中"),
            !text.contains("直到回合结束"), !text.contains("直到你的下个回合") {
             return true

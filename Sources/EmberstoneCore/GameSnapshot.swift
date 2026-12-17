@@ -163,6 +163,9 @@ public struct GlobalEffectInfo: Identifiable, Hashable, Sendable {
     public let kind: Kind
     public let count: Int
     public let turn: Int
+    /// 非手牌释放的全局法术：CREATOR 对应的来源牌（例如混乱触须）。
+    public let sourceCardID: String?
+    public let sourceName: String?
 }
 
 /// 跨玩家的复制事件（例如拟态：对手抽牌，你获得复制）。
@@ -591,12 +594,21 @@ public enum GameSnapshotBuilder {
             let kind: GlobalEffectInfo.Kind
             var count: Int
             let turn: Int
+            var sourceCardID: String?
+            var sourceName: String?
         }
         var globalByKey: [String: GlobalAgg] = [:]
-        func mergeGlobal(cardID: String, ownerIsLocal: Bool, kind: GlobalEffectInfo.Kind, turn: Int) {
+        func mergeGlobal(
+            cardID: String, ownerIsLocal: Bool, kind: GlobalEffectInfo.Kind, turn: Int,
+            sourceCardID: String? = nil, sourceName: String? = nil
+        ) {
             let key = "\(kind.rawValue)|\(cardID)|\(ownerIsLocal)"
             if var cur = globalByKey[key] {
                 cur.count += 1
+                if cur.sourceCardID == nil {
+                    cur.sourceCardID = sourceCardID
+                    cur.sourceName = sourceName
+                }
                 globalByKey[key] = cur
             } else {
                 let info = cardDB.card(id: cardID)
@@ -607,7 +619,9 @@ public enum GameSnapshotBuilder {
                     ownerIsLocal: ownerIsLocal,
                     kind: kind,
                     count: 1,
-                    turn: turn
+                    turn: turn,
+                    sourceCardID: sourceCardID,
+                    sourceName: sourceName
                 )
             }
         }
@@ -622,14 +636,25 @@ public enum GameSnapshotBuilder {
             guard isAura || hasPersistentText else { continue }
             mergeGlobal(cardID: cid, ownerIsLocal: owner == localID, kind: isAura ? .aura : .persistent, turn: state.currentTurn)
         }
-        for ev in state.playEvents {
+        for ev in state.summonEvents {
             guard let e = state.entities[ev.entityID], let cid = state.effectiveCardID(for: e), let info = cardDB.card(id: cid) else { continue }
             let isSelfOnlyText = info.plainText.contains("本牌") || info.plainText.contains("本随从")
             guard hasWholeGameEffectText(info.plainText), !isSelfOnlyText else { continue }
             let ownerIsLocal = ev.playerEntityID == localID
             let key = "\(GlobalEffectInfo.Kind.persistent.rawValue)|\(cid)|\(ownerIsLocal)"
             if globalByKey[key] == nil {
-                mergeGlobal(cardID: cid, ownerIsLocal: ownerIsLocal, kind: .persistent, turn: ev.turn)
+                var sourceCardID: String?
+                var sourceName: String?
+                if (e.cardType ?? "").uppercased() == "SPELL", !ev.fromHand,
+                   let creatorID = e.tagInt("CREATOR"), let creator = state.entities[creatorID],
+                   let sourceCID = state.effectiveCardID(for: creator), !sourceCID.isEmpty, sourceCID != cid {
+                    sourceCardID = sourceCID
+                    sourceName = cardDB.displayName(for: sourceCID)
+                }
+                mergeGlobal(
+                    cardID: cid, ownerIsLocal: ownerIsLocal, kind: .persistent, turn: ev.turn,
+                    sourceCardID: sourceCardID, sourceName: sourceName
+                )
             }
         }
         let globalEffects = globalByKey.values.map { agg in
@@ -641,7 +666,9 @@ public enum GameSnapshotBuilder {
                 ownerIsLocal: agg.ownerIsLocal,
                 kind: agg.kind,
                 count: agg.count,
-                turn: agg.turn
+                turn: agg.turn,
+                sourceCardID: agg.sourceCardID,
+                sourceName: agg.sourceName
             )
         }.sorted { lhs, rhs in
             if lhs.kind != rhs.kind { return lhs.kind == .aura && rhs.kind != .aura }

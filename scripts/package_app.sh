@@ -8,7 +8,7 @@ cd "$ROOT"
 
 PRODUCT_NAME="stonedeck"
 APP_NAME="stonedeck"
-VERSION="1.5.1"
+VERSION="1.5.2"
 APP="dist/${APP_NAME}.app"
 BUILD_FLAGS=(--disable-sandbox)
 
@@ -82,28 +82,39 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>stonedeck v1.5.1 · 本地炉石记牌器</string>
+	<string>stonedeck v1.5.2 · 本地炉石记牌器</string>
 </dict>
 </plist>
 PLIST
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
-# 优先使用本机的 Apple Development 证书：同一签名重新打包后，macOS 屏幕录制授权
-# 不会因为 cdhash 变化而失效。没有可用证书的环境再退回 ad-hoc。
+# TCC 屏幕录制授权附着在代码签名身份上：固定使用同一张 Apple Development 证书，
+# 避免 cdhash 变化导致 macOS 把更新后的 App 当作新 App。没有证书时默认拒绝 ad-hoc 构建。
 SIGN_IDENTITY="${SIGN_IDENTITY:-}"
 if [ -z "$SIGN_IDENTITY" ]; then
-    # 同名证书可能有两份；用 SHA-1 指纹指定第一份，避免 codesign 报 ambiguous。
-    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development/ { print $2; exit }')"
+    PREFERRED_SIGN_SHA1="${STONEDECK_SIGN_SHA1:-F7B9BFAC3501A8DF1DD06219B3A92FCE99ECF128}"
+    if security find-identity -v -p codesigning 2>/dev/null | grep -q "$PREFERRED_SIGN_SHA1"; then
+        SIGN_IDENTITY="$PREFERRED_SIGN_SHA1"
+    else
+        SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development/ { print $2; exit }')"
+    fi
 fi
 if [ -n "$SIGN_IDENTITY" ]; then
     echo "==> 签名（$SIGN_IDENTITY）"
-    codesign --force --deep --sign "$SIGN_IDENTITY" "$APP" >/dev/null
+    codesign --force --deep --sign "$SIGN_IDENTITY" --identifier app.emberstone.mac "$APP" >/dev/null
 else
-    echo "==> 临时签名（ad-hoc）"
-    codesign --force --deep --sign - "$APP" >/dev/null
+    if [ "${ALLOW_ADHOC:-0}" = "1" ]; then
+        echo "==> 临时签名（ad-hoc；仅用于无证书环境，不能保持屏幕录制授权）"
+        codesign --force --deep --sign - --identifier app.emberstone.mac "$APP" >/dev/null
+    else
+        echo "找不到 Apple Development 证书：为保证更新后屏幕录制授权不丢失，拒绝 ad-hoc 签名。设置 ALLOW_ADHOC=1 仅用于临时构建。" >&2
+        exit 1
+    fi
 fi
 codesign --verify --deep --strict "$APP" >/dev/null
+REQUIREMENT="$(codesign -d -r- "$APP" 2>&1 | sed -n 's/^designated => //p')"
 echo "签名校验通过"
+echo "designated requirement: $REQUIREMENT"
 
 echo "==> 压缩分发 zip"
 ditto -c -k --norsrc --keepParent "$APP" "dist/${APP_NAME}-v${VERSION}-macOS.zip"

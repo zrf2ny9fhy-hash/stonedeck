@@ -204,7 +204,7 @@ struct GlobalEffectsPanelView: View {
                     text: effect.text,
                     cardID: effect.cardID,
                     badge: effect.kind == .aura ? "场上光环" : "本局持续",
-                    target: nil,
+                    target: effect.sourceName.map { "由 \($0) 释放" },
                     tint: effect.kind == .aura ? Palette.accentSoft : Palette.blue
                 )
             }

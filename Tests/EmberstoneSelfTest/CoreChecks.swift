@@ -2198,6 +2198,46 @@ extension CoreChecks {
         expect(snap.opponentDeckGuess == nil)
     }
 
+    /// 混乱触须等随机释放的永久全局法术：需要记录效果本身和 CREATOR 来源。
+    static func randomCastGlobalEffect() {
+        func line(_ payload: String) -> String {
+            "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)"
+        }
+        let parser = PowerLogParser()
+        parser.setPreferredLocalAccount(hi: 1, lo: 20)
+        parser.feed([
+            line("CREATE_GAME"),
+            line("    GameEntity EntityID=1"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=20]"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=10]"),
+            line("FULL_ENTITY - Creating ID=100 CardID=YOG_514"),
+            line("    tag=ZONE value=PLAY"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("    tag=ATK value=1"),
+            line("    tag=HEALTH value=1"),
+            line("FULL_ENTITY - Creating ID=118 CardID="),
+            line("    tag=ZONE value=SETASIDE"),
+            line("    tag=CONTROLLER value=2"),
+            line("SHOW_ENTITY - Updating Entity=118 CardID=VAC_941"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=SPELL"),
+            line("    tag=ZONE value=PLAY"),
+            line("    tag=CREATOR value=100"),
+            line("TAG_CHANGE Entity=118 tag=ZONE value=GRAVEYARD"),
+            line("TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY"),
+        ])
+        guard let snap = parser.snapshot() else { fail("应生成快照"); return }
+        let effect = snap.globalEffects.first { $0.cardID == "VAC_941" }
+        expect(effect != nil, "随机释放的弃明投暗应进入全局效果")
+        expect(effect?.name == "弃明投暗")
+        expect(effect?.kind == .persistent)
+        expect(effect?.ownerIsLocal == false)
+        expect(effect?.sourceCardID == "YOG_514")
+        expect(effect?.sourceName == "混乱触须")
+        expect(CardEffectSemantics.hasWholeGameEffect("将你的英雄技能和非术士卡牌替换成术士的。它们的法力值消耗减少（1）点。"))
+    }
+
     /// 竞技场相关牌 / 奥秘候选应使用当前赛季系列池，而不是全部狂野牌。
     static func arenaRotationCardPool() {
         let db = CardDB.shared
@@ -2350,6 +2390,7 @@ extension CoreChecks {
         print("REAL LOG FINAL: hand=\(final.hand.map { $0.name }) boardL=\(final.localBoard.map { "\($0.name) \($0.attack)/\($0.health)" }) boardO=\(final.opponentBoard.map { "\($0.name) \($0.attack)/\($0.health)" })")
         print("REAL LOG MODE: \(final.mode.displayName) (gameType=\(parser.game.gameTypeRaw ?? "nil") format=\(parser.game.formatTypeRaw ?? "nil") build=\(parser.game.buildNumberRaw ?? "nil"))")
         print("REAL LOG REVEALED INITIAL DECK: \(final.localInitialDeckRevealed.values.reduce(0, +)) 张 / \(final.localInitialDeckRevealed.count) 种 \(final.localInitialDeckRevealed.map { "\(CardDB.shared.displayName(for: $0.key))x\($0.value)" }.sorted())")
+        print("REAL LOG GLOBAL: \(final.globalEffects.map { "\($0.name) [\($0.kind.rawValue)] source=\($0.sourceName ?? "-")" })")
         if ProcessInfo.processInfo.environment["EMBER_DEBUG_COMPLETE"] != nil {
             let decksPath = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Application Support/Emberstone/decks.json")
             if let data = try? Data(contentsOf: URL(fileURLWithPath: decksPath)),
