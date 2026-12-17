@@ -120,20 +120,6 @@ struct DashboardHeader: View {
                     .foregroundStyle(Palette.textSecondary)
             }
             Spacer(minLength: 10)
-            if let rating = model.arenaRating {
-                HStack(spacing: 4) {
-                    Image(systemName: "trophy.fill")
-                        .font(.system(size: 9, weight: .semibold))
-                    Text("竞技场等级 \(rating)")
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                }
-                .foregroundStyle(Palette.gold)
-                .padding(.horizontal, 8)
-                .frame(height: 26)
-                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Palette.gold.opacity(0.13)))
-                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Palette.gold.opacity(0.32), lineWidth: 1))
-                .help("从炉石竞技场界面实时识别的等级（仅主控制台显示）")
-            }
             HStack(spacing: 6) {
                 Circle().fill(status.color).frame(width: 7, height: 7)
                 Text(status.text)
@@ -1561,13 +1547,29 @@ struct ArenaRunsCard: View {
             "竞技场战绩",
             icon: "trophy.fill",
             trailing: {
-                Text("\(runs.count) 轮 · 按套牌 ID 推断")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(Palette.textTertiary)
+                HStack(spacing: 6) {
+                    if let rating = model.arenaRating {
+                        HStack(spacing: 3) {
+                            Image(systemName: "trophy.fill")
+                                .font(.system(size: 8, weight: .semibold))
+                            Text("竞技场等级 \(rating)")
+                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                        }
+                        .foregroundStyle(Palette.gold)
+                        .padding(.horizontal, 6)
+                        .frame(height: 20)
+                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.gold.opacity(0.13)))
+                        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Palette.gold.opacity(0.32), lineWidth: 1))
+                        .help("从炉石竞技场界面实时识别的等级（仅主控制台显示）")
+                    }
+                    Text("\(runs.count) 轮")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Palette.textTertiary)
+                }
             }
         ) {
             VStack(alignment: .leading, spacing: 7) {
-                Text("每轮按竞技场套牌分组；3 负或 12 胜后开始下一轮。点任意一轮打开本轮详情：套牌牌表、对阵全职业胜率与详细对局记录。记录为本地推断，不冒充官方 run ID。")
+                Text("共 \(runs.count) 轮 · 按套牌 ID 推断。每轮按竞技场套牌分组；3 负或 12 胜后开始下一轮。点任意一轮打开本轮详情：套牌牌表、对阵全职业胜率与详细对局记录。记录为本地推断，不冒充官方 run ID。")
                     .font(.system(size: 10))
                     .foregroundStyle(Palette.textTertiary)
                     .lineSpacing(1)
