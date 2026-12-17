@@ -244,6 +244,8 @@ final class AppModel: ObservableObject {
         }
     }
     @Published var history: [MatchRecord] = []
+    /// F3/A10：本机 choices 归档，供 D1 打法画像使用。
+    @Published var choiceArchives: [ChoiceArchive] = []
     /// 控制台历史战绩与卡组胜率当前筛选的模式。
     @Published var historyModeFilter: HistoryModeFilter = .all {
         didSet {
@@ -1280,6 +1282,7 @@ final class AppModel: ObservableObject {
            let saved = try? decoder.decode([CollectionDeck].self, from: data) {
             collectionDecks = saved
         }
+        loadChoiceArchives()
         cardDBInfo = CardDB.shared.info()
         if let raw = UserDefaults.standard.string(forKey: "activeDeckID"), let id = UUID(uuidString: raw),
            decks.contains(where: { $0.id == id }) {
@@ -1460,6 +1463,19 @@ final class AppModel: ObservableObject {
               let data = try? ChoiceArchiveCodec.encode(gameID: gameID, records: records) else { return }
         let url = AppPaths.choicesDirectory.appendingPathComponent(ChoiceArchiveCodec.fileName(for: gameID))
         try? data.write(to: url, options: .atomic)
+        loadChoiceArchives()
+    }
+
+    private func loadChoiceArchives() {
+        let fm = FileManager.default
+        let urls = (try? fm.contentsOfDirectory(at: AppPaths.choicesDirectory, includingPropertiesForKeys: nil)) ?? []
+        choiceArchives = urls
+            .filter { $0.pathExtension.lowercased() == "json" }
+            .compactMap { url -> ChoiceArchive? in
+                guard let data = try? Data(contentsOf: url) else { return nil }
+                return try? ChoiceArchiveCodec.decode(from: data)
+            }
+            .sorted { $0.savedAt > $1.savedAt }
     }
 
     /// 清理旧历史里同一局被日志回放多次写下的重复记录；保留最早一条。

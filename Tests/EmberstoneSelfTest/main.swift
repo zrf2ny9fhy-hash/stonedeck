@@ -26,6 +26,7 @@ let checks: [(String, () throws -> Void)] = [
     ("arenaRunAggregation", CoreChecks.arenaRunAggregation),
     ("dynamicCardLinksForPreviousCards", CoreChecks.dynamicCardLinksForPreviousCards),
     ("keyCardRecapFromDemoAndMerge", CoreChecks.keyCardRecapFromDemoAndMerge),
+    ("playstyleProfileLearnsHistoryAndMulligan", CoreChecks.playstyleProfileLearnsHistoryAndMulligan),
     ("deckSelectionScreenNameMatching", CoreChecks.deckSelectionScreenNameMatching),
     ("discoveryPoolsAndDeckBottomText", CoreChecks.discoveryPoolsAndDeckBottomText),
     ("deckBottomTracking", CoreChecks.deckBottomTracking),

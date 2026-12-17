@@ -35,6 +35,9 @@ struct DashboardView: View {
                         VStack(spacing: 14) {
                             OverlayControlCard(model: model)
                             CardDatabaseCard(model: model)
+                            if !model.history.isEmpty {
+                                PlaystyleProfileCard(model: model)
+                            }
                             if model.history.contains(where: { $0.playMode == .arena }) {
                                 ArenaRunsCard(model: model)
                             }
@@ -778,6 +781,102 @@ struct OverlayControlCard: View {
                         .font(.system(size: 11))
                         .foregroundStyle(Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Playstyle profile card（D1）
+
+struct PlaystyleProfileCard: View {
+    @ObservedObject var model: AppModel
+
+    private var profile: PlaystyleProfile {
+        PlaystyleProfileBuilder.build(history: model.history, choiceArchives: model.choiceArchives)
+    }
+
+    private func pct(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return String(format: "%.0f%%", value * 100)
+    }
+
+    private func durationText(_ seconds: TimeInterval?) -> String {
+        guard let seconds else { return "—" }
+        let total = Int(seconds.rounded())
+        return "\(total / 60)分\(String(format: "%02d", total % 60))秒"
+    }
+
+    var body: some View {
+        CardShell(
+            "打法画像",
+            icon: "brain.head.profile",
+            trailing: {
+                Text("本机 \(profile.totalGames) 场")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Palette.textTertiary)
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("根据本机历史与换牌记录学习；只做本地统计，不上传，也不伪造低样本结论。")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Palette.textTertiary)
+                    .lineSpacing(1)
+                if profile.decidedGames == 0 {
+                    Text("还没有已分胜负的对局；完成几局后这里会出现你的打法画像。")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.textSecondary)
+                        .padding(.vertical, 6)
+                } else {
+                    HStack(spacing: 6) {
+                        SummaryStat(value: pct(profile.winRate), title: "总胜率", tint: Palette.green)
+                        SummaryStat(value: "\(profile.decidedGames)", title: "已分胜负", tint: Palette.gold)
+                        SummaryStat(value: "\(profile.wins)-\(profile.losses)", title: "胜-负", tint: Palette.blue)
+                    }
+                    HStack(spacing: 6) {
+                        SummaryStat(
+                            value: pct(profile.firstSide.winRate),
+                            title: "先手 · \(profile.firstSide.games) 场",
+                            tint: Palette.gold
+                        )
+                        SummaryStat(
+                            value: pct(profile.secondSide.winRate),
+                            title: "后手 · \(profile.secondSide.games) 场",
+                            tint: Palette.blue
+                        )
+                    }
+                    if let favorite = profile.favoriteClass {
+                        HStack(spacing: 5) {
+                            ClassBadge(heroClass: favorite.heroClass, size: 18)
+                            Text("最常玩 \(favorite.heroClass.displayName)（\(favorite.games) 场）")
+                            Spacer(minLength: 0)
+                            if let best = profile.bestClass, best.id != favorite.id {
+                                Text("较擅长 \(best.heroClass.displayName) \(best.wins)-\(best.losses)")
+                            }
+                        }
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(Palette.textSecondary)
+                    }
+                    if let averageRounds = profile.averageRounds {
+                        Text("节奏：平均 \(String(format: "%.1f", averageRounds)) 个完整回合 · 时长 \(durationText(profile.averageDurationSeconds))")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(Palette.textSecondary)
+                    }
+                    if let keepRate = profile.mulliganKeepRate {
+                        Text("换牌习惯：保留率 \(pct(keepRate))（\(profile.mulliganGames) 局 / \(profile.mulliganRecords) 次；样本小仅参考）")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(Palette.textSecondary)
+                        if !profile.topKeptCards.isEmpty {
+                            Text("最常保留：\(profile.topKeptCards.map { "\($0.name)×\($0.kept)" }.joined(separator: "、"))")
+                                .font(.system(size: 10))
+                                .foregroundStyle(Palette.textTertiary)
+                                .lineLimit(2)
+                        }
+                    } else {
+                        Text("换牌习惯：尚无 choices 归档（v1.8 后完成一局即可开始学习）")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(Palette.textTertiary)
+                    }
                 }
             }
         }

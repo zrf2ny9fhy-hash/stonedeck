@@ -913,6 +913,67 @@ enum CoreChecks {
         expect(tirion?.count == 2)
     }
 
+    /// D1：打法画像只统计本机历史/换牌归档，并正确区分缺失的先后手与胜负分母。
+    static func playstyleProfileLearnsHistoryAndMulligan() {
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        func record(_ i: Int, hero: String, result: String, first: Bool?, turns: Int) -> MatchRecord {
+            let start = base.addingTimeInterval(Double(i) * 1_000)
+            return MatchRecord(
+                date: start.addingTimeInterval(600), deckName: "卡组\(i)",
+                heroClassRaw: hero, opponentClassRaw: "MAGE", resultRaw: result,
+                turns: turns, modeRaw: "standard", gameID: "p-\(i)",
+                startedAt: start, endedAt: start.addingTimeInterval(600), localIsFirst: first
+            )
+        }
+        let history = [
+            record(1, hero: "HUNTER", result: "win", first: true, turns: 8),
+            record(2, hero: "HUNTER", result: "win", first: true, turns: 10),
+            record(3, hero: "HUNTER", result: "loss", first: false, turns: 12),
+            record(4, hero: "MAGE", result: "loss", first: true, turns: 14),
+            record(5, hero: "MAGE", result: "win", first: false, turns: 16),
+        ]
+        let options1 = [
+            ChoiceOption(entityID: 1, cardID: "CORE_EX1_008", name: "银色侍从"),
+            ChoiceOption(entityID: 2, cardID: "CORE_CS2_029", name: "火球术"),
+            ChoiceOption(entityID: 3, cardID: "CORE_EX1_534", name: "长鬃草原狮"),
+        ]
+        let options2 = [
+            ChoiceOption(entityID: 4, cardID: "CORE_EX1_008", name: "银色侍从"),
+            ChoiceOption(entityID: 5, cardID: "CORE_OG_229", name: "光耀之主拉格纳罗斯"),
+        ]
+        func mulligan(_ archiveGame: String, _ options: [ChoiceOption], chosen: [Int]) -> ChoiceArchive {
+            ChoiceArchive(gameID: archiveGame, records: [
+                ChoiceRecord(
+                    gameID: archiveGame, choiceID: 1, playerIsLocal: true,
+                    rawType: "MULLIGAN", kind: .mulligan, options: options,
+                    chosenEntityIDs: chosen, chosenCardIDs: options.filter { chosen.contains($0.entityID) }.compactMap(\.cardID),
+                    turn: 1
+                )
+            ])
+        }
+        let archives = [
+            mulligan("g1", options1, chosen: [1, 2]),
+            mulligan("g2", options2, chosen: [5]),
+        ]
+        let profile = PlaystyleProfileBuilder.build(history: history, choiceArchives: archives)
+        expect(profile.totalGames == 5 && profile.decidedGames == 5)
+        expect(profile.wins == 3 && profile.losses == 2)
+        expect(abs((profile.winRate ?? -1) - 0.6) < 0.001)
+        expect(profile.favoriteClass?.heroClass == .hunter)
+        expect(profile.bestClass?.heroClass == .hunter)
+        expect(profile.firstSide.games == 3 && profile.firstSide.wins == 2)
+        expect(profile.secondSide.games == 2 && profile.secondSide.wins == 1)
+        expect(profile.averageRounds == 6)
+        expect(profile.averageDurationSeconds == 600)
+        expect(profile.mulliganGames == 2 && profile.mulliganRecords == 2)
+        expect(profile.totalMulliganOptions == 5 && profile.keptOptions == 3)
+        expect(abs((profile.mulliganKeepRate ?? -1) - 0.6) < 0.001)
+        expect(profile.topKeptCards.first?.id == "CORE_EX1_008")
+
+        let empty = PlaystyleProfileBuilder.build(history: [], choiceArchives: [])
+        expect(empty.decidedGames == 0 && empty.winRate == nil && empty.mulliganKeepRate == nil)
+    }
+
     /// 快照层：对战开始时→对手牌库已知牌、复制事件、全局效果、对手已知手牌。
     static func snapshotTracksEffectsAndKnownDeck() throws {
         func line(_ payload: String) -> String {
