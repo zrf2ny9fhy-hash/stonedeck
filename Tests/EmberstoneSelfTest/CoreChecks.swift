@@ -2198,6 +2198,35 @@ extension CoreChecks {
         expect(snap.opponentDeckGuess == nil)
     }
 
+    /// 竞技场相关牌 / 奥秘候选应使用当前赛季系列池，而不是全部狂野牌。
+    static func arenaRotationCardPool() {
+        let db = CardDB.shared
+        expect(ArenaRotation.defaultSets.contains("TITANS"))
+        expect(ArenaRotation.defaultSets.contains("CORE"))
+        expect(!ArenaRotation.defaultSets.contains("CORE_HIDDEN"), "核心系列储备不属于当前 Core Set")
+
+        let arena = db.relatedPool(of: "TTN_302", arenaOnly: true)
+        let arenaIDs = Set(arena.cards.map(\.id))
+        let expectedIDs: Set<String> = [
+            "CORE_EX1_611", "CORE_ULD_152", "TIME_620",
+            "CORE_GIL_577", "CORE_EX1_610", "TTN_504",
+        ]
+        expect(arenaIDs == expectedIDs, "泰坦锻造陷阱的竞技场相关牌应只有当前环境的 6 张猎人奥秘，实际 \(arenaIDs.sorted())")
+        expect(arena.hidden > 0, "被过滤掉的狂野奥秘应计入隐藏数量")
+        expect(!arenaIDs.contains("CORE_EX1_554"), "核心系列储备的旧毒蛇陷阱不应出现")
+        expect(!arenaIDs.contains("EX1_610"), "旧版爆炸陷阱不应出现")
+
+        let arenaSecrets = Set(db.secretCards(for: .hunter, arenaOnly: true).map(\.id))
+        expect(arenaSecrets == expectedIDs, "竞技场奥秘助手候选应使用同一环境池")
+        let candidates = SecretHelper.candidates(
+            heroClass: .hunter, standardOnly: false, arenaOnly: true, cardDB: db
+        )
+        expect(Set(candidates.map(\.cardID)) == expectedIDs)
+
+        let standard = Set(db.relatedPool(of: "TTN_302", standardOnly: true).cards.map(\.id))
+        expect(!standard.contains("TTN_504"), "泰坦锻造陷阱不属于标准环境，标准筛选不应出现")
+    }
+
     /// 用真实的 Power.log 做冒烟测试：EMBER_REAL_LOG=/path/to/Power.log swift run EmberstoneSelfTest
     static func realLogSmoke() throws {
         guard let path = ProcessInfo.processInfo.environment["EMBER_REAL_LOG"], !path.isEmpty else { return }

@@ -443,16 +443,17 @@ public final class CardDB: @unchecked Sendable {
 
     /// 由卡牌文本推断的“发现 / 随机获取 / 抽取”候选池（例如“发现一张自然法术牌”→ 所有自然法术）。
     /// 只收录可收藏、可打出类型、非冒险/战棋专属的卡牌，并按卡名去重。
-    /// `standardOnly = true` 时只返回标准合法牌，`hidden` 为被筛掉的狂野专属牌名数量。
-    public func relatedPool(of cardID: String, standardOnly: Bool = false) -> RelatedPoolResult {
+    /// `standardOnly = true` 按标准系列筛选；`arenaOnly = true` 按当前竞技场赛季系列筛选。
+    public func relatedPool(of cardID: String, standardOnly: Bool = false, arenaOnly: Bool = false) -> RelatedPoolResult {
         let (byID, sets) = lock.withLock { (storage.byID, storage.standardSets) }
+        let arenaSets = arenaOnly ? ArenaRotation.loadSets() : []
         guard let source = byID[cardID] else { return RelatedPoolResult(cards: [], hidden: 0) }
         let queries = CardEffectSemantics.discoveryQueries(from: source.plainText)
         guard !queries.isEmpty else { return RelatedPoolResult(cards: [], hidden: 0) }
         let sourceClasses = Set(source.classNames.map { $0.uppercased() })
 
-        var wildNames = Set<String>()
-        var standardNames = Set<String>()
+        var allNames = Set<String>()
+        var allowedNames = Set<String>()
         var chosen: [String: CardInfo] = [:]
 
         for card in byID.values {
@@ -462,10 +463,10 @@ public final class CardDB: @unchecked Sendable {
             }) else { continue }
             let key = CardDB.normalizeName(card.name)
             guard !key.isEmpty else { continue }
-            let isStandard = StandardRotation.isStandard(set: card.set, in: sets)
-            wildNames.insert(key)
-            if isStandard { standardNames.insert(key) }
-            if standardOnly && !isStandard { continue }
+            allNames.insert(key)
+            if standardOnly && !StandardRotation.isStandard(set: card.set, in: sets) { continue }
+            if arenaOnly && !ArenaRotation.isArena(set: card.set, in: arenaSets) { continue }
+            allowedNames.insert(key)
             if let old = chosen[key] {
                 if poolRepresentativeScore(card) > poolRepresentativeScore(old) { chosen[key] = card }
             } else {
@@ -477,7 +478,7 @@ public final class CardDB: @unchecked Sendable {
             if (lhs.cost ?? 0) != (rhs.cost ?? 0) { return (lhs.cost ?? 0) < (rhs.cost ?? 0) }
             return lhs.name < rhs.name
         }
-        let hidden = standardOnly ? max(0, wildNames.count - standardNames.count) : 0
+        let hidden = (standardOnly || arenaOnly) ? max(0, allNames.count - allowedNames.count) : 0
         return RelatedPoolResult(cards: cards, hidden: hidden)
     }
 
@@ -514,9 +515,10 @@ public final class CardDB: @unchecked Sendable {
     }
 
     /// 某个职业可用的奥秘牌（用于奥秘助手候选）。
-    /// `standardOnly = true` 时只保留标准系列合法版本，按费用、名称排序。
-    public func secretCards(for heroClass: HeroClass, standardOnly: Bool = false) -> [CardInfo] {
+    /// `standardOnly` 按标准系列筛选，`arenaOnly` 按当前竞技场赛季系列筛选，按费用、名称排序。
+    public func secretCards(for heroClass: HeroClass, standardOnly: Bool = false, arenaOnly: Bool = false) -> [CardInfo] {
         let (byID, sets) = lock.withLock { (storage.byID, storage.standardSets) }
+        let arenaSets = arenaOnly ? ArenaRotation.loadSets() : []
         let raw = heroClass.rawValue.uppercased()
         return byID.values.filter { card in
             guard card.isSecret else { return false }
@@ -524,6 +526,7 @@ public final class CardDB: @unchecked Sendable {
                 || (card.classes ?? []).contains { $0.uppercased() == raw }
             guard owns else { return false }
             if standardOnly && !StandardRotation.isStandard(set: card.set, in: sets) { return false }
+            if arenaOnly && !ArenaRotation.isArena(set: card.set, in: arenaSets) { return false }
             return true
         }.sorted { lhs, rhs in
             let lc = lhs.cost ?? 0, rc = rhs.cost ?? 0

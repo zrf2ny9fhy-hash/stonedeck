@@ -9,12 +9,14 @@ public struct CardDiscoveryQuery: Equatable, Sendable {
     public var mechanics: Set<String> = []
     public var classes: Set<String> = []
     public var otherClass = false
+    /// 文本明确写了「任意职业」时不按来源职业收窄。
+    public var anyClass = false
     public var cost: Int?
     public var rarity: String?
 
     public var isEmpty: Bool {
         types.isEmpty && races.isEmpty && schools.isEmpty && mechanics.isEmpty
-            && classes.isEmpty && !otherClass && cost == nil && rarity == nil
+            && classes.isEmpty && !otherClass && !anyClass && cost == nil && rarity == nil
     }
 
     public init() {}
@@ -27,6 +29,7 @@ public struct CardDiscoveryQuery: Equatable, Sendable {
             mechanics.sorted().joined(separator: ","),
             classes.sorted().joined(separator: ","),
             otherClass ? "1" : "0",
+            anyClass ? "1" : "0",
             cost.map(String.init) ?? "",
             rarity ?? "",
         ].joined(separator: "|")
@@ -158,6 +161,7 @@ public enum CardEffectSemantics {
             classText = classText.replacingOccurrences(of: token, with: "")
         }
         if text.contains("另一职业") { query.otherClass = true }
+        if text.contains("任意职业") { query.anyClass = true }
 
         for (token, code) in typeTokens where text.contains(token) {
             query.types.insert(code)
@@ -267,6 +271,13 @@ public enum CardEffectSemantics {
         }
         let cardClasses = Set(card.classNames.map { $0.uppercased() })
         if !query.classes.isEmpty, cardClasses.isDisjoint(with: query.classes) { return false }
+        // 「发现一个奥秘」没有写职业/任意职业时，只发现来源职业的奥秘；
+        // 例：猎人的泰坦锻造陷阱只能发现猎人奥秘，不是法师奥秘。
+        if query.mechanics.contains("SECRET"), query.classes.isEmpty, !query.otherClass,
+           !query.anyClass, !sourceClasses.isEmpty {
+            let nonNeutral = cardClasses.subtracting(["NEUTRAL"])
+            guard !nonNeutral.isEmpty, !nonNeutral.isDisjoint(with: sourceClasses) else { return false }
+        }
         if query.otherClass {
             let nonNeutral = cardClasses.subtracting(["NEUTRAL"])
             guard !nonNeutral.isEmpty, nonNeutral.isDisjoint(with: sourceClasses) else { return false }

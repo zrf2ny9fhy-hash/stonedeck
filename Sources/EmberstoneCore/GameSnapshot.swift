@@ -969,6 +969,7 @@ public enum GameSnapshotBuilder {
         return SecretHelper.candidates(
             heroClass: heroClass,
             standardOnly: mode == .standard,
+            arenaOnly: mode == .arena,
             playedTexts: playedTexts,
             excludedCardIDs: excluded,
             cardDB: cardDB
