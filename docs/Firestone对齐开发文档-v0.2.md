@@ -1,19 +1,19 @@
 # stonedeck 对齐 Firestone 功能开发文档（v0.2）
 
 > 版本：v0.2 · 2026-12-17（进度更新）
-> 适用基线：stonedeck **v1.11.0**（2026-12-17 自测 **60 组 / 4190 条断言通过**）
+> 适用基线：stonedeck **v1.11.1**（2026-12-17 自测 **61 组 / 4195 条断言通过**）
 > 代码范围：`Sources/EmberstoneCore`（解析与快照）+ `Sources/Emberstone`（App/UI）+ `Tests/EmberstoneSelfTest` + `scripts/` + `docs/`
 > 定位：面向 Firestone 功能对齐的可执行开发文档；已实现项在 §0.0、§0.3、§1.2 和各节标题中标注，未标注的 P1 及之后项目默认尚未实现。
 
 ## 0. v0.1 审阅结论
 
-### 0.0 当前对齐到哪里（v1.11.0，2026-12-17）
+### 0.0 当前对齐到哪里（v1.11.1，2026-12-17）
 
-**一句话结论**：目前对齐到 **Firestone 的 Constructed（标准/狂野/乱斗等）局内记牌器基础盘**，**P0 与 P0.1 已收尾**，P1 的核心项 **A9、F1 绝对时间、F2、F3、A8、A10** 均已落地；另部分实现 **C19.1 竞技场轮次战绩**、**A14「上一张…牌」动态关联** 和 **D1 本地打法画像 MVP**。**尚未开始** B 组社区后端、D 组段位/导出，以及 C 组酒馆战棋、决斗、回放、成就/收藏等模块；P1 剩余主要是 F1 逐事件时间戳/回放和动态效果扩展；A8 关键牌资源在线更新已补齐手动通道。
+**一句话结论**：目前对齐到 **Firestone 的 Constructed（标准/狂野/乱斗等）局内记牌器基础盘**，**P0 与 P0.1 已收尾**，P1 的核心项 **A9、F1 绝对时间、F2、F3、A8、A10** 均已落地；另部分实现 **C19.1 竞技场轮次战绩**、**A14「上一张…牌」动态关联** 和 **D1 本地打法画像 MVP**。**尚未开始** B 组社区后端、D 组段位/导出，以及 C 组酒馆战棋、决斗、回放、成就/收藏等模块；P1 剩余主要是 F1 回放（逐事件时间戳第一阶段已落地）和动态效果扩展；A8 关键牌资源在线更新已补齐手动通道。
 
 这不是“已对齐 Firestone 全部功能”的进度。当前版本可以替代 Firestone 的**局内基础记牌体验**，但不能替代它的环境统计、换牌/卡牌统计、竞技场/战棋、个人 profile、回放和成就收藏。
 
-**环境数据（v1.11.0）**：标准 / 狂野 / 竞技场各有独立系列池资源，进入 `CardDB.Info.formatPools`；启动时与每 6 小时自动检查，也可从控制台分别下载、校验并热替换三个文件，用户也可分别覆盖。衍生牌、相关牌、生成来源与奥秘候选都使用当前环境池；竞技场 37.2.2 禁选/职业例外/降频已建模。随机释放的永久全局法术也会记录 CREATOR 来源（如混乱触须 → 弃明投暗）。
+**环境数据（v1.11.1）**：标准 / 狂野 / 竞技场各有独立系列池资源，进入 `CardDB.Info.formatPools`；启动时与每 6 小时自动检查，也可从控制台分别下载、校验并热替换三个文件，用户也可分别覆盖。衍生牌、相关牌、生成来源与奥秘候选都使用当前环境池；竞技场 37.2.2 禁选/职业例外/降频已建模。随机释放的永久全局法术也会记录 CREATOR 来源（如混乱触须 → 弃明投暗）。
 
 #### 已交付里程碑
 
@@ -41,7 +41,8 @@
 | M4.4.4 | v1.10.4 · 2026-12-17 | **观战全局效果修复**：牌库已空但 FATIGUE 标签未出现时也提示疲劳；伊莉达·寻罪 / 虚空 的持续抽牌效果进入全局效果并追溯来源 | 观战全局效果完整 |
 | M4.4.5 | v1.10.5 · 2026-12-17 | **客户端默认显示记牌器页面**：启动/主菜单等待时只显示右侧我方，对局开始后才显示左侧对手 | 初始界面更干净 |
 | M4.5 | v1.11.0 · 2026-12-17 | **A8 关键牌资源在线更新**：控制台「更新关键牌」从项目仓库下载 `key_cards_zhCN.json`，校验后原子安装；优先级用户覆盖 > 下载 > 内置，失败保留旧表 | P1 A8 收尾 |
-| M4.6（下一） | 待定 | 对局特征/建议引擎（D1 二期）、F1 逐事件时间戳/回放（C21）、A14 动态生成池扩展 | 走向回放、建议和资源化 |
+| M4.6 | v1.11.1 · 2026-12-17 | **F1 逐事件时间戳（第一阶段）**：PlayEvent / SummonEvent / CardRemovalEvent / StartOfGameEvent 带绝对 at；关键牌回顾与本局发现行显示 HH:mm:ss | 为 C21 回放准备 |
+| M4.7（下一） | 待定 | 对局特征/建议引擎（D1 二期）、F1 回放（C21）、A14 动态生成池扩展 | 走向回放、建议和资源化 |
 | M5（后续） | 待定 | A13 对手牌表导入、D1 个人分析、D3 卡组版本合并 | 对齐 Firestone App 的个人与手动牌表能力 |
 | M6（后续） | 待定 | F5 rank 数据源 + B 组 opt-in 后端 + B14/B15/B19 + B13/B16（rank 可用时） | 对齐社区环境/换牌/卡牌统计 |
 | M7（后续） | 待定 | C19 Arena、C18 BG、C20 Duels、C21 回放、C23 构建器、C25 通知/直播模式 | 模式扩展和 App 工具 |
@@ -165,10 +166,11 @@ v0.1 的分层和 A/B/C 拆分基本正确，A1–A12 的 80% 设计可以继续
 - **v1.10.4 观战全局效果**：观战牌库空/FATIGUE 标签未出现时提前显示疲劳，并记录伊莉达·寻罪（4/7/7）的虚空抽牌效果与来源。自测 59 组 / 4183 条断言。
 - **v1.10.5 默认记牌器页面**：客户端启动即显示记牌器「等待对局」页面；没有对局时只显示右侧我方，不再显示空的左侧对手面板。自测 59 组 / 4183 条断言。
 - **v1.11.0 A8 关键牌在线更新**：控制台「更新关键牌」下载并校验 `key_cards_zhCN.json`，原子替换；用户覆盖优先；失败保留旧表。自测 60 组 / 4190 条断言。
+- **v1.11.1 F1 事件时间戳**：PlayEvent / SummonEvent / CardRemovalEvent / StartOfGameEvent 记录绝对 `at`；关键牌回顾与发现行显示 `HH:mm:ss`。自测 61 组 / 4195 条断言。
 
 ---
 
-## 1. 当前基线（v1.11.0）
+## 1. 当前基线（v1.11.1）
 
 ### 1.1 现有架构
 
@@ -192,7 +194,7 @@ AppModel ──► OverlayViews / OverlayTabs / EffectsPanel / Dashboard
 
 核心原则仍然是：**Core 层不依赖 AppKit/SwiftUI；UI 只读 GameSnapshot；不能为了 UI 在 View 中重新解析日志。**
 
-### 1.2 P0 实现审计（截至 v1.11.0）
+### 1.2 P0 实现审计（截至 v1.11.1）
 
 | 项 | 当前状态 | 现有实现 | 残留/需修正 |
 | --- | --- | --- | --- |
@@ -213,7 +215,7 @@ AppModel ──► OverlayViews / OverlayTabs / EffectsPanel / Dashboard
 
 ### 1.3 开发命令、基线与约定
 
-已验证的命令（2026-12-17，v1.11.0）：
+已验证的命令（2026-12-17，v1.11.1）：
 
 ```bash
 swift build --disable-sandbox
@@ -243,7 +245,7 @@ swift run --disable-sandbox stonedeck --snapshot /tmp/stonedeck-shots
 
 ### F1 逐行时间戳与对局时钟
 
-**现状（v1.6.0 绝对时间基础已落地）**：`PowerLogParser.feed` 解析每行当日秒数并记录 `turnStartedAtSeconds`；`LogMonitor` 传入 `Hearthstone_yyyy_MM_dd_HH_mm_ss` 会话日期，`PowerLogParser.setSessionStartDate` 把行时间组合为绝对时间，跨午夜按超过 12 小时回退自增一天。`GameLogState` / `GameSnapshot` 已暴露 `gameStartedAt`、`gameEndedAt`、`turnStartedAt`、`lastEventAt`，以及 `gameTypeRaw` / `formatTypeRaw` / `buildNumberRaw`。当前还没有为每个 play/choice 事件单独保存时间戳，逐事件回放与回放时长仍待 C21；A8/A10 现在可以使用 F1 的回合/开局时间。
+**现状（v1.6.0 绝对时间基础已落地）**：`PowerLogParser.feed` 解析每行当日秒数并记录 `turnStartedAtSeconds`；`LogMonitor` 传入 `Hearthstone_yyyy_MM_dd_HH_mm_ss` 会话日期，`PowerLogParser.setSessionStartDate` 把行时间组合为绝对时间，跨午夜按超过 12 小时回退自增一天。`GameLogState` / `GameSnapshot` 已暴露 `gameStartedAt`、`gameEndedAt`、`turnStartedAt`、`lastEventAt`，以及 `gameTypeRaw` / `formatTypeRaw` / `buildNumberRaw`。v1.11.1 起 PlayEvent / SummonEvent / CardRemovalEvent / StartOfGameEvent 已带可选 `at` 绝对时间（会话日期 + 行时间）；ChoiceRecord 原有 `startedAt` / `resolvedAt`；关键牌回顾和本局发现行显示 `HH:mm:ss`。C21 回放与回放时长仍待。
 
 **实现方案**：
 

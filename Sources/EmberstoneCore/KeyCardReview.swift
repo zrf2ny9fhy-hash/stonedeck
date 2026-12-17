@@ -24,6 +24,8 @@ public struct KeyCardRecap: Identifiable, Equatable, Sendable {
     public let count: Int
     public let priority: Int
     public let source: KeyCardSource
+    /// 首次打出的绝对时间；全局/开局自动补充的条目不提供。
+    public var at: Date? = nil
 }
 
 public enum KeyCardCatalog {
@@ -118,18 +120,19 @@ public enum KeyCardReviewBuilder {
             let ownerIsLocal = event.playerEntityID == snapshot.local.id
             let key = "\(ownerIsLocal ? "local" : "opponent")|\(cardID)"
             if var existing = recaps[key] {
+                let firstAt = ([existing.at, event.at].compactMap { $0 }).min()
                 existing = KeyCardRecap(
                     id: existing.id, cardID: existing.cardID, name: existing.name,
                     reason: existing.reason, ownerIsLocal: existing.ownerIsLocal,
                     turn: min(existing.turn, event.turn), count: existing.count + 1,
-                    priority: existing.priority, source: existing.source
+                    priority: existing.priority, source: existing.source, at: firstAt
                 )
                 recaps[key] = existing
             } else {
                 recaps[key] = KeyCardRecap(
                     id: key, cardID: cardID, name: cardDB.displayName(for: cardID),
                     reason: def.reason, ownerIsLocal: ownerIsLocal, turn: event.turn,
-                    count: 1, priority: def.priority, source: .curated
+                    count: 1, priority: def.priority, source: .curated, at: event.at
                 )
             }
         }

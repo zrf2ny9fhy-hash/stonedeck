@@ -543,6 +543,7 @@ enum TrackerRows {
         let db = CardDB.shared
         let rows = recaps.map { recap -> TrackerRowModel in
             let info = db.card(id: recap.cardID)
+            let timeText = recap.at.map { " · \(formatClock($0))" } ?? ""
             let flag: String?
             switch recap.source {
             case .curated: flag = nil
@@ -557,8 +558,8 @@ enum TrackerRows {
                 count: max(1, recap.count),
                 flag: flag,
                 flagTint: Palette.gold,
-                trailing: "\(recap.ownerIsLocal ? "我方" : "对手") · 第 \(recap.turn) 回合",
-                tooltip: "\(recap.reason)\n\(recap.ownerIsLocal ? "我方" : "对手") · 第 \(recap.turn) 回合",
+                trailing: "\(recap.ownerIsLocal ? "我方" : "对手") · 第 \(recap.turn) 回合\(timeText)",
+                tooltip: "\(recap.reason)\n\(recap.ownerIsLocal ? "我方" : "对手") · 第 \(recap.turn) 回合\(timeText)",
                 artTint: rarityArtTint(info?.rarity)
             )
         }
@@ -584,8 +585,9 @@ enum TrackerRows {
             for (index, chosenCardID) in cardIDs.enumerated() {
                 let cardID = chosenCardID.flatMap { $0.isEmpty ? nil : $0 }
                 let info = cardID.flatMap { db.card(id: $0) }
-                let sourceName = record.sourceCardID.map { db.displayName(for: $0) } ?? "未知来源"
-                rows.append(TrackerRowModel(
+            let sourceName = record.sourceCardID.map { db.displayName(for: $0) } ?? "未知来源"
+            let choiceTime = (record.resolvedAt ?? record.startedAt).map { " · \(formatClock($0))" } ?? ""
+            rows.append(TrackerRowModel(
                     id: "discover-\(record.choiceID)-\(index)",
                     kind: cardID == nil ? .unknown : .card,
                     cost: info?.cost ?? 0,
@@ -594,8 +596,8 @@ enum TrackerRows {
                     count: 1,
                     flag: "发现",
                     flagTint: Palette.blue,
-                    trailing: "第 \(record.turn) 回合",
-                    tooltip: "发现来源：\(sourceName) · 第 \(record.turn) 回合",
+                trailing: "第 \(record.turn) 回合\(choiceTime)",
+                tooltip: "发现来源：\(sourceName) · 第 \(record.turn) 回合\(choiceTime)",
                     artTint: rarityArtTint(info?.rarity)
                 ))
             }

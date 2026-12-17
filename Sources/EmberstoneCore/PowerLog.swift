@@ -89,13 +89,16 @@ public struct PlayEvent: Sendable, Equatable, Hashable {
     /// 打出瞬间的法力值消耗与卡牌 ID，供「上一张…牌」动态关联使用。
     public let cost: Int?
     public let cardID: String?
+    /// 该次打出发生时的绝对时间（会话日期 + 日志行时间）；无法确定日期时为 nil。
+    public let at: Date?
 
-    public init(entityID: Int, playerEntityID: Int, turn: Int, cost: Int? = nil, cardID: String? = nil) {
+    public init(entityID: Int, playerEntityID: Int, turn: Int, cost: Int? = nil, cardID: String? = nil, at: Date? = nil) {
         self.entityID = entityID
         self.playerEntityID = playerEntityID
         self.turn = turn
         self.cost = cost
         self.cardID = cardID
+        self.at = at
     }
 }
 
@@ -105,6 +108,15 @@ public struct SummonEvent: Sendable, Hashable {
     public let playerEntityID: Int
     public let turn: Int
     public let fromHand: Bool
+    public let at: Date?
+
+    public init(entityID: Int, playerEntityID: Int, turn: Int, fromHand: Bool, at: Date? = nil) {
+        self.entityID = entityID
+        self.playerEntityID = playerEntityID
+        self.turn = turn
+        self.fromHand = fromHand
+        self.at = at
+    }
 }
 
 /// 一张牌从牌库消失的事件：`torn` 是卡牌效果直接摧毁/撕掉，
@@ -123,6 +135,7 @@ public struct CardRemovalEvent: Hashable, Sendable {
     public let fromZone: Zone
     public let turn: Int
     public let sourceEntityID: Int?
+    public let at: Date?
 }
 
 /// 一次「对战开始时」触发。`targetDeckEntityIDs` 是这次效果放入牌库的隐藏实体
@@ -134,6 +147,7 @@ public struct StartOfGameEvent: Hashable, Sendable {
     public let targetDeckEntityIDs: [Int]
     public let cardID: String?
     public let turn: Int
+    public let at: Date?
 }
 
 /// 一局游戏的原始解析状态。
@@ -628,7 +642,8 @@ public final class PowerLogParser {
                 targetPlayerID: nil,
                 targetDeckEntityIDs: [],
                 cardID: cardID,
-                turn: game.currentTurn
+                turn: game.currentTurn,
+                at: currentLineDate
             ))
             return
         }
@@ -644,7 +659,8 @@ public final class PowerLogParser {
             targetPlayerID: deckChildren.compactMap { $0.controllerRaw }.first,
             targetDeckEntityIDs: deckChildren.map(\.id),
             cardID: cardID,
-            turn: game.currentTurn
+            turn: game.currentTurn,
+            at: currentLineDate
         ))
     }
 
@@ -1179,7 +1195,8 @@ public final class PowerLogParser {
                     entityID: e.id,
                     playerEntityID: player.id,
                     turn: game.currentTurn,
-                    fromHand: old == .hand
+                    fromHand: old == .hand,
+                    at: currentLineDate
                 ))
             }
         }
@@ -1194,7 +1211,8 @@ public final class PowerLogParser {
                     playerEntityID: player.id,
                     turn: game.currentTurn,
                     cost: e.tagInt("COST"),
-                    cardID: game.effectiveCardID(for: e)
+                    cardID: game.effectiveCardID(for: e),
+                    at: currentLineDate
                 ))
             }
         }
@@ -1215,7 +1233,8 @@ public final class PowerLogParser {
             ownerPlayerID: owner,
             fromZone: .deck,
             turn: game.currentTurn,
-            sourceEntityID: currentSourceEntityID()
+            sourceEntityID: currentSourceEntityID(),
+            at: currentLineDate
         ))
     }
 
@@ -1257,7 +1276,8 @@ public final class PowerLogParser {
                 ownerPlayerID: owner,
                 fromZone: .deck,
                 turn: game.currentTurn,
-                sourceEntityID: source
+                sourceEntityID: source,
+                at: currentLineDate
             ))
             game.burnedEntityIDs.insert(id)
         }

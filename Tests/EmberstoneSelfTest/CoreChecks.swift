@@ -1089,6 +1089,37 @@ enum CoreChecks {
         expect(KeyCardCatalog.remoteURL.absoluteString.hasSuffix("Sources/EmberstoneCore/Resources/key_cards_zhCN.json"))
     }
 
+    /// F1：打牌事件、关键牌回顾都带绝对的日志时间（会话日期 + 行时间）。
+    static func eventTimestampsAreRecorded() throws {
+        let cal = Calendar.current
+        let start = cal.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 10, minute: 0))!
+        func line(_ payload: String, _ time: String) -> String {
+            "D \(time) GameState.DebugPrintPower() - \(payload)"
+        }
+        let parser = PowerLogParser()
+        parser.setPreferredLocalAccount(hi: 1, lo: 20)
+        parser.setSessionStartDate(start)
+        parser.feed([
+            line("CREATE_GAME", "10:00:00.0000000"),
+            line("    GameEntity EntityID=1", "10:00:00.0000000"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=20]", "10:00:00.0000000"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=10]", "10:00:00.0000000"),
+            line("FULL_ENTITY - Creating ID=100 CardID=CORE_EX1_383", "10:00:01.0000000"),
+            line("    tag=ZONE value=HAND", "10:00:01.0000000"),
+            line("    tag=CONTROLLER value=1", "10:00:01.0000000"),
+            line("TAG_CHANGE Entity=100 tag=ZONE value=PLAY", "10:00:05.5000000"),
+            line("TAG_CHANGE Entity=100 tag=ZONE value=HAND", "10:00:10.0000000"),
+            line("TAG_CHANGE Entity=100 tag=ZONE value=PLAY", "10:01:02.2500000"),
+        ])
+        expect(parser.game.playEvents.count == 2)
+        expect(abs((parser.game.playEvents.first?.at?.timeIntervalSince(start) ?? -1) - 5.5) < 0.01)
+        expect(abs((parser.game.playEvents.last?.at?.timeIntervalSince(start) ?? -1) - 62.25) < 0.01)
+        expect(abs((parser.game.summonEvents.first?.at?.timeIntervalSince(start) ?? -1) - 5.5) < 0.01)
+        guard let snap = parser.snapshot() else { fail("带时间的事件日志应生成快照"); return }
+        let recap = snap.keyCardRecaps.first { $0.cardID == "CORE_EX1_383" && $0.ownerIsLocal }
+        expect(abs((recap?.at?.timeIntervalSince(start) ?? -1) - 5.5) < 0.01)
+    }
+
     /// D1：打法画像只统计本机历史/换牌归档，并正确区分缺失的先后手与胜负分母。
     static func playstyleProfileLearnsHistoryAndMulligan() {
         let base = Date(timeIntervalSince1970: 1_700_000_000)

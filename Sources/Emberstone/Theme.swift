@@ -176,3 +176,11 @@ func formatDateTime(_ date: Date) -> String {
     f.dateFormat = "MM-dd HH:mm"
     return f.string(from: date)
 }
+
+/// 局内事件时间：只显示时分秒，和回合号一起用于回放/回顾定位。
+func formatClock(_ date: Date) -> String {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "zh_CN")
+    f.dateFormat = "HH:mm:ss"
+    return f.string(from: date)
+}
