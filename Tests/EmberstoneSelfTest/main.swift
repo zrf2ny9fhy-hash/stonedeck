@@ -35,6 +35,7 @@ let checks: [(String, () throws -> Void)] = [
     ("deckEditorOCRFollowsCardsAndRunes", CoreChecks.deckEditorOCRFollowsCardsAndRunes),
     ("runeSlotDetectorReadsOfficialIcons", CoreChecks.runeSlotDetectorReadsOfficialIcons),
     ("classIconArtworkIsBundled", CoreChecks.classIconArtworkIsBundled),
+    ("deckInsertionTracksUnknownShuffleForBothSides", CoreChecks.deckInsertionTracksUnknownShuffleForBothSides),
     ("deckSelectionScreenNameMatching", CoreChecks.deckSelectionScreenNameMatching),
     ("discoveryPoolsAndDeckBottomText", CoreChecks.discoveryPoolsAndDeckBottomText),
     ("deckBottomTracking", CoreChecks.deckBottomTracking),

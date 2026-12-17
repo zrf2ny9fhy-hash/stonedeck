@@ -145,7 +145,8 @@ extension GameSnapshot {
             opponentPeaks: opponentPeaks,
             secretCandidates: secretCandidates,
             opponentDeckPlan: opponentDeckPlan,
-            opponentPlanProgress: opponentPlanProgress
+            opponentPlanProgress: opponentPlanProgress,
+            deckInsertionEvents: deckInsertionEvents
         )
     }
 }

@@ -699,6 +699,29 @@ enum TrackerRows {
 
     // MARK: Local (right panel)
 
+    /// 记牌器「牌库中」的未知洗入牌（宇宙具象等效果）。只显示数量与来源，不猜牌名。
+    private static func unknownInsertedDeckRow(
+        _ snap: GameSnapshot, ownerIsLocal: Bool
+    ) -> TrackerRowModel? {
+        let events = snap.deckInsertionEvents.filter {
+            $0.ownerIsLocal == ownerIsLocal && $0.unknownInDeckCount > 0
+        }
+        let count = events.reduce(0) { $0 + $1.unknownInDeckCount }
+        guard count > 0 else { return nil }
+        let sourceNames = Array(Set(events.compactMap(\.creatorName))).sorted()
+        let sourceNote = sourceNames.isEmpty ? "" : "来源：\(sourceNames.joined(separator: "、"))。\n"
+        return TrackerRowModel(
+            id: ownerIsLocal ? "deck-unknown-inserted" : "opp-deck-unknown-inserted",
+            kind: .unknown,
+            name: "未知洗入牌",
+            count: count,
+            flag: "洗入",
+            flagTint: Palette.blue,
+            tooltip: sourceNote + "日志没有揭示这些牌的名字，抽到后才会显示；不会猜具体卡牌。",
+            showCount: true
+        )
+    }
+
     private static func localSections(_ snap: GameSnapshot, recentHandIDs: Set<Int> = []) -> [TrackerSectionData] {
         let db = CardDB.shared
 
@@ -741,6 +764,11 @@ enum TrackerRows {
                 tooltip: cardTooltip(name: stack.name, cost: stack.cost, rarity: stack.rarity ?? info?.rarity, text: stack.text ?? info?.text),
                 artTint: rarityArtTint(stack.rarity ?? info?.rarity)
             ))
+        }
+        if snap.localUnknownInsertedInDeckCount > 0 {
+            if let insertedRow = unknownInsertedDeckRow(snap, ownerIsLocal: true) {
+                deckRows.append(insertedRow)
+            }
         }
         if snap.unknownDeckCount > 0 {
             deckRows.append(TrackerRowModel(
@@ -905,6 +933,9 @@ enum TrackerRows {
         let bottomTotal = snap.opponentDeckBottom.reduce(0) { $0 + $1.count }
         var bottomLeft = bottomDeckCounts(snap.opponentDeckBottom)
         let knownDeckCount = snap.opponentKnownDeck.reduce(0) { $0 + $1.count }
+        let opponentInsertedUnknown = snap.deckInsertionEvents
+            .filter { !$0.ownerIsLocal }
+            .reduce(0) { $0 + $1.unknownInDeckCount }
         var deckRows: [TrackerRowModel] = []
         if let plan = snap.opponentPlanProgress {
             for (i, stack) in plan.remainingStacks.enumerated() {
@@ -959,7 +990,7 @@ enum TrackerRows {
                     artTint: rarityArtTint(stack.rarity ?? info?.rarity)
                 ))
             }
-            let unknownDeckCount = max(0, snap.opponent.deckCount - knownDeckCount)
+            let unknownDeckCount = max(0, snap.opponent.deckCount - knownDeckCount - opponentInsertedUnknown)
             if unknownDeckCount > 0 {
                 deckRows.append(TrackerRowModel(
                     id: "opp-deck-unknown",
@@ -980,6 +1011,11 @@ enum TrackerRows {
                     tooltip: "对手牌库中剩余的可显示牌都已在「牌库底」分区。"
                 ))
             }
+        }
+
+        if opponentInsertedUnknown > 0,
+           let insertedRow = unknownInsertedDeckRow(snap, ownerIsLocal: false) {
+            deckRows.append(insertedRow)
         }
 
         // 手牌中：日志里能确认的牌（例如后手幸运币、被揭示的牌）+ 其余未知手牌

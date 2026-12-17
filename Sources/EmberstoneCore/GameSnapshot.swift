@@ -181,6 +181,43 @@ public struct CopyEventInfo: Identifiable, Hashable, Sendable {
     public let turn: Int
 }
 
+/// 非初始牌进入牌库的记录（例如「宇宙具象」的随机洗入）。
+/// 牌名未揭示时 `unknownCount` 保留数量；不能把未知牌伪造成具体卡牌。
+public struct DeckInsertionEventInfo: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let creatorCardID: String?
+    public let creatorName: String?
+    public let ownerIsLocal: Bool
+    /// 本局通过该来源进入过牌库的实体总数。
+    public let count: Int
+    /// 当前仍在牌库中的数量。
+    public let inDeckCount: Int
+    /// 其中仍未揭示牌名的总数。
+    public let unknownCount: Int
+    /// 当前仍在牌库、且牌名仍未揭示的数量（用于记牌器里的未知洗入牌行）。
+    public let unknownInDeckCount: Int
+    public let knownCardIDs: [String]
+    public let turn: Int
+
+    public init(
+        id: String, creatorCardID: String?, creatorName: String?,
+        ownerIsLocal: Bool, count: Int, inDeckCount: Int,
+        unknownCount: Int, unknownInDeckCount: Int,
+        knownCardIDs: [String], turn: Int
+    ) {
+        self.id = id
+        self.creatorCardID = creatorCardID
+        self.creatorName = creatorName
+        self.ownerIsLocal = ownerIsLocal
+        self.count = count
+        self.inDeckCount = inDeckCount
+        self.unknownCount = unknownCount
+        self.unknownInDeckCount = unknownInDeckCount
+        self.knownCardIDs = knownCardIDs
+        self.turn = turn
+    }
+}
+
 /// 被撕掉或爆掉的牌（面板「撕牌 / 爆牌」两节）。
 public struct CardLossInfo: Identifiable, Hashable, Sendable {
     public let id: String
@@ -388,6 +425,8 @@ public struct GameSnapshot: Equatable, Sendable {
     public var opponentDeckPlan: OpponentDeckPlan? = nil
     /// A13：按导入牌表推算的对手牌库剩余（牌表 − 已确认离开牌库的牌；不是日志确认）
     public var opponentPlanProgress: OpponentPlanProgress? = nil
+    /// 非初始牌进入牌库的事件（洗入/置入），例如「宇宙具象」。
+    public var deckInsertionEvents: [DeckInsertionEventInfo] = []
 
     /// A10：只暴露本地玩家已分类为发现、且确实做出了选择（超时不算）的记录。
     public var discoverRecords: [ChoiceRecord] {
@@ -404,6 +443,10 @@ public struct GameSnapshot: Equatable, Sendable {
     public var remainingCount: Int { remainingDeck.reduce(0) { $0 + $1.count } }
     public var generatedCount: Int { generatedInDeck.reduce(0) { $0 + $1.count } }
     public var drawnCount: Int { drawnCards.reduce(0) { $0 + $1.count } }
+    /// 当前仍在我方牌库、但尚未揭示牌名的非初始牌（例如被随机洗入的未知牌）。
+    public var localUnknownInsertedInDeckCount: Int {
+        deckInsertionEvents.filter(\.ownerIsLocal).reduce(0) { $0 + $1.unknownInDeckCount }
+    }
     /// 玩家对战中双方各行动一次算一个完整回合。日志的 TURN 每换一方加 1，
     /// 所以第 1、2 个玩家回合都属于第 1 回合，第 3、4 个属于第 2 回合。
     public var round: Int { max(1, (turn + 1) / 2) }
@@ -786,6 +829,9 @@ public enum GameSnapshotBuilder {
             state: state,
             cardDB: cardDB
         )
+        let deckInsertionEvents = makeDeckInsertionEvents(
+            state: state, localID: localID, oppID: oppID, cardDB: cardDB
+        )
 
         let localSnap = makePlayerSnapshot(entity: localEntity, isLocal: true, hero: localHero, state: state, cardDB: cardDB, handCount: handItems.count, turn: turn)
         let oppSnap = makePlayerSnapshot(entity: opponentEntity, isLocal: false, hero: opponentHero, state: state, cardDB: cardDB, handCount: countHandEntities(ownerID: oppID, state: state), turn: turn)
@@ -861,11 +907,88 @@ public enum GameSnapshotBuilder {
             opponentCounters: opponentCounters,
             localPeaks: localPeaks,
             opponentPeaks: opponentPeaks,
-            secretCandidates: secretCandidates
+            secretCandidates: secretCandidates,
+            deckInsertionEvents: deckInsertionEvents
         )
     }
 
     // MARK: - Helpers
+
+    /// 非初始牌库实体进入牌库的记录。只读日志里的实体/来源牌，
+    /// 未知牌名用计数表示，不猜卡牌。
+    private static func makeDeckInsertionEvents(
+        state: GameLogState, localID: Int, oppID: Int, cardDB: CardDB
+    ) -> [DeckInsertionEventInfo] {
+        let startOfGameEntityIDs = Set(state.startOfGameEvents.flatMap(\.targetDeckEntityIDs))
+        struct Aggregate {
+            let ownerIsLocal: Bool
+            let creatorCardID: String?
+            var count = 0
+            var inDeckCount = 0
+            var unknownCount = 0
+            var unknownInDeckCount = 0
+            var knownCardIDs = Set<String>()
+            var turn = Int.max
+        }
+        var aggregates: [String: Aggregate] = [:]
+
+        for entity in state.entities.values {
+            guard entity.zone == .deck || entity.hasEverBeenInDeck else { continue }
+            guard let owner = ownerEntityID(of: entity, state: state),
+                  owner == localID || owner == oppID else { continue }
+            let initialIDs: Set<Int>
+            if let ids = state.setupDeckIDsByPlayer[owner], !ids.isEmpty {
+                initialIDs = Set(ids)
+            } else if owner == localID {
+                initialIDs = Set(state.initialLocalDeckIDs)
+            } else {
+                continue
+            }
+            guard !initialIDs.isEmpty, !initialIDs.contains(entity.id),
+                  !startOfGameEntityIDs.contains(entity.id),
+                  isPlayableCard(entity) else { continue }
+
+            let creatorID = entity.tagInt("DISPLAYED_CREATOR") ?? entity.tagInt("CREATOR")
+            let creator = creatorID.flatMap { state.entities[$0] }
+            let creatorCardID = creator.flatMap { state.effectiveCardID(for: $0) }
+            let ownerIsLocal = owner == localID
+            let key = "deck-insertion-\(ownerIsLocal ? "local" : "opp")-\(creatorCardID ?? "unknown")"
+            var aggregate = aggregates[key] ?? Aggregate(
+                ownerIsLocal: ownerIsLocal,
+                creatorCardID: creatorCardID
+            )
+            aggregate.count += 1
+            let inDeck = entity.zone == .deck
+            if inDeck { aggregate.inDeckCount += 1 }
+            if let cid = state.effectiveCardID(for: entity), !cid.isEmpty {
+                aggregate.knownCardIDs.insert(cid)
+            } else {
+                aggregate.unknownCount += 1
+                if inDeck { aggregate.unknownInDeckCount += 1 }
+            }
+            aggregate.turn = min(aggregate.turn, entity.firstDeckEntryTurn ?? state.currentTurn)
+            aggregates[key] = aggregate
+        }
+
+        return aggregates.map { key, value in
+            DeckInsertionEventInfo(
+                id: key,
+                creatorCardID: value.creatorCardID,
+                creatorName: value.creatorCardID.map { cardDB.displayName(for: $0) },
+                ownerIsLocal: value.ownerIsLocal,
+                count: value.count,
+                inDeckCount: value.inDeckCount,
+                unknownCount: value.unknownCount,
+                unknownInDeckCount: value.unknownInDeckCount,
+                knownCardIDs: value.knownCardIDs.sorted(),
+                turn: value.turn == Int.max ? state.currentTurn : value.turn
+            )
+        }.sorted { lhs, rhs in
+            if lhs.turn != rhs.turn { return lhs.turn < rhs.turn }
+            if lhs.ownerIsLocal != rhs.ownerIsLocal { return lhs.ownerIsLocal }
+            return (lhs.creatorName ?? "") < (rhs.creatorName ?? "")
+        }
+    }
 
     private static func makeCardLossInfos(
         events: [CardRemovalEvent],

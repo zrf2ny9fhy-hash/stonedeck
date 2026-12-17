@@ -46,6 +46,11 @@ public final class Entity {
     public var deckBottomSourceEntityIDs: Set<Int> = []
     public var deckBottomSourceCardIDs: Set<String> = []
     public var deckBottomSourceDBIDs: Set<Int> = []
+    /// 是否曾经进入牌库，以及首次进入时的回合/绝对时间。
+    /// 用于记录非初始牌库的洗入/置入（例如「宇宙具象」洗入的未知牌）。
+    public var hasEverBeenInDeck = false
+    public var firstDeckEntryTurn: Int?
+    public var firstDeckEntryAt: Date?
 
     public init(id: Int) {
         self.id = id
@@ -1185,6 +1190,11 @@ public final class PowerLogParser {
             if oldZone != newZone {
                 e.tags["ZONE"] = newZone.rawValue
                 if newZone == .deck {
+                    if !e.hasEverBeenInDeck {
+                        e.hasEverBeenInDeck = true
+                        e.firstDeckEntryTurn = game.currentTurn
+                        e.firstDeckEntryAt = currentLineDate
+                    }
                     recordDeckBottomSources(for: e)
                 } else if oldZone == .deck {
                     clearDeckBottomSources(for: e)

@@ -23,6 +23,7 @@ struct GlobalEffectsPanelView: View {
 
     private var tornCards: [CardLossInfo] { snapshot?.tornCards ?? [] }
     private var burnedCards: [CardLossInfo] { snapshot?.burnedCards ?? [] }
+    private var deckInsertionEvents: [DeckInsertionEventInfo] { snapshot?.deckInsertionEvents ?? [] }
 
     /// 有 FATIGUE 标签，或牌库已空（下一次抽牌即将进入疲劳）时显示这一节。
     /// 观战从对局中途开始，有时要等下一次 FATIGUE 标签才出现；牌库为 0 就先给提示。
@@ -41,10 +42,10 @@ struct GlobalEffectsPanelView: View {
                 if let snap = snapshot {
                     if snap.startOfGameEffects.isEmpty && snap.globalEffects.isEmpty
                         && snap.copyEvents.isEmpty && snap.burnedCards.isEmpty && snap.tornCards.isEmpty
-                        && deckTargetEffects.isEmpty && fatiguedPlayers.isEmpty {
+                        && deckTargetEffects.isEmpty && fatiguedPlayers.isEmpty && snap.deckInsertionEvents.isEmpty {
                         emptyState(
                             title: "本局暂无全局影响",
-                            detail: "对战开始时效果、场上光环、本局持续效果、撕牌/爆牌，以及牌库/复制变动会出现在这里。"
+                            detail: "对战开始时效果、场上光环、本局持续效果、撕牌/爆牌，以及牌库洗入/复制变动会出现在这里。"
                         )
                     } else {
                         ScrollView(.vertical, showsIndicators: false) {
@@ -67,13 +68,16 @@ struct GlobalEffectsPanelView: View {
                                 if !deckTargetEffects.isEmpty || !snap.copyEvents.isEmpty {
                                     changeSection(snap)
                                 }
+                                if !snap.deckInsertionEvents.isEmpty {
+                                    deckInsertionSection(snap)
+                                }
                             }
                             .padding(.horizontal, 8)
                             .padding(.vertical, 8)
                         }
                     }
                 } else {
-                    emptyState(title: "等待对局开始…", detail: "开始对局后，这里会记录对战开始时效果、全局光环、撕牌/爆牌、牌库变化和复制。")
+                    emptyState(title: "等待对局开始…", detail: "开始对局后，这里会记录对战开始时效果、全局光环、撕牌/爆牌、牌库洗入、牌库变化和复制。")
                 }
             }
         }
@@ -298,6 +302,37 @@ struct GlobalEffectsPanelView: View {
                 )
             }
         }
+    }
+
+    /// 宇宙具象等把非初始牌洗入/置入牌库的效果。
+    /// 日志没揭示牌名时只显示未知数量，不猜具体卡牌。
+    private func deckInsertionSection(_ snap: GameSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            sectionTitle("牌库洗入", count: snap.deckInsertionEvents.count, icon: "arrow.down.to.line")
+            ForEach(snap.deckInsertionEvents, id: \.id) { event in
+                let owner = event.ownerIsLocal ? "我方" : "对手"
+                let source = event.creatorName ?? "未知来源"
+                EffectChangeRow(
+                    icon: "square.stack.3d.up.fill",
+                    tint: Palette.blue,
+                    title: "\(owner)牌库 +\(event.count) 张 · \(source)",
+                    detail: deckInsertionDetail(event)
+                )
+            }
+        }
+    }
+
+    private func deckInsertionDetail(_ event: DeckInsertionEventInfo) -> String {
+        var parts: [String] = []
+        if event.unknownCount > 0 {
+            parts.append("牌名未揭示 ×\(event.unknownCount)")
+        }
+        if !event.knownCardIDs.isEmpty {
+            let names = event.knownCardIDs.prefix(3).map { CardDB.shared.displayName(for: $0) }
+            parts.append("已揭示：\(names.joined(separator: "、"))\(event.knownCardIDs.count > 3 ? "…" : "")")
+        }
+        parts.append("当前仍在牌库 \(event.inDeckCount) 张")
+        return parts.joined(separator: " · ")
     }
 }
 

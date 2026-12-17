@@ -400,6 +400,74 @@ enum CoreChecks {
         }
     }
 
+    /// 宇宙具象等把随机牌洗入牌库：未知牌仍要按来源/数量记录，对手侧也要有。
+    static func deckInsertionTracksUnknownShuffleForBothSides() throws {
+        func line(_ payload: String) -> String {
+            "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)"
+        }
+        let parser = PowerLogParser()
+        parser.setPreferredLocalAccount(hi: 1, lo: 20)
+        parser.feed([
+            line("CREATE_GAME"),
+            line("    GameEntity EntityID=1"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=20]"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=10]"),
+            line("FULL_ENTITY - Creating ID=100 CardID=TEST_LOCAL_INITIAL"),
+            line("    tag=ZONE value=DECK"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("FULL_ENTITY - Creating ID=101 CardID=TEST_OPP_INITIAL"),
+            line("    tag=ZONE value=DECK"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("FULL_ENTITY - Creating ID=111 CardID=JAIL_892"),
+            line("    tag=ZONE value=PLAY"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=SPELL"),
+            line("FULL_ENTITY - Creating ID=201 CardID=JAIL_892"),
+            line("    tag=ZONE value=PLAY"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=SPELL"),
+            line("BLOCK_START BlockType=PLAY Entity=[entityName=宇宙具象 id=111 zone=PLAY zonePos=0 cardId=JAIL_892 player=1]"),
+            line("    FULL_ENTITY - Updating [entityName=UNKNOWN ENTITY [cardType=INVALID] id=117 zone=DECK zonePos=0 cardId= player=1] CardID="),
+            line("        tag=ZONE value=DECK"),
+            line("        tag=CONTROLLER value=1"),
+            line("        tag=ENTITY_ID value=117"),
+            line("    TAG_CHANGE Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=117 zone=DECK zonePos=0 cardId= player=1] tag=DISPLAYED_CREATOR value=111"),
+            line("    SHUFFLE_DECK PlayerID=1"),
+            line("    FULL_ENTITY - Updating [entityName=UNKNOWN ENTITY [cardType=INVALID] id=118 zone=DECK zonePos=0 cardId= player=1] CardID="),
+            line("        tag=ZONE value=DECK"),
+            line("        tag=CONTROLLER value=1"),
+            line("        tag=ENTITY_ID value=118"),
+            line("    TAG_CHANGE Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=118 zone=DECK zonePos=0 cardId= player=1] tag=DISPLAYED_CREATOR value=111"),
+            line("    SHUFFLE_DECK PlayerID=1"),
+            line("BLOCK_END"),
+            line("BLOCK_START BlockType=PLAY Entity=[entityName=宇宙具象 id=201 zone=PLAY zonePos=0 cardId=JAIL_892 player=2]"),
+            line("    FULL_ENTITY - Updating [entityName=UNKNOWN ENTITY [cardType=INVALID] id=217 zone=DECK zonePos=0 cardId= player=2] CardID="),
+            line("        tag=ZONE value=DECK"),
+            line("        tag=CONTROLLER value=2"),
+            line("        tag=ENTITY_ID value=217"),
+            line("    TAG_CHANGE Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=217 zone=DECK zonePos=0 cardId= player=2] tag=DISPLAYED_CREATOR value=201"),
+            line("    SHUFFLE_DECK PlayerID=2"),
+            line("    FULL_ENTITY - Updating [entityName=UNKNOWN ENTITY [cardType=INVALID] id=218 zone=DECK zonePos=0 cardId= player=2] CardID="),
+            line("        tag=ZONE value=DECK"),
+            line("        tag=CONTROLLER value=2"),
+            line("        tag=ENTITY_ID value=218"),
+            line("    TAG_CHANGE Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=218 zone=DECK zonePos=0 cardId= player=2] tag=DISPLAYED_CREATOR value=201"),
+            line("    SHUFFLE_DECK PlayerID=2"),
+            line("BLOCK_END"),
+        ])
+        guard let snap = parser.snapshot() else { fail("洗入牌日志应生成快照"); return }
+        let local = snap.deckInsertionEvents.first { $0.ownerIsLocal }
+        let opponent = snap.deckInsertionEvents.first { !$0.ownerIsLocal }
+        expect(snap.deckInsertionEvents.count == 2)
+        expect(local?.creatorCardID == "JAIL_892" && local?.creatorName == "宇宙具象")
+        expect(local?.count == 2 && local?.inDeckCount == 2 && local?.unknownCount == 2 && local?.unknownInDeckCount == 2)
+        expect(opponent?.creatorCardID == "JAIL_892" && opponent?.count == 2 && opponent?.unknownInDeckCount == 2)
+        expect(snap.localUnknownInsertedInDeckCount == 2)
+        expect(snap.local.deckCount == 3 && snap.opponent.deckCount == 3)
+    }
+
     static func decksLogParserReadsCollectionAndStartedDeck() throws {
         // 真实卡组代码：狂野暗牧 / 标准德鲁伊
         let code = "AAEBAZ/HAgKRvAK79wMOoQSRD+mwA7q2A9fOA633A42BBN2kBZWqBcSoBvyoBte6BtXBBtzzBgAA"
@@ -3706,6 +3774,7 @@ extension CoreChecks {
         print("REAL LOG MODE: \(final.mode.displayName) (gameType=\(parser.game.gameTypeRaw ?? "nil") format=\(parser.game.formatTypeRaw ?? "nil") build=\(parser.game.buildNumberRaw ?? "nil"))")
         print("REAL LOG REVEALED INITIAL DECK: \(final.localInitialDeckRevealed.values.reduce(0, +)) 张 / \(final.localInitialDeckRevealed.count) 种 \(final.localInitialDeckRevealed.map { "\(CardDB.shared.displayName(for: $0.key))x\($0.value)" }.sorted())")
         print("REAL LOG GLOBAL: \(final.globalEffects.map { "\($0.name) [\($0.kind.rawValue)] source=\($0.sourceName ?? "-")" })")
+        print("REAL LOG DECK INSERTIONS: \(final.deckInsertionEvents.map { "\($0.creatorName ?? "未知来源") [\($0.ownerIsLocal ? "我方" : "对手")] +\($0.count) inDeck=\($0.inDeckCount) unknown=\($0.unknownCount) unknownInDeck=\($0.unknownInDeckCount) known=\($0.knownCardIDs)" })")
         if let target = DynamicCardLink.referencedCardID(
             sourceCardID: "VAC_961", sourceIsLocal: true,
             playEvents: final.playEvents, localPlayerID: final.local.id,
