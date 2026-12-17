@@ -61,6 +61,11 @@ enum AppPaths {
     static var decksURL: URL { supportDir.appendingPathComponent("decks.json") }
     static var collectionDecksURL: URL { supportDir.appendingPathComponent("collection_decks.json") }
     static var historyURL: URL { supportDir.appendingPathComponent("history.json") }
+    static var choicesDirectory: URL {
+        let dir = supportDir.appendingPathComponent("choices", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
     static var learnedDecksURL: URL { supportDir.appendingPathComponent("learned_decks.json") }
     static var demoDir: URL { supportDir.appendingPathComponent("Demo", isDirectory: true) }
     static var demoLogURL: URL { demoDir.appendingPathComponent("Power.log") }
@@ -1431,6 +1436,7 @@ final class AppModel: ObservableObject {
         let fingerprint = record.legacyDedupeKey
         let token = snap.gameCreatedToken
         let gameID = token.isEmpty ? fingerprint : "\(token)|\(fingerprint)"
+        saveChoiceArchive(snapshot: snap, gameID: gameID)
         if history.contains(where: { $0.gameID == gameID }) { return }
         // 旧版本没有 gameID 的历史记录：如果它就是这一局（日志回放），直接把 gameID 补上，
         // 不再新增一条；之后所有重启/回放都能按同一个 gameID 去重。
@@ -1445,6 +1451,15 @@ final class AppModel: ObservableObject {
         history.insert(record, at: 0)
         if history.count > 80 { history = Array(history.prefix(80)) }
         saveHistory()
+    }
+
+    /// F3/A10：本地保存 choices/<gameID>.json；只写本地玩家记录，不上传。
+    private func saveChoiceArchive(snapshot: GameSnapshot, gameID: String) {
+        let records = snapshot.choiceRecords.filter { $0.playerIsLocal == true }
+        guard !records.isEmpty,
+              let data = try? ChoiceArchiveCodec.encode(gameID: gameID, records: records) else { return }
+        let url = AppPaths.choicesDirectory.appendingPathComponent(ChoiceArchiveCodec.fileName(for: gameID))
+        try? data.write(to: url, options: .atomic)
     }
 
     /// 清理旧历史里同一局被日志回放多次写下的重复记录；保留最早一条。

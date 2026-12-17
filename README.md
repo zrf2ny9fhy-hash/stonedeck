@@ -1,12 +1,12 @@
-# stonedeck v1.7.0
+# stonedeck v1.8.0
 
 > macOS 端的炉石传说记牌器，仿照 Firestone 的「局内悬浮记牌器」体验，用原生 Swift / SwiftUI 独立实现。
 > 默认只读取炉石自己写出的 `Power.log` 与 `Decks.log`，不读写游戏内存、不注入、不模拟任何操作；可选开启屏幕录制，仅用于识别选牌页当前卡组的名称（不保存、不上传截图）。
 
 ## 下载
 
-- 最新版：[GitHub Releases · stonedeck v1.7.0](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（macOS 14+，公开仓库，所有人可直接下载）
-- 直接下载：[stonedeck-v1.7.0-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v1.7.0/stonedeck-v1.7.0-macOS.zip)
+- 最新版：[GitHub Releases · stonedeck v1.8.0](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（macOS 14+，公开仓库，所有人可直接下载）
+- 直接下载：[stonedeck-v1.8.0-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v1.8.0/stonedeck-v1.8.0-macOS.zip)
 - 解压后把 `stonedeck.app` 拖进「应用程序」；首次打开如果被 Gatekeeper 拦截，右键选择「打开」。只需要保留一个 `stonedeck.app`，不要复制多份。
 
 ![双面板悬浮记牌器](docs/screenshots/overlay_duo.png)
@@ -30,6 +30,9 @@ Firestone 是 Windows 上（Overwolf 平台）非常流行的炉石伴侣，核�
 - **竞技场轮次战绩（C19.1）**：按竞技场套牌 ID 与胜负自动汇总每轮，例如「**猎人（5-3）**」、该轮 **62.5% 胜率**；3 负或 12 胜切分下一轮。炉石日志没有官方 run ID，界面明确标注为本地推断
 - **选择记录（F3 / A10）**：独立解析 `DebugPrintEntityChoices`、`SendChoices`、`DebugPrintEntitiesChosen`，记录换牌保留、发现/其他选择的来源、选项、最终选择与时间；隐藏选项保持未知不猜。只有本地玩家、来源文本可信为发现、且确实做出选择的记录进入 `discoverRecords`（超时/纯 GENERAL 不混入）
 - **动态关联牌（A14 部分）**：悬停「宠物鹦鹉」会高亮并标注上一张自己使用的 **1 费牌**；通用规则同时覆盖其他「你/你对手使用的上一张…牌」：费用、随从/法术/武器/地标、亡语、另一职业、对手来源和「紧邻上一张」条件
+- **关键牌回顾（A8）**：对局结束后，在结算条下方增加可折叠的「关键牌」节；资源 `Resources/key_cards_zhCN.json` 记录理由/优先级，双方打出都会显示，同一侧同牌合并次数；全局影响和对战开始时效果会自动补充并标明来源。无关键牌时不占高度
+- **choices 本地落盘（F3）**：对局结束把本地玩家选择写入 `~/Library/Application Support/Emberstone/choices/<gameID>.json`（schemaVersion 1），默认只存本地、不上传；`choices` 目录不存在会自动创建
+- **本局发现展示（A10）**：结算后的我方面板显示「本局发现」节，列出可信 discover 的已选牌与来源回合；隐藏发现显示为「未知发现」，不猜名称
 - **自动隐藏 / 直播模式 / 重新打开 / 退出**：切到其它应用、系统桌面概览（Mission Control / 显示桌面）时悬浮面板自动隐藏；打开**直播模式**后切到 B站直播姬等直播软件时仍保留悬浮窗，方便显示器捕获一起直播；关闭主界面后再次点击 Dock/App 图标会重新打开；Dock 图标右键菜单里的应用级退出已合并为单个**强制退出**（macOS 自带的系统级“退出”项由系统追加，无法移除）；stonedeck 处于前台时按 ⌘Q 也会强制退出
 - **只运行一个 stonedeck**：新版本启动时会自动关闭同 bundle id 的旧副本，避免复制出来的多个 App 各自弹出一套悬浮窗
 - 内置**演示对局**：没有启动炉石也能看到完整效果（按真实 `Power.log` 行格式实时写入临时日志，走的是和真实对局完全相同的解析链路）
@@ -129,7 +132,7 @@ Firestone 是 Windows 上（Overwolf 平台）非常流行的炉石伴侣，核�
 
 ## 快速开始
 
-1. 把 `dist/stonedeck.app`（或解压 zip 得到的 `stonedeck.app`）安装到固定位置，推荐 `/Applications/stonedeck.app`。也可以运行 `scripts/install_local_app.sh [App或zip]`：它会覆盖安装到固定路径并打开；以后更新继续用同一个脚本即可。版本 v1.7.0。
+1. 把 `dist/stonedeck.app`（或解压 zip 得到的 `stonedeck.app`）安装到固定位置，推荐 `/Applications/stonedeck.app`。也可以运行 `scripts/install_local_app.sh [App或zip]`：它会覆盖安装到固定路径并打开；以后更新继续用同一个脚本即可。版本 v1.8.0。
    菜单栏会出现火焰图标，同时打开主控制台。
 2. **先看效果**：点击主页的「**开始演示对局**」。约 3 秒后屏幕左右两边各出现一块窄面板（左对手、右我方），完整播放一局 21 回合的圣骑士 vs 法师演示对局并循环重播。演示使用真实的日志解析链路。
 3. **接入真实炉石**：
@@ -153,7 +156,7 @@ stonedeck 的左右面板和全局效果面板是**独立于炉石的悬浮窗�
 4. 炉石尽量使用**窗口模式 / 无边框窗口**，关闭或移开 stonedeck 主控制台、聊天软件和其它私人窗口；把左右面板和全局效果面板摆到炉石画面内、对齐好位置。
 5. 插件本身没有音频；直播声音仍由直播姬的麦克风/系统音频源负责。若桌面还有其他窗口，可在直播姬里裁剪或换一份干净的桌面场景。
 
-> 悬浮窗现在带有窗口标题：`stonedeck 我方`、`stonedeck 对手`、`stonedeck 全局效果`；直播姬的窗口捕捉列表里可以看到它们（`stonedeck v1.7.0` 是主控制台，不是悬浮窗）。但只捕获 `Hearthstone` 窗口仍然拍不到插件；要一个源同时拍炉石和插件，还是请用**显示器捕获**。若坚持用窗口捕获，需要把炉石窗口和这三个悬浮窗分别加为窗口源，再手动排版；一般不如显示器捕获方便。
+> 悬浮窗现在带有窗口标题：`stonedeck 我方`、`stonedeck 对手`、`stonedeck 全局效果`；直播姬的窗口捕捉列表里可以看到它们（`stonedeck v1.8.0` 是主控制台，不是悬浮窗）。但只捕获 `Hearthstone` 窗口仍然拍不到插件；要一个源同时拍炉石和插件，还是请用**显示器捕获**。若坚持用窗口捕获，需要把炉石窗口和这三个悬浮窗分别加为窗口源，再手动排版；一般不如显示器捕获方便。
 
 如果当前直播姬版本不支持「显示器捕获」或不支持排除直播姬窗口，可以改用 OBS Studio：添加「显示器捕获」+ 裁剪到炉石区域，再用 B站推流码开播；OBS 里同样可以把 stonedeck 的悬浮窗口一起捕获。
 
@@ -188,7 +191,7 @@ stonedeck 的左右面板和全局效果面板是**独立于炉石的悬浮窗�
 要求：macOS 14+、Xcode Command Line Tools（Swift 6 工具链即可，不需要完整 Xcode）。
 
 ```bash
-# 运行核心自测（卡组解析、自动检测与牌库补全、未导入卡组的自动学习、衍生关系与标准/狂野/竞技场筛选、发现/获取池与牌库底文本、牌库底跟踪、单向费用光环/共享词条语义联动、完整回合换算、胜率统计汇总、对战开始时/复制/全局效果/莫格莱尼与灵魂献祭整局效果、撕牌/爆牌、选牌页 OCR 名称匹配、日志解析、模式识别、演示对局端到端、日志定位与配置合并、真实日志格式兼容性、完整卡牌库解码、对手原型推测与 P0 局内追踪细节、回合计时、新版克苏恩关联修正、P0.1 证据/手动排除/计数/入场顺序、竞技场环境相关牌、三套环境数据与衍生/来源筛选、37.2.2 禁选与降频、随机释放全局法术、F1 绝对时间与跨午夜、F2 历史 v2 迁移、F3/A10 选择记录、C19.1 竞技场轮次、动态上一张牌关联等 53 组 / 4107 条断言）
+# 运行核心自测（卡组解析、自动检测与牌库补全、未导入卡组的自动学习、衍生关系与标准/狂野/竞技场筛选、发现/获取池与牌库底文本、牌库底跟踪、单向费用光环/共享词条语义联动、完整回合换算、胜率统计汇总、对战开始时/复制/全局效果/莫格莱尼与灵魂献祭整局效果、撕牌/爆牌、选牌页 OCR 名称匹配、日志解析、模式识别、演示对局端到端、日志定位与配置合并、真实日志格式兼容性、完整卡牌库解码、对手原型推测与 P0 局内追踪细节、回合计时、新版克苏恩关联修正、P0.1 证据/手动排除/计数/入场顺序、竞技场环境相关牌、三套环境数据与衍生/来源筛选、37.2.2 禁选与降频、随机释放全局法术、F1 绝对时间与跨午夜、F2 历史 v2 迁移、F3/A10 选择记录、C19.1 竞技场轮次、动态上一张牌关联、A8 关键牌回顾等 54 组 / 4122 条断言）
 swift run --disable-sandbox EmberstoneSelfTest
 
 # 开发时直接运行 App（可加 --demo 自动开始演示，--no-dashboard 只显示悬浮窗）
@@ -222,7 +225,7 @@ EMBER_REAL_LOG=/path/to/Power.log swift run --disable-sandbox EmberstoneSelfTest
 
 ## 项目结构
 
-> 对外产品名、App、可执行产品和版本为 stonedeck v1.7.0；内部 Swift target 和数据目录仍沿用 `Emberstone` / `EmberstoneCore`，用于兼容已有用户数据、偏好与旧版本升级。
+> 对外产品名、App、可执行产品和版本为 stonedeck v1.8.0；内部 Swift target 和数据目录仍沿用 `Emberstone` / `EmberstoneCore`，用于兼容已有用户数据、偏好与旧版本升级。
 
 ```
 Package.swift
@@ -271,7 +274,7 @@ Tests/EmberstoneSelfTest/         # 核心自测可执行目标（Check.swift / 
 scripts/package_app.sh            # 打包脚本（固定 Apple Development 签名并校验 designated requirement）
 scripts/install_local_app.sh      # 安装/更新到固定路径；旧 ad-hoc 授权可一次性 --reset-screen-permission
 docs/screenshots/                 # 界面预览图
-dist/                             # 构建产物：stonedeck.app 与 stonedeck-v1.7.0-macOS.zip
+dist/                             # 构建产物：stonedeck.app 与 stonedeck-v1.8.0-macOS.zip
 ```
 
 ## 设计要点

@@ -1,19 +1,19 @@
 # stonedeck 对齐 Firestone 功能开发文档（v0.2）
 
 > 版本：v0.2 · 2026-12-17（进度更新）
-> 适用基线：stonedeck **v1.7.0**（2026-12-17 自测 **53 组 / 4107 条断言通过**）
+> 适用基线：stonedeck **v1.8.0**（2026-12-17 自测 **54 组 / 4122 条断言通过**）
 > 代码范围：`Sources/EmberstoneCore`（解析与快照）+ `Sources/Emberstone`（App/UI）+ `Tests/EmberstoneSelfTest` + `scripts/` + `docs/`
 > 定位：面向 Firestone 功能对齐的可执行开发文档；已实现项在 §0.0、§0.3、§1.2 和各节标题中标注，未标注的 P1 及之后项目默认尚未实现。
 
 ## 0. v0.1 审阅结论
 
-### 0.0 当前对齐到哪里（v1.7.0，2026-12-17）
+### 0.0 当前对齐到哪里（v1.8.0，2026-12-17）
 
-**一句话结论**：目前对齐到 **Firestone 的 Constructed（标准/狂野/乱斗等）局内记牌器基础盘**，**P0 与 P0.1 已收尾**，P1 已交付 **A9 回合计时器**、**F1 绝对时间/跨午夜**、**F2 历史 v2 上下文**、**F3 ChoiceRecord 解析/快照** 与 **A10 本地发现记录核心**；另部分实现 **C19.1 竞技场轮次战绩** 和 **A14「上一张…牌」动态关联**。**尚未开始** B 组社区后端、D 组个人分析/段位，以及 C 组酒馆战棋、决斗、回放、成就/收藏等模块；P1 余项主要是 **A8 关键牌**、F3 choices 落盘与 A10 UI。
+**一句话结论**：目前对齐到 **Firestone 的 Constructed（标准/狂野/乱斗等）局内记牌器基础盘**，**P0 与 P0.1 已收尾**，P1 的核心项 **A9、F1 绝对时间、F2、F3、A8、A10** 均已落地；另部分实现 **C19.1 竞技场轮次战绩** 和 **A14「上一张…牌」动态关联**。**尚未开始** B 组社区后端、D 组个人分析/段位，以及 C 组酒馆战棋、决斗、回放、成就/收藏等模块；P1 剩余主要是 F1 逐事件时间戳/回放、A8 资源在线更新和动态效果扩展。
 
 这不是“已对齐 Firestone 全部功能”的进度。当前版本可以替代 Firestone 的**局内基础记牌体验**，但不能替代它的环境统计、换牌/卡牌统计、竞技场/战棋、个人 profile、回放和成就收藏。
 
-**环境数据（v1.7.0）**：标准 / 狂野 / 竞技场各有独立系列池资源，进入 `CardDB.Info.formatPools`；启动时与每 6 小时自动检查，也可从控制台分别下载、校验并热替换三个文件，用户也可分别覆盖。衍生牌、相关牌、生成来源与奥秘候选都使用当前环境池；竞技场 37.2.2 禁选/职业例外/降频已建模。随机释放的永久全局法术也会记录 CREATOR 来源（如混乱触须 → 弃明投暗）。
+**环境数据（v1.8.0）**：标准 / 狂野 / 竞技场各有独立系列池资源，进入 `CardDB.Info.formatPools`；启动时与每 6 小时自动检查，也可从控制台分别下载、校验并热替换三个文件，用户也可分别覆盖。衍生牌、相关牌、生成来源与奥秘候选都使用当前环境池；竞技场 37.2.2 禁选/职业例外/降频已建模。随机释放的永久全局法术也会记录 CREATOR 来源（如混乱触须 → 弃明投暗）。
 
 #### 已交付里程碑
 
@@ -32,7 +32,8 @@
 | M3.6 | v1.5.2 · 2026-12-17 | 随机释放的永久全局法术进入全局影响；识别弃明投暗式牌池替换并记录 CREATOR 来源 | 修复混乱触须释放的弃明投暗漏记 |
 | M4 | v1.6.0 · 2026-12-17 | **F1 绝对时间**（会话日期 + 行时间、跨午夜、开局/结束/回合开始/最近事件）；**F2 MatchContext 历史 v2**（可选字段、信封、旧数组备份迁移、历史展示） | 完成时序与历史持久化基础，准备 F3/A8/A10 |
 | M4.1 | v1.7.0 · 2026-12-17 | **F3 ChoiceRecord** 解析/本地快照、**A10 discoverRecords**；**C19.1 竞技场轮次**（5-3/胜率）；**A14 动态「上一张…牌」关联**（宠物鹦鹉等） | 选择/结算数据基础 + Arena 轮次 + 动态悬停联动 |
-| M4.2（下一） | 待定 | P1 余项：A8 关键牌、F3 choices 落盘、A10 展示、F1 逐事件时间戳 | 完成 Constructed 结算/选择基础 |
+| M4.2 | v1.8.0 · 2026-12-17 | **A8 关键牌回顾**（资源 + 全局/开局自动补充、双方、同牌合并）；**F3 choices 落盘**；**A10 本局发现展示** | P1 核心项基本完成 |
+| M4.3（下一） | 待定 | F1 逐事件时间戳/回放（C21）、A8 资源在线更新、A14 动态生成池扩展 | 走向回放和资源化 |
 | M5（后续） | 待定 | A13 对手牌表导入、D1 个人分析、D3 卡组版本合并 | 对齐 Firestone App 的个人与手动牌表能力 |
 | M6（后续） | 待定 | F5 rank 数据源 + B 组 opt-in 后端 + B14/B15/B19 + B13/B16（rank 可用时） | 对齐社区环境/换牌/卡牌统计 |
 | M7（后续） | 待定 | C19 Arena、C18 BG、C20 Duels、C21 回放、C23 构建器、C25 通知/直播模式 | 模式扩展和 App 工具 |
@@ -44,9 +45,9 @@
 | Constructed 局内记牌器基础 | ✅/◐ | 我方/对手牌库、手牌、场面、其他；对手已知手牌、已打出、奥秘；自动识别卡组；模式筛选；**所有随从/地标入场顺序及来源** | 部分关系修正、动态效果/未知生成牌（A14） |
 | 对手手牌元数据 / 奥秘助手 | ✅/◐ | 抽牌回合、buff、锻造；按职业/模式/派系收窄的奥秘候选；**候选行点击手动排除/恢复（本局 UI）**；**原型证据徽章可点击展开完整列表** | 更多卡牌特例约束；原型数据授权待确认 |
 | 计数器、峰值、计时 | ✅/◐ | 疲劳/尸体/法强/挖宝/墓地 + 法力/生命峰值；**场攻、法术派系、任务进度**；A9 回合计时器；F1 绝对日期与跨午夜 | 战棋金币（C18）、前台暂停/仅我方开关、更多 Firestone 细分计数器 |
-| 对局上下文与历史 | ✅/◐ | F2：历史 v2 信封、真实开局/结束时间、先后手、build/gameType/format；旧记录兼容与 `history.json.bak` | rank/段位（F5）；choices 文件落盘/B14/B15 |
+| 对局上下文与历史 | ✅/◐ | F2：历史 v2 信封、真实开局/结束时间、先后手、build/gameType/format；旧记录兼容与 `history.json.bak`；F3 `choices/<gameID>.json` 本地落盘 | rank/段位（F5）；B14/B15 社区统计 |
 | 关联牌 / 协同 / 悬停 | ✅/◐ | 相关池、衍生牌、悬停联动、语义费用光环/共享词条；新版 C'Thun 关联修正；A14「上一张…牌」动态关联（宠物鹦鹉等） | 其余动态效果/未知生成牌（A14）、更多卡牌规则 |
-| 结算与发现 | ◐ | F3 ChoiceRecord 解析/快照、A10 `discoverRecords`（本地、可信分类、超时排除） | A8 关键牌、choices 落盘、A10 UI |
+| 结算与发现 | ✅/◐ | A8 关键牌回顾（资源+自动补充+合并）；F3 ChoiceRecord 解析/落盘；A10 discoverRecords 与结算展示 | B17/B19 社区统计；更多关键牌资源运营 |
 | App 个人统计与牌组管理 | ◐/❌ | 最近对局模式筛选、卡组累计胜率、卡组详情、导入/跟随 | D1 个人分析、D2 rank/赛季曲线、D3 卡组版本合并、C23 构建器 |
 | 社区 meta / 换牌 / 卡牌统计 | ❌ | — | B13–B19、F5 rank 数据源、后端/opt-in |
 | Arena / Battlegrounds / Duels / Brawl | ◐/❌ | 模式识别（Brawl/BG 等）；竞技场菜单跟随；**C19.1 本地竞技场轮次战绩（胜/负/胜率）** | C19.0 选牌/奖励数据源、C19.2+ 选牌 overlay、B17 统计；C18/C20/B18 |
@@ -54,7 +55,7 @@
 
 #### 下一步顺序（严格按依赖）
 
-1. **P1 完成**：A8 关键牌、F3 choices 落盘与 A10 展示、F1 逐事件时间戳/回放。
+1. **P1 收尾**：F1 逐事件时间戳/回放、A8 资源在线更新。
 2. **P1.5**：A13 对手牌表导入、D1 个人分析、D3 卡组版本合并。
 3. **P2**：先做 F5 rank 数据源 spike；再做 B 组 opt-in 后端、B14/B15/B19；rank 可用后再 B13/B16。
 4. **P3/P4**：C19、C18 MVP、C20、C21、C23、C25；C18 战斗模拟器、C22 原生成就/完整收藏、C24 Twitch 单独立项。
@@ -90,7 +91,7 @@ v0.1 的分层和 A/B/C 拆分基本正确，A1–A12 的 80% 设计可以继续
 | 13 | 后端只给了选型和骨架 | 没有校验/防滥用/限流/重放、raw 数据保留期限、删除入口、schema 版本、样本偏差、实验/回滚 | §4.4 后端规格；§4.12 数据质量与合规 |
 | 14 | 工程验收不足 | 没有历史迁移、资源校验、真实日志回归语料、性能预算、隐私测试、发布前版本一致性检查 | §8–§10 质量与发布门禁 |
 | 15 | 法律/数据授权没有提 | archetype 快照来源、HearthstoneJSON、Firestone 商标/代码/数据不可直接复制 | §8 数据与合规；风险 R1 |
-| 16 | 当前测试命令/基线已变化 | v1.7.0 为 53 组 / 4107 条断言；`swift run --disable-sandbox EmberstoneSelfTest` 仍可用 | §1.3 更新命令和基线 |
+| 16 | 当前测试命令/基线已变化 | v1.8.0 为 54 组 / 4122 条断言；`swift run --disable-sandbox EmberstoneSelfTest` 仍可用 | §1.3 更新命令和基线 |
 
 ### 0.3 Firestone 功能覆盖矩阵
 
@@ -147,10 +148,11 @@ v0.1 的分层和 A/B/C 拆分基本正确，A1–A12 的 80% 设计可以继续
 - **v1.5.2 签名/权限持久化**：打包脚本固定 Apple Development 证书指纹并拒绝静默 ad-hoc；`install_local_app.sh` 固定安装路径，旧 ad-hoc 授权可用显式 reset 迁移；requirement 实测前后一致。
 - **v1.6.0 F1/F2 基础**：会话日期 + 行时间的绝对时间戳、跨午夜、开局/结束/回合开始/最近事件；历史 v2 信封、旧数组迁移备份、真实时间和先后手上下文。自测 50 组 / 4065 条断言。
 - **v1.7.0 F3/A10/C19.1/A14**：选择日志解析与分类、`discoverRecords`；竞技场轮次战绩；通用「上一张…牌」动态关联。自测 53 组 / 4107 条断言。
+- **v1.8.0 A8/F3/A10**：关键牌资源与回顾；本地 choices 归档；结算后的本局发现展示。自测 54 组 / 4122 条断言。
 
 ---
 
-## 1. 当前基线（v1.7.0）
+## 1. 当前基线（v1.8.0）
 
 ### 1.1 现有架构
 
@@ -174,7 +176,7 @@ AppModel ──► OverlayViews / OverlayTabs / EffectsPanel / Dashboard
 
 核心原则仍然是：**Core 层不依赖 AppKit/SwiftUI；UI 只读 GameSnapshot；不能为了 UI 在 View 中重新解析日志。**
 
-### 1.2 P0 实现审计（截至 v1.7.0）
+### 1.2 P0 实现审计（截至 v1.8.0）
 
 | 项 | 当前状态 | 现有实现 | 残留/需修正 |
 | --- | --- | --- | --- |
@@ -195,7 +197,7 @@ AppModel ──► OverlayViews / OverlayTabs / EffectsPanel / Dashboard
 
 ### 1.3 开发命令、基线与约定
 
-已验证的命令（2026-12-17，v1.7.0）：
+已验证的命令（2026-12-17，v1.8.0）：
 
 ```bash
 swift build --disable-sandbox
@@ -253,7 +255,7 @@ swift run --disable-sandbox stonedeck --snapshot /tmp/stonedeck-shots
 
 ### F2 MatchContext、历史 schema 与数据迁移
 
-**现状（v1.6.0 已落地）**：`MatchRecord` 已移到 `Sources/EmberstoneCore/MatchHistory.swift`，并增加可选 `startedAt`、`endedAt`、`localIsFirst`、`gameBuild`、`gameTypeRaw`、`formatRaw`。`MatchHistoryCodec` 写入 `{ schemaVersion: 2, matches: [...] }`，读取兼容旧的裸数组；首次从旧数组升级时 `AppModel` 保留 `history.json.bak`。记录层使用 F1 的开局/结束时间而不是写入时的 `Date()`，`localIsFirst` 只有在能够确定一方先手时才记录，否则为 nil。历史行现在展示先手/后手、开局、结束时间。`rank` 仍留空（当前日志没有段位来源，见 F5）；v1.7.0 已补 F3 的选择解析，`choices/<gameID>.json` 落盘仍待做；`replays` 仍待 C21。回归测试：`absoluteLogTimesAndMidnight`、`historyEnvelopeMigration`（旧数组缺省、v2 编码回读）。
+**现状（v1.6.0 已落地）**：`MatchRecord` 已移到 `Sources/EmberstoneCore/MatchHistory.swift`，并增加可选 `startedAt`、`endedAt`、`localIsFirst`、`gameBuild`、`gameTypeRaw`、`formatRaw`。`MatchHistoryCodec` 写入 `{ schemaVersion: 2, matches: [...] }`，读取兼容旧的裸数组；首次从旧数组升级时 `AppModel` 保留 `history.json.bak`。记录层使用 F1 的开局/结束时间而不是写入时的 `Date()`，`localIsFirst` 只有在能够确定一方先手时才记录，否则为 nil。历史行现在展示先手/后手、开局、结束时间。`rank` 仍留空（当前日志没有段位来源，见 F5）；v1.7.0 解析并保存 F3 选择记录，v1.8.0 落盘 `choices/<gameID>.json`；`replays` 仍待 C21。
 
 **建议数据模型**（先 Core 后 App）：
 
@@ -293,7 +295,7 @@ public struct MatchContext: Sendable, Hashable {
 
 ### F3 ChoiceRecord：换牌、发现与其他选择
 
-**现状（v1.7.0 已落地解析与快照）**：新增独立的 `handleChoiceLog` 路径，解析 `GameState.DebugPrintEntityChoices`、`SendChoices`、`DebugPrintEntitiesChosen`；`GameLogState.choiceRecords` 保存选项、来源、玩家、选择及时刻，`GameSnapshot.choiceRecords` 用当前实体/卡库补齐隐藏卡牌与分类。`MULLIGAN` → mulligan；`GENERAL` 只有在来源卡文本含「发现/Discover」时才升级为 discover，其余保持 general；隐藏选项保持 `cardID = nil`，未知不猜。实测日志确认 3 选 1、5 选多张和隐藏选项均能解析，`discoverRecords` 只含本地且已作出的可信发现。尚未落盘 `choices/<gameID>.json`（留待 A10 UI/B14）。
+**现状（v1.8.0 解析/快照/落盘）**：新增独立的 `handleChoiceLog` 路径，解析 `GameState.DebugPrintEntityChoices`、`SendChoices`、`DebugPrintEntitiesChosen`；`GameLogState.choiceRecords` 保存选项、来源、玩家、选择及时刻，`GameSnapshot.choiceRecords` 用当前实体/卡库补齐隐藏卡牌与分类。`MULLIGAN` → mulligan；`GENERAL` 只有在来源卡文本含「发现/Discover」时才升级为 discover，其余保持 general；隐藏选项保持 `cardID = nil`，未知不猜。实测日志确认 3 选 1、5 选多张和隐藏选项均能解析，`discoverRecords` 只含本地且已作出的可信发现。对局结束时 `AppModel` 仅保存本地玩家的 `choices/<gameID>.json`（schemaVersion 1，安全文件名）。
 
 **事件模型**：
 
@@ -413,12 +415,13 @@ public struct ChoiceRecord: Codable, Hashable, Sendable {
 | A4.1 | ✅ **v1.3 完成**：`showCounters=false` 仍继续在 Core 计算（只在 UI 隐藏，便于 A8/A10 复用）；新增场攻、法术派系、任务进度计数器 | 关闭开关不崩溃；场攻/法术派系/任务测试通过 |
 | A6.1 | ✅ **v1.3 完成**：新增 `SummonEvent`（所有进入 PLAY 的随从/地标）；统一入场序号并区分 `entryFromHand`；回手再入场计新序号 | 召唤物、token、开局随从有顺序；来源区分测试通过 |
 
-> P0.1 于 v1.3 收尾；自测 45 组 / 3987 条断言。A1.1 的“key card 资源”没有提前造数据：A8 尚未实现，等 key_cards 资源建立时沿用同一资源更新原则。
+> P0.1 于 v1.3 收尾；自测 45 组 / 3987 条断言。v1.8.0 已建立 key_cards 资源并落地 A8；资源在线更新（F4）尚未接入。
 
 > A1–A6 的详细原始设计仍见 v0.1；本版只给出需要修正的残留。
 
 ### 3.2 A8 关键牌回顾
 
+- **现状（v1.8.0 已落地）**：新增 `Resources/key_cards_zhCN.json`（13 条中文关键牌，带 reason/mode/priority）与 `KeyCardReviewBuilder`；支持 `cards/key_cards_zhCN.json` 用户覆盖。对局结束后的我方面板在结算结果下方显示可折叠「关键牌」节（无条目时不占高度），覆盖双方、显示回合/来源/理由，同一侧同牌合并次数；资源外由 `globalEffects`/`startOfGameEffects` 自动补充并标「全局/开局」。演示局已覆盖 `CORE_EX1_383`/`CORE_OG_229`/`CORE_CS2_032`；测试 `keyCardRecapFromDemoAndMerge`。资源在线更新仍待 F4。
 - **目标**：对局结束/结算条列出本局关键牌与回合，类似 Firestone “game-changing cards”。
 - **数据**：`GameLogState.playEvents` 已有所有 `hand → play`（对双方）；`GameSnapshot` 需要新增 `localPlayed` 或统一 `playedEvents`（除非 UI 只展示对手的现有 `opponentPlayed`）。
 - **关键牌定义**：
@@ -476,7 +479,7 @@ public struct ChoiceRecord: Codable, Hashable, Sendable {
 
 ### 3.4 A10 发现/选择记录（本地）
 
-- **现状（v1.7.0 Core 部分）**：`GameSnapshot.discoverRecords` 已实现，过滤本地玩家、可信 discover、确实选中（超时/未选不计）；`ChoiceRecord` 记录保留选项 ID 与可解析的卡牌 ID。尚无可视化列表和 `choices` 文件落盘。
+- **现状（v1.8.0 已落地）**：`GameSnapshot.discoverRecords` 过滤本地玩家、可信 discover、确实选中（超时/未选不计）；`ChoiceRecord` 保留选项 ID 与可解析的卡牌 ID。`AppModel` 落盘本地 `choices/<gameID>.json`；结算后的我方面板有「本局发现」节，显示已选牌、来源和回合，隐藏牌显示「未知发现」。社区统计/胜率展示仍需 B17/B19。
 - 依赖 F3。`ChoiceRecord.kind == .discover` 的记录进入 `discoverRecords`；`MULLIGAN` 单独留存给 B14；`.chooseOne`/`.general` 不混入发现统计，除非以后有明确分类。
 - Core 提供 `GameSnapshot.discoverRecords`（只含本地玩家、已分类）；选择选项在最终解析时可补齐。
 - 局内展示（Firestone 风格“发现时查看统计”）需要 B19 的社区数据；A10 先做**本地历史/结算**，不要在没有数据时显示“胜率”。

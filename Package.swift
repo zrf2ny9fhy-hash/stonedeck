@@ -18,6 +18,7 @@ let package = Package(
                 .copy("Resources/format_standard.json"),
                 .copy("Resources/format_wild.json"),
                 .copy("Resources/format_arena.json"),
+                .copy("Resources/key_cards_zhCN.json"),
             ]
         ),
         .executableTarget(

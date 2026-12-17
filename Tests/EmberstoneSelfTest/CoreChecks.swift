@@ -761,6 +761,17 @@ enum CoreChecks {
         let unresolved = snap.choiceRecords.first { $0.choiceID == 5 }
         expect(unresolved?.isResolved == false)
         expect(snap.discoverRecords.map(\.choiceID) == [2, 4])
+
+        let archiveData = try ChoiceArchiveCodec.encode(
+            gameID: "g/1|test", records: snap.choiceRecords,
+            savedAt: Date(timeIntervalSince1970: 0)
+        )
+        let archive = try ChoiceArchiveCodec.decode(from: archiveData)
+        expect(archive.schemaVersion == 1)
+        expect(archive.records.count == snap.choiceRecords.count)
+        expect(archive.records.allSatisfy { $0.gameID == "g/1|test" })
+        let archiveName = ChoiceArchiveCodec.fileName(for: "g/1|test")
+        expect(!archiveName.contains("/") && archiveName.hasSuffix(".json"))
     }
 
     /// C19.1：竞技场按套牌轮次汇总，满 3 负切分，示例 5-3 与 62.5% 胜率。
@@ -860,6 +871,46 @@ enum CoreChecks {
             playEvents: snap.playEvents, localPlayerID: snap.local.id,
             opponentPlayerID: snap.opponent.id, cardDB: db
         ) == "CORE_EX1_008")
+    }
+
+    /// A8：关键牌来自资源，覆盖双方；同一侧同牌合并；全局效果自动补充。
+    static func keyCardRecapFromDemoAndMerge() throws {
+        let db = CardDB.shared
+        let definitions = KeyCardCatalog.all
+        expect(!definitions.isEmpty)
+        expect(definitions.allSatisfy { db.card(id: $0.cardID) != nil })
+
+        let script = DemoScript.standard()
+        let parser = PowerLogParser()
+        for step in script.steps { parser.feed(step.lines) }
+        guard let snap = parser.snapshot() else { fail("演示局应有关键牌快照"); return }
+        let recaps = snap.keyCardRecaps
+        expect(recaps.contains { $0.cardID == "CORE_EX1_383" && $0.ownerIsLocal })
+        expect(recaps.contains { $0.cardID == "CORE_OG_229" && $0.ownerIsLocal })
+        expect(recaps.contains { $0.cardID == "CORE_CS2_032" && !$0.ownerIsLocal })
+        expect(recaps.contains { $0.cardID == "CORE_EX1_383" && $0.source == .curated })
+        expect(recaps.first?.priority ?? 0 >= recaps.last?.priority ?? 0)
+
+        let parser2 = PowerLogParser()
+        parser2.setPreferredLocalAccount(hi: 1, lo: 20)
+        func line(_ payload: String) -> String {
+            "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)"
+        }
+        parser2.feed([
+            line("CREATE_GAME"),
+            line("    GameEntity EntityID=1"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=20]"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=10]"),
+            line("FULL_ENTITY - Creating ID=100 CardID=CORE_EX1_383"),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=1"),
+            line("TAG_CHANGE Entity=100 tag=ZONE value=PLAY"),
+            line("TAG_CHANGE Entity=100 tag=ZONE value=HAND"),
+            line("TAG_CHANGE Entity=100 tag=ZONE value=PLAY"),
+        ])
+        guard let merged = parser2.snapshot() else { fail("合并关键牌日志应生成快照"); return }
+        let tirion = merged.keyCardRecaps.first { $0.cardID == "CORE_EX1_383" && $0.ownerIsLocal }
+        expect(tirion?.count == 2)
     }
 
     /// 快照层：对战开始时→对手牌库已知牌、复制事件、全局效果、对手已知手牌。
@@ -2509,6 +2560,10 @@ extension CoreChecks {
         expect(effect?.ownerIsLocal == false)
         expect(effect?.sourceCardID == "YOG_514")
         expect(effect?.sourceName == "混乱触须")
+        let autoRecap = snap.keyCardRecaps.first { $0.cardID == "VAC_941" }
+        expect(autoRecap?.source == .globalEffect)
+        expect(autoRecap?.ownerIsLocal == false)
+        expect(autoRecap?.reason.contains("混乱触须") == true)
         expect(CardEffectSemantics.hasWholeGameEffect("将你的英雄技能和非术士卡牌替换成术士的。它们的法力值消耗减少（1）点。"))
     }
 

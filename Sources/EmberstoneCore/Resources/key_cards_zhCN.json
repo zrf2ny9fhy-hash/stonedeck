@@ -1,0 +1,80 @@
+[
+  {
+    "cardID": "TIME_064",
+    "reason": "战吼、亡语、英雄技能和回合结束效果触发两次，整局节奏核心。",
+    "mode": "any",
+    "priority": 100
+  },
+  {
+    "cardID": "RLK_706",
+    "reason": "回合结束持续对对手造成 3 点伤害，整局终结手段。",
+    "mode": "any",
+    "priority": 100
+  },
+  {
+    "cardID": "BE_EVENT_108",
+    "reason": "整局降低古神费用并抽两张牌。",
+    "mode": "any",
+    "priority": 95
+  },
+  {
+    "cardID": "JAIL_EVENT_101",
+    "reason": "永久替换英雄技能为坍缩之星。",
+    "mode": "any",
+    "priority": 95
+  },
+  {
+    "cardID": "WW_0700",
+    "reason": "孤胆游侠雷诺：移除所有敌方随从，强力翻盘。",
+    "mode": "any",
+    "priority": 95
+  },
+  {
+    "cardID": "CORE_OG_229",
+    "reason": "回合结束持续治疗受伤友方角色，后期资源核心。",
+    "mode": "any",
+    "priority": 92
+  },
+  {
+    "cardID": "CORE_EX1_383",
+    "reason": "圣盾、嘲讽、亡语装备灰烬使者，后期场面核心。",
+    "mode": "any",
+    "priority": 90
+  },
+  {
+    "cardID": "BOT_257",
+    "reason": "使牌库中所有随从牌变为 1 费，强力整局节奏转换。",
+    "mode": "any",
+    "priority": 90
+  },
+  {
+    "cardID": "CORE_LOE_011",
+    "reason": "宇宙雷诺：牌库无重复时恢复所有生命。",
+    "mode": "any",
+    "priority": 88
+  },
+  {
+    "cardID": "CORE_GIL_598",
+    "reason": "苔丝：重新使用本局使用过的另一职业卡牌。",
+    "mode": "any",
+    "priority": 88
+  },
+  {
+    "cardID": "CORE_CS2_032",
+    "reason": "烈焰风暴：对所有敌方随从造成 5 点伤害。",
+    "mode": "any",
+    "priority": 85
+  },
+  {
+    "cardID": "ETC_113",
+    "reason": "摄影师菲兹尔：拍摄当前手牌并把照片洗入牌库。",
+    "mode": "any",
+    "priority": 82
+  },
+  {
+    "cardID": "CORE_CS2_029",
+    "reason": "火球术：6 点直伤，关键解场或斩杀。",
+    "mode": "any",
+    "priority": 65
+  }
+]

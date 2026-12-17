@@ -494,8 +494,17 @@ enum TrackerRows {
         let base = side == .local
             ? localSections(snapshot, recentHandIDs: recentHandIDs)
             : opponentSections(snapshot, manuallyExcludedSecretCardIDs: manuallyExcludedSecretCardIDs)
-        guard let linkSource, !linkSource.cardID.isEmpty else { return base }
-        let decorated = decorate(base, source: linkSource, snapshot: snapshot)
+        var result = base
+        if let linkSource, !linkSource.cardID.isEmpty {
+            result = decorate(base, source: linkSource, snapshot: snapshot)
+        }
+        if side == .local, let keySection = keyCardSection(snapshot) {
+            result.insert(keySection, at: 0)
+        }
+        if side == .local, let discoverySection = discoverySection(snapshot) {
+            result.insert(discoverySection, at: min(1, result.count))
+        }
+        guard let linkSource, !linkSource.cardID.isEmpty else { return result }
         let dynamicCardID = DynamicCardLink.referencedCardID(
             sourceCardID: linkSource.cardID,
             sourceIsLocal: linkSource.side == .local,
@@ -505,9 +514,9 @@ enum TrackerRows {
             cardDB: CardDB.shared
         )
         guard let dynamicCardID, linkSource.side == side,
-              !decorated.contains(where: { section in
+              !result.contains(where: { section in
                   section.rows.contains(where: { $0.cardID == dynamicCardID })
-              }) else { return decorated }
+              }) else { return result }
         let info = CardDB.shared.card(id: dynamicCardID)
         let row = TrackerRowModel(
             id: "dynamic-link-\(dynamicCardID)",
@@ -523,7 +532,75 @@ enum TrackerRows {
             ),
             linkBadge: "关联"
         )
-        return decorated + [TrackerSectionData(id: "dynamic-link", title: "关联牌", count: 1, rows: [row])]
+        return result + [TrackerSectionData(id: "dynamic-link", title: "关联牌", count: 1, rows: [row])]
+    }
+
+    /// A8：结算后在我方面板顶部追加关键牌回顾；没有条目时不增加高度。
+    private static func keyCardSection(_ snapshot: GameSnapshot) -> TrackerSectionData? {
+        guard snapshot.phase == .ended else { return nil }
+        let recaps = snapshot.keyCardRecaps
+        guard !recaps.isEmpty else { return nil }
+        let db = CardDB.shared
+        let rows = recaps.map { recap -> TrackerRowModel in
+            let info = db.card(id: recap.cardID)
+            let flag: String?
+            switch recap.source {
+            case .curated: flag = nil
+            case .globalEffect: flag = "全局"
+            case .startOfGame: flag = "开局"
+            }
+            return TrackerRowModel(
+                id: "key-\(recap.id)",
+                cost: info?.cost ?? 0,
+                cardID: recap.cardID,
+                name: recap.name,
+                count: max(1, recap.count),
+                flag: flag,
+                flagTint: Palette.gold,
+                trailing: "\(recap.ownerIsLocal ? "我方" : "对手") · 第 \(recap.turn) 回合",
+                tooltip: "\(recap.reason)\n\(recap.ownerIsLocal ? "我方" : "对手") · 第 \(recap.turn) 回合",
+                artTint: rarityArtTint(info?.rarity)
+            )
+        }
+        return TrackerSectionData(id: "key-cards", title: "关键牌", count: rows.count, rows: rows)
+    }
+
+    /// A10：结算后显示本地玩家的发现记录（隐藏卡牌不猜名称）。
+    private static func discoverySection(_ snapshot: GameSnapshot) -> TrackerSectionData? {
+        guard snapshot.phase == .ended else { return nil }
+        let records = snapshot.discoverRecords
+        guard !records.isEmpty else { return nil }
+        let db = CardDB.shared
+        var rows: [TrackerRowModel] = []
+        for record in records {
+            var cardIDs: [String?] = record.chosenEntityIDs.enumerated().map { index, entityID in
+                if let option = record.options.first(where: { $0.entityID == entityID }) {
+                    return option.cardID
+                }
+                return index < record.chosenCardIDs.count ? record.chosenCardIDs[index] : nil
+            }
+            if cardIDs.isEmpty { cardIDs = record.chosenCardIDs.map { Optional($0) } }
+            if cardIDs.isEmpty { cardIDs = [nil] }
+            for (index, chosenCardID) in cardIDs.enumerated() {
+                let cardID = chosenCardID.flatMap { $0.isEmpty ? nil : $0 }
+                let info = cardID.flatMap { db.card(id: $0) }
+                let sourceName = record.sourceCardID.map { db.displayName(for: $0) } ?? "未知来源"
+                rows.append(TrackerRowModel(
+                    id: "discover-\(record.choiceID)-\(index)",
+                    kind: cardID == nil ? .unknown : .card,
+                    cost: info?.cost ?? 0,
+                    cardID: cardID,
+                    name: cardID.map { db.displayName(for: $0) } ?? "未知发现",
+                    count: 1,
+                    flag: "发现",
+                    flagTint: Palette.blue,
+                    trailing: "第 \(record.turn) 回合",
+                    tooltip: "发现来源：\(sourceName) · 第 \(record.turn) 回合",
+                    artTint: rarityArtTint(info?.rarity)
+                ))
+            }
+        }
+        return TrackerSectionData(id: "discoveries", title: "本局发现", count: rows.count, rows: rows)
     }
 
     /// 记牌器联动分两类：

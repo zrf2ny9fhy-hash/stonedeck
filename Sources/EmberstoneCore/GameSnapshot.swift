@@ -389,6 +389,11 @@ public struct GameSnapshot: Equatable, Sendable {
         }
     }
 
+    /// A8：本局关键牌回顾（资源条目 + 全局/开局效果自动补充，按同侧同牌合并）。
+    public var keyCardRecaps: [KeyCardRecap] {
+        KeyCardReviewBuilder.build(snapshot: self)
+    }
+
     public var remainingCount: Int { remainingDeck.reduce(0) { $0 + $1.count } }
     public var generatedCount: Int { generatedInDeck.reduce(0) { $0 + $1.count } }
     public var drawnCount: Int { drawnCards.reduce(0) { $0 + $1.count } }
