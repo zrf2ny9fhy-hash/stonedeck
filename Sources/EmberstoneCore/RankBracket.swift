@@ -230,9 +230,10 @@ public struct DeckClassWinStat: Identifiable, Equatable, Sendable {
 
 public extension RankBracketStatsBuilder {
     /// 当前记录里出现过的我方职业（按场次从多到少；非中立）。
-    static func classBreakdown(records: [MatchRecord]) -> [ClassWinStat] {
+    static func classBreakdown(records: [MatchRecord], rankBracket: RankBracket? = nil) -> [ClassWinStat] {
         var buckets: [HeroClass: (w: Int, l: Int, t: Int)] = [:]
         for r in records where r.result != .unknown && r.heroClass != .neutral {
+            if let rankBracket, r.rankBracket != rankBracket { continue }
             var b = buckets[r.heroClass] ?? (0, 0, 0)
             switch r.result {
             case .win: b.w += 1
@@ -252,11 +253,12 @@ public extension RankBracketStatsBuilder {
     }
 
     /// 按我方职业列出各卡组胜率（可按 `localClass` 过滤；旧记录没有 `deckKey` 时按卡组名归并）。
-    static func deckBreakdown(records: [MatchRecord], localClass: HeroClass? = nil) -> [DeckClassWinStat] {
+    static func deckBreakdown(records: [MatchRecord], localClass: HeroClass? = nil, rankBracket: RankBracket? = nil) -> [DeckClassWinStat] {
         var buckets: [String: (key: String?, name: String, cls: HeroClass, w: Int, l: Int, t: Int, rank: RankBracket?)] = [:]
         for r in records where r.result != .unknown {
             guard r.heroClass != .neutral else { continue }
             if let localClass, r.heroClass != localClass { continue }
+            if let rankBracket, r.rankBracket != rankBracket { continue }
             let id = r.deckKey ?? "name:\(r.deckName)"
             var b = buckets[id] ?? (r.deckKey, r.deckName, r.heroClass, 0, 0, 0, nil)
             switch r.result {

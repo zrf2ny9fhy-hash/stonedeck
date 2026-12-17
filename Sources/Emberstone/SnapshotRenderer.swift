@@ -247,9 +247,16 @@ enum SnapshotRenderer {
         let planCard = OpponentPlanCard(model: dashModel)
         render(planCard, size: CGSize(width: 600, height: max(220, fittingHeight(planCard, width: 600))), name: "opponent_plan_card", dir: dir)
         // D2：段位分段卡片预览（当前段位 + 各段位胜率）
-        dashModel.currentRankBracket = .diamond5ToLegend
-        let rankCard = RankBracketCard(model: dashModel)
+        dashModel.selectRankBracket(.diamond5ToLegend)
+        let rankCard = RankBracketCard(model: dashModel, openDeckDetail: { _ in }, previewClass: .paladin)
         render(rankCard, size: CGSize(width: 340, height: max(260, fittingHeight(rankCard, width: 340))), name: "rank_brackets", dir: dir)
+        // 历史记录卡组详情（本机没有卡表）：总胜率 + 对阵全职业
+        render(
+            DeckDetailView(model: dashModel, target: .history(name: "报告骑 v2", key: "deck:report-v2", heroClass: .paladin)),
+            size: CGSize(width: 960, height: 700),
+            name: "deck_detail_history",
+            dir: dir
+        )
         let historyView = HistoryCard(model: dashModel)
         render(historyView, size: CGSize(width: 340, height: max(240, fittingHeight(historyView, width: 340))), name: "history_modes", dir: dir)
 

@@ -6,11 +6,14 @@ import EmberstoneCore
 enum DeckDetailTarget: Identifiable {
     case imported(Deck)
     case collection(CollectionDeck)
+    /// 只来自历史战绩的卡组（本机没有卡表）：仍可看总胜率与对阵各职业胜率。
+    case history(name: String, key: String?, heroClass: HeroClass)
 
     var id: String {
         switch self {
         case .imported(let deck): return "imported-\(deck.id.uuidString)"
         case .collection(let deck): return "collection-\(deck.id)"
+        case .history(let name, let key, let cls): return "history-\(key ?? name)-\(cls.rawValue)"
         }
     }
 }
@@ -33,14 +36,22 @@ struct DeckDetailView: View {
         self._selectedCardID = State(initialValue: initialSelectedCardID)
     }
 
+    private var isHistoryOnly: Bool {
+        if case .history = target { return true }
+        return false
+    }
+
     private var displayDeck: Deck {
         switch target {
         case .imported(let deck): return deck
         case .collection(let deck): return deck.asDeck()
+        case .history(let name, _, let heroClass):
+            return Deck(name: name, heroClass: heroClass == .neutral ? nil : heroClass, cards: [])
         }
     }
 
     private var code: String? {
+        if isHistoryOnly { return nil }
         if let code = displayDeck.code?.trimmingCharacters(in: .whitespacesAndNewlines), !code.isEmpty {
             return code
         }
@@ -51,7 +62,23 @@ struct DeckDetailView: View {
         switch target {
         case .imported(let deck): return model.winStats(forDeck: deck)
         case .collection(let deck): return model.winStats(forCollectionDeck: deck)
+        case .history(let name, let key, let heroClass):
+            return model.winStatsForHistoryDeck(name: name, key: key, heroClass: heroClass)
         }
+    }
+
+    /// 对阵全职业：已交手的按场次排前，没交手过的职业也列出来（显示 — / 0 : 0）。
+    private var allMatchups: [ClassMatchup] {
+        var list = stats.matchups
+        let played = Set(list.map(\.heroClass))
+        for cls in HeroClass.allCases where cls != .neutral && !played.contains(cls) {
+            list.append(ClassMatchup(heroClass: cls, wins: 0, losses: 0, ties: 0, recent: []))
+        }
+        return list
+    }
+
+    private var bracketContext: String? {
+        model.historyRankFilter.map { "\($0.title)" }
     }
 
     // MARK: - D3 卡组版本合并
@@ -60,6 +87,7 @@ struct DeckDetailView: View {
         switch target {
         case .imported(let deck): return model.deckKey(for: deck)
         case .collection(let deck): return model.deckKey(forCollectionDeck: deck)
+        case .history(let name, let key, _): return key ?? "history:\(name)"
         }
     }
 
@@ -102,6 +130,7 @@ struct DeckDetailView: View {
         case .imported(let deck):
             if deck.historyKey?.hasPrefix("learned:") == true { return "自动学习" }
             return "导入卡组"
+        case .history: return "历史战绩"
         }
     }
 
@@ -126,13 +155,18 @@ struct DeckDetailView: View {
                 topBar
                 header
                 codeBar
-                variantBar
+                if !isHistoryOnly { variantBar }
                 Divider().overlay(Color.white.opacity(0.07))
-                HStack(alignment: .top, spacing: 12) {
-                    deckList
-                    sidebar
+                if isHistoryOnly {
+                    historyMatchupsPanel
+                        .frame(maxHeight: .infinity)
+                } else {
+                    HStack(alignment: .top, spacing: 12) {
+                        deckList
+                        sidebar
+                    }
+                    .frame(maxHeight: .infinity)
                 }
-                .frame(maxHeight: .infinity)
             }
             .padding(.horizontal, 18)
             .padding(.top, 12)
@@ -194,7 +228,9 @@ struct DeckDetailView: View {
                         MiniChip(text: fmt, tint: Color(hex: 0x62B8FF))
                     }
                 }
-                Text("\(displayDeck.heroClass?.displayName ?? "未知职业") · \(displayDeck.totalCards) 张 · 点击卡牌查看详情")
+                Text(isHistoryOnly
+                     ? "\(displayDeck.heroClass?.displayName ?? "未知职业") · 历史战绩卡组 · \(bracketContext.map { "段位：\($0)" } ?? "全部段位")"
+                     : "\(displayDeck.heroClass?.displayName ?? "未知职业") · \(displayDeck.totalCards) 张 · 点击卡牌查看详情\(bracketContext.map { " · 段位：\($0)" } ?? "")")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)
@@ -212,7 +248,7 @@ struct DeckDetailView: View {
                     Text(stats.winRateText)
                         .font(.system(size: 30, weight: .heavy, design: .rounded))
                         .foregroundStyle(winTint)
-                    Text("本副卡组累计胜率")
+                    Text("本副卡组累计胜率\(bracketContext.map { " · \($0)" } ?? "")")
                         .font(.system(size: 9.5, weight: .semibold))
                         .foregroundStyle(Palette.textTertiary)
                 }
@@ -438,7 +474,7 @@ struct DeckDetailView: View {
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                Text("有未识别的卡牌，暂时无法生成完整卡组代码")
+                Text(isHistoryOnly ? "该卡组来自历史战绩，本机没有卡表，无法生成卡组代码" : "有未识别的卡牌，暂时无法生成完整卡组代码")
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.textTertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -517,6 +553,43 @@ struct DeckDetailView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+    // MARK: - History-only: all-class matchups
+
+    private var historyMatchupsPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("对阵全职业胜率")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundStyle(Palette.textPrimary)
+                Text("\(displayDeck.heroClass?.displayName ?? "未知职业") · \(stats.games) 场 · \(recordText)")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(Palette.textTertiary)
+                Spacer(minLength: 0)
+                Text("当前筛选：\(model.historyModeFilter.title)\(bracketContext.map { " · \($0)" } ?? "")")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Palette.accentSoft)
+            }
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVGrid(columns: [
+                    GridItem(.flexible(), spacing: 8),
+                    GridItem(.flexible(), spacing: 8),
+                ], alignment: .leading, spacing: 6) {
+                    ForEach(allMatchups, id: \.heroClass) { matchup in
+                        matchupRow(matchup)
+                    }
+                }
+                .padding(.vertical, 1)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x101825)))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color(hex: 0x25334A), lineWidth: 1)
+        )
+    }
+
     // MARK: - Right sidebar: card detail or matchup summary
 
     private var sidebar: some View {
@@ -541,17 +614,10 @@ struct DeckDetailView: View {
                 Text("对阵职业")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Palette.textPrimary)
-                if stats.matchups.isEmpty {
-                    Text("还没有对阵记录。完成对局后这里会按对手职业统计。")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Palette.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(spacing: 5) {
-                            ForEach(stats.matchups, id: \.heroClass) { matchup in
-                                matchupRow(matchup)
-                            }
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 5) {
+                        ForEach(allMatchups, id: \.heroClass) { matchup in
+                            matchupRow(matchup)
                         }
                     }
                 }

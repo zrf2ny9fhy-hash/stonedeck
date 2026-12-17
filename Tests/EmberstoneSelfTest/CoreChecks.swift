@@ -2853,6 +2853,20 @@ extension CoreChecks {
         expect(allDecks.contains { $0.deckKey == "pr1" }, "不传职业时列出全部职业卡组")
         expect(allDecks.count == 4 && !allDecks.contains { $0.deckName == "无职业" }, "中立职业不进入卡组列表")
 
+        // 按段位过滤职业与卡组（记录胜率卡片：选定段位后看职业卡组胜率）
+        let d5Classes = RankBracketStatsBuilder.classBreakdown(records: records, rankBracket: .diamond5ToLegend)
+        expect(d5Classes.count == 1 && d5Classes.first?.heroClass == .paladin, "钻五到传说段位只有圣骑士有对局")
+        expect(d5Classes.first?.wins == 2 && d5Classes.first?.losses == 2, "钻五到传说：圣骑士 2 胜 2 负")
+        let d5Decks = RankBracketStatsBuilder.deckBreakdown(records: records, localClass: .paladin, rankBracket: .diamond5ToLegend)
+        expect(d5Decks.count == 3, "钻五到传说段位下圣骑士有 3 个卡组条目（含旧记录）")
+        let d5A = d5Decks.first { $0.deckKey == "p1" }
+        expect(d5A?.wins == 1 && d5A?.losses == 1, "报告骑 A 在钻五到传说：1 胜 1 负")
+        let d5B = d5Decks.first { $0.deckKey == "p2" }
+        expect(d5B?.wins == 1 && d5B?.losses == 0, "报告骑 B 在钻五到传说只算该段位的 1 胜 0 负")
+        let topDecks = RankBracketStatsBuilder.deckBreakdown(records: records, localClass: .paladin, rankBracket: .legendTop500)
+        expect(topDecks.count == 1 && topDecks.first?.deckKey == "p2", "传说前 500 只有报告骑 B")
+        expect(RankBracketStatsBuilder.deckBreakdown(records: records, localClass: .priest, rankBracket: .diamond5ToLegend).isEmpty, "牧师在钻五到传说没有对局")
+
         // 职业 + 单卡组组合筛选段位
         let onlyB = RankBracketStatsBuilder.buildForClass(records: records, localClass: .paladin, deckName: "报告骑 B", deckKeys: ["p2"], legacyNames: ["报告骑 B"])
         expect(onlyB.brackets.first { $0.bracket == .diamond5ToLegend }?.wins == 1)
