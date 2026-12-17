@@ -66,6 +66,36 @@ public struct Deck: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// 死亡骑士套牌的符文需求：每色取所有牌中的最大需求。
+/// 炉石的符文是 3 个槽位，不是把所有牌的符文相加；例如两张 1 血牌仍只需要 1 血。
+public struct DeckRuneRequirement: Equatable, Sendable {
+    public let blood: Int
+    public let frost: Int
+    public let unholy: Int
+
+    public var total: Int { blood + frost + unholy }
+    public var isValid: Bool { total <= 3 }
+
+    public init(blood: Int = 0, frost: Int = 0, unholy: Int = 0) {
+        self.blood = blood
+        self.frost = frost
+        self.unholy = unholy
+    }
+}
+
+public extension Deck {
+    func runeRequirement(cardDB: CardDB = .shared) -> DeckRuneRequirement {
+        var blood = 0, frost = 0, unholy = 0
+        for entry in cards {
+            guard let rune = cardDB.card(id: entry.cardID)?.runeCost else { continue }
+            blood = max(blood, rune.blood)
+            frost = max(frost, rune.frost)
+            unholy = max(unholy, rune.unholy)
+        }
+        return DeckRuneRequirement(blood: blood, frost: frost, unholy: unholy)
+    }
+}
+
 public struct DeckImportOutcome: Sendable {
     public let deck: Deck
     public let unknown: [String]

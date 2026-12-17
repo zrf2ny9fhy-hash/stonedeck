@@ -62,8 +62,9 @@ final class DeckSelectionWatcher {
 
             let filter = SCContentFilter(desktopIndependentWindow: window)
             let cfg = SCStreamConfiguration()
-            cfg.width = Int(window.frame.width)
-            cfg.height = Int(window.frame.height)
+            // 2x 输出让右侧套牌列表的卡名 OCR 更稳定（不使用显示器截屏权限以外的能力）。
+            cfg.width = Int(window.frame.width) * 2
+            cfg.height = Int(window.frame.height) * 2
             cfg.showsCursor = false
             // 只截取窗口画面；明确关闭系统音频/麦克风采集，避免弹出“录屏和录音”权限。
             cfg.capturesAudio = false
@@ -97,8 +98,21 @@ final class DeckSelectionWatcher {
             let topLines = (topRequest.results ?? []).compactMap { $0.topCandidates(1).first?.string }
             let normalizedRight = lines.map { DeckSelectionMatch.normalize($0).lowercased() }
             let normalizedTop = topLines.map { DeckSelectionMatch.normalize($0).lowercased() }
+            // 套牌编辑器：右侧整套牌列表 + 底部「5/30 卡牌」「完成」。
+            let panelRect = CGRect(x: W * 0.66, y: H * 0.04, width: W * 0.27, height: H * 0.92)
+            let panelTokens = recognizePanelTokens(image: image, rect: panelRect)
+            if let editor = DeckEditorOCRParser.parse(tokens: panelTokens) {
+                model.leaveArenaScreen()
+                let deck = Deck(name: editor.name, heroClass: editor.heroClass, cards: editor.cards)
+                model.followDeckEditorFromScreen(deck)
+                return
+            }
+            model.leaveDeckEditorScreen()
             let arenaMode = normalizedTop.contains(where: { $0.contains("竞技场") || $0.contains("arena") })
                 || normalizedRight.contains(where: { $0.contains("通票") || $0.contains("最佳奖励") || $0.contains("查看套牌") })
+                || normalizedTop.contains(where: {
+                    $0.contains("draft") || $0.contains("选牌") || $0.contains("新卡牌")
+                })
             let hasStart = normalizedRight.contains(where: { $0.contains("开始") })
             if arenaMode {
                 // 有开始按钮（套牌已选好）显示最近一次竞技场套牌；选英雄/选牌中或没有套牌就隐藏。
@@ -120,6 +134,32 @@ final class DeckSelectionWatcher {
                model.deckFollowNotice != ScreenAccessCopy.captureFailedNotice {
                 model.deckFollowNotice = ScreenAccessCopy.captureFailedNotice
             }
+        }
+    }
+
+    /// 右侧套牌列表 OCR。坐标转成左上原点、相对裁剪区域的 0...1，用于牌名/张数解析。
+    private func recognizePanelTokens(image: CGImage, rect: CGRect) -> [DeckEditorOCRToken] {
+        guard let cropped = image.cropping(to: rect) else { return [] }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        request.recognitionLanguages = ["zh-Hans", "en-US"]
+        request.minimumTextHeight = 0.012
+        do {
+            try VNImageRequestHandler(cgImage: cropped, options: [:]).perform([request])
+        } catch {
+            return []
+        }
+        return (request.results ?? []).compactMap { observation -> DeckEditorOCRToken? in
+            guard let candidate = observation.topCandidates(1).first else { return nil }
+            let box = observation.boundingBox
+            return DeckEditorOCRToken(
+                text: candidate.string,
+                x: Double(box.origin.x),
+                y: Double(1 - box.origin.y - box.height),
+                width: Double(box.width),
+                height: Double(box.height)
+            )
         }
     }
 }

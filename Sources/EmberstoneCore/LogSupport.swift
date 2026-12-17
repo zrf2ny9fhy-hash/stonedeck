@@ -101,9 +101,11 @@ public enum LogConfigManager {
     ]
 
     public static let decksSection: [(key: String, value: String)] = powerSection
+    public static let arenaSection: [(key: String, value: String)] = powerSection
 
     public static func isEnabled(configURL: URL = defaultConfigURL) -> Bool {
         isPowerEnabled(configURL: configURL) && isDecksEnabled(configURL: configURL)
+            && isArenaEnabled(configURL: configURL)
     }
 
     public static func isPowerEnabled(configURL: URL = defaultConfigURL) -> Bool {
@@ -112,6 +114,10 @@ public enum LogConfigManager {
 
     public static func isDecksEnabled(configURL: URL = defaultConfigURL) -> Bool {
         isSectionEnabled(named: "Decks", configURL: configURL)
+    }
+
+    public static func isArenaEnabled(configURL: URL = defaultConfigURL) -> Bool {
+        isSectionEnabled(named: "Arena", configURL: configURL)
     }
 
     private static func isSectionEnabled(named name: String, configURL: URL) -> Bool {
@@ -129,6 +135,7 @@ public enum LogConfigManager {
         var sections: [Section] = existing.map { parseSections($0) } ?? []
         mergeSection(name: "Power", managed: powerSection, into: &sections)
         mergeSection(name: "Decks", managed: decksSection, into: &sections)
+        mergeSection(name: "Arena", managed: arenaSection, into: &sections)
         return renderSections(sections)
     }
 

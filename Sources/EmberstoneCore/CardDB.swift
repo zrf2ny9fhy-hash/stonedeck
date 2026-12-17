@@ -47,6 +47,12 @@ public enum HeroClass: String, CaseIterable, Codable, Sendable {
 }
 
 /// 一张卡牌的完整元数据（HearthstoneJSON 的卡牌子集，未知字段自动忽略）。
+public struct RuneCost: Codable, Hashable, Sendable {
+    public let blood: Int
+    public let frost: Int
+    public let unholy: Int
+}
+
 public struct CardInfo: Decodable, Hashable, Sendable {
     public let id: String
     public let dbfId: Int?
@@ -63,6 +69,8 @@ public struct CardInfo: Decodable, Hashable, Sendable {
     public let durability: Int?
     public let collectible: Bool?
     public let classes: [String]?
+    /// 死亡骑士卡牌的符文需求（HearthstoneJSON 的 runeCost 字段）。
+    public let runeCost: RuneCost?
     // 悬停卡牌详情 / 衍生牌关系用到的扩展字段（随包内置的裁剪版里也可以没有）
     public let armor: Int?
     public let flavor: String?
@@ -426,6 +434,13 @@ public final class CardDB: @unchecked Sendable {
     public func card(id: String) -> CardInfo? { lock.withLock { storage.byID[id] } }
     public func card(dbfId: Int) -> CardInfo? { lock.withLock { storage.byDbf[dbfId] } }
     public func find(byName raw: String) -> CardInfo? { lock.withLock { storage.byName[CardDB.normalizeName(raw)] } }
+
+    /// 供屏幕 OCR 做卡名回退匹配：去重后的可收藏卡牌中文名。
+    public func collectibleCardNames() -> [String] {
+        lock.withLock {
+            Set(storage.byID.values.compactMap { $0.collectible == true ? $0.name : nil }).sorted()
+        }
+    }
 
     public var relations: CardRelations { lock.withLock { storage.relations } }
     public func info() -> Info { lock.withLock { storage.info } }

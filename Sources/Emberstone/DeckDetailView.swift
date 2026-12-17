@@ -152,6 +152,7 @@ struct DeckDetailView: View {
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)
+                DeckRuneStrip(requirement: displayDeck.runeRequirement())
             }
             Spacer(minLength: 12)
             winRateCard

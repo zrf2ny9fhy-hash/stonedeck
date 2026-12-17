@@ -24,11 +24,13 @@ final class LogMonitor {
     enum Kind {
         case power
         case decks
+        case arena
 
         var fileName: String {
             switch self {
             case .power: return "Power.log"
             case .decks: return "Decks.log"
+            case .arena: return "Arena.log"
             }
         }
     }

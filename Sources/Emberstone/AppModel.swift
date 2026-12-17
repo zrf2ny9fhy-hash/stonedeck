@@ -274,6 +274,11 @@ final class AppModel: ObservableObject {
     /// 进入对局前在悬浮窗里展示的整套卡组
     @Published private(set) var previewDeck: Deck?
     @Published private(set) var previewDeckKind: DeckStartKind?
+    /// Arena.log 的实时选牌状态。
+    @Published private(set) var arenaDraftDeck: Deck?
+    @Published private(set) var arenaDraftInProgress: Bool = false
+    /// 正在通过屏幕 OCR 跟随标准/狂野套牌编辑器。
+    @Published private(set) var deckEditorPreviewActive: Bool = false
     @Published private(set) var showingDeckPreview: Bool = false
     /// 当前对局补全牌库用的卡组来自炉石收藏/开始匹配日志（而不是手动导入）
     @Published private(set) var usingCollectionDeck: Bool = false
@@ -314,6 +319,9 @@ final class AppModel: ObservableObject {
     private var rawSnapshot: GameSnapshot?
     private let monitor = LogMonitor()
     private let decksMonitor = LogMonitor(kind: .decks)
+    private let arenaMonitor = LogMonitor(kind: .arena)
+    private let arenaLogParser = ArenaLogParser()
+    private var lastArenaDraftSnapshot = ArenaDraftSnapshot()
     private let decksParser = DecksLogParser()
     private var demoRunner: DemoRunner?
     private var configTimer: Timer?
@@ -376,8 +384,10 @@ final class AppModel: ObservableObject {
         if !preview {
             setupMonitor()
             setupDecksMonitor()
+            setupArenaMonitor()
             monitor.start()
             decksMonitor.start()
+            arenaMonitor.start()
             refreshLogConfig()
             let t = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.refreshLogConfig() }
@@ -405,6 +415,7 @@ final class AppModel: ObservableObject {
         recentlyDrawnClearWork?.cancel()
         monitor.stop()
         decksMonitor.stop()
+        arenaMonitor.stop()
     }
 
     private func setupMonitor() {
@@ -433,6 +444,73 @@ final class AppModel: ObservableObject {
             self?.processDecksLines(lines)
         }
         decksMonitor.setSource(.auto(logsDirectory: logsDirectory))
+    }
+
+    private func setupArenaMonitor() {
+        arenaMonitor.onReset = { [weak self] in
+            self?.arenaLogParser.reset()
+            self?.lastArenaDraftSnapshot = ArenaDraftSnapshot()
+            self?.arenaDraftDeck = nil
+            if self?.arenaDraftInProgress == true { self?.arenaDraftInProgress = false }
+        }
+        arenaMonitor.onLines = { [weak self] lines in
+            guard let self else { return }
+            let snapshot = self.arenaLogParser.feed(lines)
+            guard snapshot != self.lastArenaDraftSnapshot else { return }
+            self.lastArenaDraftSnapshot = snapshot
+            self.applyArenaDraftSnapshot(snapshot)
+        }
+        arenaMonitor.setSource(.auto(logsDirectory: logsDirectory))
+    }
+
+    /// 把 Arena.log 的选牌/牌库状态变成右侧可显示的 Deck。
+    private func applyArenaDraftSnapshot(_ state: ArenaDraftSnapshot) {
+        guard !isDemoRunning else { return }
+        guard state.phase == .drafting || state.phase == .activeDeck
+                || state.phase == .redrafting || state.phase == .rewards else {
+            if state.phase == .choosingHero {
+                arenaDraftDeck = nil
+                if arenaDraftInProgress { arenaDraftInProgress = false }
+                if previewDeckKind == .arena, showingDeckPreview { clearDeckPreview() }
+            }
+            return
+        }
+        let hero = state.heroCardID.flatMap { CardDB.shared.heroClass(forCardID: $0) }
+        var counts: [String: Int] = [:]
+        for card in state.cards { counts[card, default: 0] += 1 }
+        let entries = counts.map { DeckCardEntry(cardID: $0.key, count: $0.value) }
+            .sorted { lhs, rhs in
+                let lc = CardDB.shared.cost(for: lhs.cardID), rc = CardDB.shared.cost(for: rhs.cardID)
+                if lc != rc { return lc < rc }
+                return lhs.cardID < rhs.cardID
+            }
+        let inProgress = state.phase == .drafting || state.phase == .redrafting
+        let deckName: String
+        if inProgress {
+            deckName = "竞技场选牌中"
+        } else if let hero {
+            deckName = "\(hero.displayName)卡组"
+        } else {
+            deckName = "竞技场卡组"
+        }
+        let deck = Deck(
+            name: deckName, heroClass: hero, cards: entries,
+            format: "竞技场"
+        )
+        arenaDraftDeck = deck
+        arenaDraftInProgress = inProgress
+        // 对局进行中不覆盖对局面板；对局结束/空闲时立即显示实时选牌。
+        guard snapshot == nil || snapshot?.phase == .ended else { return }
+        arenaScreenSuppression = false
+        previewDeck = deck
+        previewDeckKind = .arena
+        showingDeckPreview = true
+        overlayDismissedThisGame = false
+        recapHidden = false
+        deckTitle = deck.name
+        cancelRecapTimer()
+        cancelPreviewTimer()
+        recomputeOverlayVisibility()
     }
 
     private func currentSource() -> LogMonitor.Source {
@@ -529,6 +607,7 @@ final class AppModel: ObservableObject {
     /// 点击「开始」进入匹配时炉石会写出本次要使用的整套卡组：
     /// 先把它作为「已选卡组」整副显示出来；进对局后直接用它补全整个牌库。
     private func handleStartedDeck(_ deck: CollectionDeck, kind: DeckStartKind?) {
+        if deckEditorPreviewActive { deckEditorPreviewActive = false }
         if kind == .arena {
             lastArenaDeck = deck.asDeck()
         }
@@ -578,6 +657,7 @@ final class AppModel: ObservableObject {
 
     private func clearDeckPreview() {
         cancelPreviewTimer()
+        if deckEditorPreviewActive { deckEditorPreviewActive = false }
         if showingDeckPreview { showingDeckPreview = false }
         if previewDeck != nil { previewDeck = nil }
         if previewDeckKind != nil { previewDeckKind = nil }
@@ -666,6 +746,7 @@ final class AppModel: ObservableObject {
         guard !isDemoRunning else { return }
         guard allowWhileGameActive || snapshot == nil || snapshot?.phase == .ended else { return }
         arenaScreenSuppression = false
+        deckEditorPreviewActive = false
         let unchanged = selectedCollectionDeck?.id == deck.id
             && previewDeck?.name == deck.name
             && showingDeckPreview
@@ -680,6 +761,37 @@ final class AppModel: ObservableObject {
         deckTitle = deck.name
         cancelRecapTimer()
         cancelPreviewTimer()
+        recomputeOverlayVisibility()
+    }
+
+    /// 套牌编辑器 OCR 跟随：右侧套牌列表实时变化时更新预览，
+    /// 死亡骑士的符文需求随 DeckRuneStrip 自动更新。
+    func followDeckEditorFromScreen(_ deck: Deck) {
+        guard !isDemoRunning else { return }
+        guard snapshot == nil || snapshot?.phase == .ended else { return }
+        arenaScreenSuppression = false
+        let unchanged = deckEditorPreviewActive && showingDeckPreview
+            && previewDeck?.name == deck.name
+            && previewDeck?.heroClass == deck.heroClass
+            && previewDeck?.cards == deck.cards
+        deckEditorPreviewActive = true
+        if unchanged { return }
+        previewDeck = deck
+        previewDeckKind = nil
+        showingDeckPreview = true
+        overlayDismissedThisGame = false
+        recapHidden = false
+        deckTitle = deck.name
+        cancelRecapTimer()
+        cancelPreviewTimer()
+        recomputeOverlayVisibility()
+    }
+
+    /// 离开套牌编辑器/切到别的页面后，仅撤掉「编辑中」状态，保留最后预览。
+    func leaveDeckEditorScreen() {
+        guard deckEditorPreviewActive else { return }
+        guard snapshot == nil || snapshot?.phase == .ended else { return }
+        deckEditorPreviewActive = false
         recomputeOverlayVisibility()
     }
 
@@ -966,11 +1078,27 @@ final class AppModel: ObservableObject {
     }
 
     /// 选牌页屏幕识别发现处于竞技场菜单：
-    /// - 有可用竞技场套牌（最近一次竞技场开局）且「开始」可见：显示该套牌；
-    /// - 正在选英雄/选牌、或没有可用竞技场套牌：先隐藏悬浮窗。
+    /// - 有可用套牌且「开始」可见：显示该套牌（Arena.log 的实时选牌优先）；
+    /// - 正在三选一且有 Arena.log 选牌状态：显示已选牌；
+    /// - 选英雄或没有任何可用数据：隐藏，避免显示上一轮旧套牌。
     func followArenaFromScreen(active: Bool) {
         guard !isDemoRunning else { return }
-        if active, let deck = lastArenaDeck {
+        if deckEditorPreviewActive { deckEditorPreviewActive = false }
+        if active, let deck = arenaDraftDeck ?? lastArenaDeck {
+            arenaScreenSuppression = false
+            guard snapshot == nil || snapshot?.phase == .ended else { return }
+            if showingDeckPreview, previewDeckKind == .arena, previewDeck?.id == deck.id { return }
+            previewDeck = deck
+            previewDeckKind = .arena
+            showingDeckPreview = true
+            overlayDismissedThisGame = false
+            recapHidden = false
+            deckTitle = deck.name
+            cancelRecapTimer()
+            cancelPreviewTimer()
+            recomputeOverlayVisibility()
+        } else if arenaDraftInProgress, let deck = arenaDraftDeck {
+            // 三选一/选英雄界面没有“开始”按钮，但 Arena.log 已经在给出实时选牌。
             arenaScreenSuppression = false
             guard snapshot == nil || snapshot?.phase == .ended else { return }
             if showingDeckPreview, previewDeckKind == .arena, previewDeck?.id == deck.id { return }
@@ -1101,6 +1229,11 @@ final class AppModel: ObservableObject {
     // MARK: - Logging config
 
     func refreshLogConfig() {
+        // 旧版本只写了 Power/Decks；已开启日志的用户自动补上 Arena，无需再点一键开启。
+        if LogConfigManager.isPowerEnabled(), LogConfigManager.isDecksEnabled(),
+           !LogConfigManager.isArenaEnabled() {
+            _ = try? LogConfigManager.enable()
+        }
         let enabled = LogConfigManager.isEnabled()
         if enabled != logConfigEnabled { logConfigEnabled = enabled }
 
@@ -1142,8 +1275,8 @@ final class AppModel: ObservableObject {
                 ? "已同时解除炉石 10MB 日志大小上限（写入 client.config）。"
                 : "但未能解除炉石 10MB 日志大小上限（请检查炉石安装目录权限）。"
             logNotice = changed
-                ? "已写入炉石日志配置（Power + Decks）。\(clientNote)请完全退出并重新启动炉石；之后无需导入卡组，点开始匹配时会自动读取整套卡组。"
-                : "炉石日志配置已经处于开启状态（Power + Decks）。\(clientNote)直接重启炉石即可。"
+                ? "已写入炉石日志配置（Power + Decks + Arena）。\(clientNote)请完全退出并重新启动炉石；竞技场选牌和套牌都会自动跟随。"
+                : "炉石日志配置已经处于开启状态（Power + Decks + Arena）。\(clientNote)直接重启炉石即可。"
         } catch {
             refreshLogConfig()
             logNotice = "写入日志配置失败：\(error.localizedDescription)"

@@ -270,10 +270,10 @@ struct LogCard: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Palette.gold)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("还差一步：开启炉石的 Power + Decks 日志")
+                            Text("还差一步：开启炉石的 Power + Decks + Arena 日志")
                                 .font(.system(size: 12.5, weight: .bold))
                                 .foregroundStyle(Palette.textPrimary)
-                            Text("记牌器只读取炉石写出的日志文件（Power.log 记录牌局，Decks.log 记录收藏与本次使用的卡组）。点右侧按钮写入配置后，完全退出并重启炉石即可。")
+                            Text("记牌器只读取炉石写出的日志文件（Power.log 记录牌局，Decks.log 记录收藏与本次使用的卡组，Arena.log 记录竞技场选牌）。点右侧按钮写入配置后，完全退出并重启炉石即可。")
                                 .font(.system(size: 11))
                                 .foregroundStyle(Palette.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -294,7 +294,7 @@ struct LogCard: View {
                             Text("炉石正在运行，但本次启动还没有读取新的日志配置")
                                 .font(.system(size: 12.5, weight: .bold))
                                 .foregroundStyle(Palette.textPrimary)
-                            Text("炉石只在启动时读取 log.config。请完全退出炉石（菜单栏「炉石传说 → 退出」或 ⌘Q）后重新打开；重启后会同时写 Power + Decks 日志，进入对局和点击开始匹配都会自动识别。")
+                            Text("炉石只在启动时读取 log.config。请完全退出炉石（菜单栏「炉石传说 → 退出」或 ⌘Q）后重新打开；重启后会同时写 Power + Decks + Arena 日志，进入对局、点击开始匹配和竞技场选牌都会自动识别。")
                                 .font(.system(size: 11))
                                 .foregroundStyle(Palette.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -309,7 +309,7 @@ struct LogCard: View {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Palette.green)
-                        Text("Power + Decks 日志已开启：重启炉石后，对局会实时写入日志；点击「开始」时自动读取整套卡组。")
+                        Text("Power + Decks + Arena 日志已开启：重启炉石后，对局会实时写入日志；点击「开始」时自动读取整套卡组，竞技场选牌实时跟随。")
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(Palette.textSecondary)
                         Spacer(minLength: 0)
@@ -714,10 +714,10 @@ struct OverlayControlCard: View {
                 }
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("自动跟随炉石选牌")
+                        Text("自动跟随炉石选牌 / 组牌")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(Palette.textPrimary)
-                        Text("屏幕识别选牌页右侧的当前套牌，客户端和悬浮窗同步（与悬停联动共用屏幕录制权限）")
+                        Text("屏幕识别选牌页当前套牌与标准/狂野套牌编辑器右侧列表，客户端和悬浮窗同步（与悬停联动共用屏幕录制权限）")
                             .font(.system(size: 11))
                             .foregroundStyle(Palette.textSecondary)
                     }
@@ -777,7 +777,7 @@ struct OverlayControlCard: View {
                     Image(systemName: "lock.shield.fill")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Palette.green)
-                    Text("默认只读取日志文本；开启「自动跟随炉石选牌」后仅 OCR 选牌页当前卡组名称。不读写游戏内存、不注入、不模拟任何操作。")
+                    Text("默认只读取日志文本；开启「自动跟随炉石选牌」后仅 OCR 选牌页当前卡组名称与套牌编辑器列表。不读写游戏内存、不注入、不模拟任何操作。")
                         .font(.system(size: 11))
                         .foregroundStyle(Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)

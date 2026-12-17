@@ -153,11 +153,25 @@ struct TrackerDeckPreviewContent: View {
         let overflows = bodyContentHeight > limit + 1
         VStack(spacing: 0) {
             TrackerDeckPreviewHeader(model: model, deck: deck)
-            TrackerNotice(
-                icon: "checkmark.circle.fill",
-                tint: Palette.green,
-                text: "已从炉石读取整套卡组 · 开局后牌库实时更新"
-            )
+            if model.arenaDraftInProgress {
+                TrackerNotice(
+                    icon: "pencil.and.list.clipboard",
+                    tint: Palette.gold,
+                    text: "竞技场选牌中 · 已选 \(deck.totalCards) 张，正在跟随记牌"
+                )
+            } else if model.deckEditorPreviewActive {
+                TrackerNotice(
+                    icon: "pencil.and.list.clipboard",
+                    tint: Palette.gold,
+                    text: "套牌编辑中 · 已选 \(deck.totalCards) 张，实时跟随"
+                )
+            } else {
+                TrackerNotice(
+                    icon: "checkmark.circle.fill",
+                    tint: Palette.green,
+                    text: "已从炉石读取整套卡组 · 开局后牌库实时更新"
+                )
+            }
             ScrollView(.vertical, showsIndicators: false) {
                 TrackerSectionsBody(
                     sections: TrackerRows.previewSections(deck: deck),
@@ -217,7 +231,9 @@ struct TrackerDeckPreviewHeader: View {
     }
 
     private var badgeText: String {
-        model.previewDeckKind == .arena ? "竞技场" : "已选卡组"
+        if model.arenaDraftInProgress { return "选牌中" }
+        if model.deckEditorPreviewActive { return "编辑中" }
+        return model.previewDeckKind == .arena ? "竞技场" : "已选卡组"
     }
 
     var body: some View {
@@ -244,6 +260,7 @@ struct TrackerDeckPreviewHeader: View {
                     .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(TrackerTheme.textFaint)
                     .lineLimit(1)
+                DeckRuneStrip(requirement: deck.runeRequirement())
             }
             Spacer(minLength: 2)
         }
@@ -271,6 +288,8 @@ struct TrackerTitleBar: View {
 
     private var phaseText: String {
         if model.isShowingDeckPreview {
+            if model.arenaDraftInProgress { return "选牌" }
+            if model.deckEditorPreviewActive { return "编辑" }
             return model.previewDeckKind == .arena ? "竞技场" : "已选"
         }
         guard let snap = model.snapshot else { return "待机" }
@@ -1108,6 +1127,38 @@ struct ClassBadge: View {
         }
         .frame(width: size, height: size)
         .overlay(Circle().strokeBorder(Color.white.opacity(0.24), lineWidth: 0.8))
+    }
+}
+
+/// 死亡骑士套牌符文需求：鲜血 / 冰霜 / 邪恶。
+struct DeckRuneStrip: View {
+    let requirement: DeckRuneRequirement
+
+    private func chip(_ label: String, _ count: Int, _ color: Color) -> some View {
+        HStack(spacing: 2) {
+            Circle().fill(color).frame(width: 6, height: 6)
+            Text("\(label) \(count)")
+                .font(.system(size: 8.5, weight: .bold))
+                .foregroundStyle(color)
+        }
+        .padding(.horizontal, 3)
+        .frame(height: 14)
+        .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(color.opacity(0.12)))
+    }
+
+    var body: some View {
+        if requirement.total > 0 {
+            HStack(spacing: 3) {
+                if requirement.blood > 0 { chip("鲜血", requirement.blood, Color(hex: 0xD9574F)) }
+                if requirement.frost > 0 { chip("冰霜", requirement.frost, Color(hex: 0x4A9CE8)) }
+                if requirement.unholy > 0 { chip("邪恶", requirement.unholy, Color(hex: 0x5BBF65)) }
+                if !requirement.isValid {
+                    Text("符文超限")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(Palette.gold)
+                }
+            }
+        }
     }
 }
 

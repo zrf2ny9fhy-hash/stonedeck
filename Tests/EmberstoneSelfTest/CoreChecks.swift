@@ -229,10 +229,13 @@ enum CoreChecks {
         expect(merged.contains("FilePrinting=true"))
         expect(merged.contains("Verbose=true"))
         expect(merged.contains("[Decks]"))
+        expect(merged.contains("[Arena]"))
         let powerSections = LogConfigManager.parseSections(merged).filter { $0.name.lowercased() == "power" }
         expect(powerSections.count == 1)
         let deckSections = LogConfigManager.parseSections(merged).filter { $0.name.lowercased() == "decks" }
         expect(deckSections.count == 1)
+        let arenaSections = LogConfigManager.parseSections(merged).filter { $0.name.lowercased() == "arena" }
+        expect(arenaSections.count == 1)
         let clientMerged = LogConfigManager.clientMergedContent(existing: "[Log]\nFileSizeLimit.Int=10000\nCustom=1\n[Other]\nFoo=bar\n")
         expect(clientMerged.contains("[Log]"))
         expect(clientMerged.contains("FileSizeLimit.Int=-1"))
@@ -254,9 +257,93 @@ enum CoreChecks {
         let text = try String(contentsOf: cfg, encoding: .utf8)
         expect(text.contains("[Power]"))
         expect(text.contains("[Decks]"))
+        expect(text.contains("[Arena]"))
         expect(LogConfigManager.isPowerEnabled(configURL: cfg))
         expect(LogConfigManager.isDecksEnabled(configURL: cfg))
+        expect(LogConfigManager.isArenaEnabled(configURL: cfg))
         expect(LogConfigManager.isEnabled(configURL: cfg))
+    }
+
+    /// Arena.log：从 OnChoices/Client chooses 实时重建选牌，不把重选 5 张追加到 30 张。
+    static func arenaLogDraftTracking() {
+        let parser = ArenaLogParser()
+        parser.feed([
+            "D 12:00:00.0000000 Arena.Debug() - [Arena] DraftManager.OnBegin - Got new draft deck with ID: 507495951",
+            "D 12:00:00.1000000 Arena.Debug() - [Arena] DraftManager.OnChosen(): hero=HERO_05 premium=STANDARD",
+        ])
+        expect(parser.state.phase == .drafting)
+        expect(parser.state.deckID == "507495951")
+        expect(parser.state.heroCardID == "HERO_05")
+        expect(CardDB.shared.heroClass(forCardID: "HERO_05") == .hunter)
+
+        parser.feed([
+            "D 12:00:01.0000000 Arena.Debug() - [Arena] DraftManager.OnChoicesAndContents - Draft Deck ID: 507495951, Hero Card = HERO_05",
+            "D 12:00:01.0000000 Arena.Debug() - [Arena] DraftManager.OnChoicesAndContents - Draft deck contains card CORE_EX1_008",
+            "D 12:00:01.0000000 Arena.Debug() - [Arena] DraftManager.OnChoicesAndContents - Draft deck contains card CORE_EX1_008",
+            "D 12:00:01.0000000 Arena.Debug() - [Arena] DraftManager.OnChoicesAndContents - Draft deck contains card BE_325",
+            "D 12:00:01.1000000 Arena.Debug() - [Arena] SetDraftMode - DRAFTING",
+            "D 12:00:10.0000000 Arena.Debug() - [Arena] Client chooses: 火球术 (CORE_CS2_029)",
+        ])
+        expect(parser.state.cards.count == 4)
+        expect(parser.state.cards.filter { $0 == "CORE_EX1_008" }.count == 2)
+        expect(parser.state.cards.last == "CORE_CS2_029")
+
+        parser.feed([
+            "D 12:00:20.0000000 Arena.Debug() - [Arena] DraftManager.OnChoicesAndContents - Draft Deck ID: 507495951, Hero Card = HERO_05",
+            "D 12:00:20.0000000 Arena.Debug() - [Arena] DraftManager.OnChoicesAndContents - Draft deck contains card CORE_EX1_008",
+            "D 12:00:20.0000000 Arena.Debug() - [Arena] DraftManager.OnChoicesAndContents - Draft deck contains card CORE_EX1_008",
+            "D 12:00:20.0000000 Arena.Debug() - [Arena] DraftManager.OnChoicesAndContents - Draft deck contains card BE_325",
+            "D 12:00:20.0000000 Arena.Debug() - [Arena] DraftManager.OnChoicesAndContents - Draft deck contains card CORE_CS2_029",
+            "D 12:00:20.0000000 Arena.Debug() - [Arena] DraftManager.OnChoicesAndContents - Draft deck contains card BE_749",
+            "D 12:00:20.1000000 Arena.Debug() - [Arena] SetDraftMode - DRAFTING",
+            "D 12:00:30.0000000 Arena.Debug() - [Arena] Client chooses: 鲜血邪魔 (BE_283)",
+            "D 12:00:31.0000000 Arena.Debug() - [Arena] SetDraftMode - ACTIVE_DRAFT_DECK",
+        ])
+        expect(parser.state.cards.count == 6)
+        expect(parser.state.phase == .activeDeck)
+
+        parser.feed(["D 12:00:40.0000000 Arena.Debug() - [Arena] SetDraftMode - REDRAFTING"])
+        let before = parser.state.cards
+        parser.feed(["D 12:00:41.0000000 Arena.Debug() - [Arena] Client chooses: 新牌 (CORE_CS2_024)"])
+        expect(parser.state.phase == .redrafting)
+        expect(parser.state.cards == before)
+
+        parser.feed(["D 12:01:00.0000000 Arena.Debug() - [Arena] DraftManager.OnBegin - Got new draft deck with ID: 777"])
+        expect(parser.state.deckID == "777")
+        expect(parser.state.cards.isEmpty)
+        expect(parser.state.phase == .choosingHero)
+    }
+
+    /// 套牌编辑器右侧面板的真实 OCR 样例（2026-12-17）：识别卡名、张数和死亡骑士符文。
+    static func deckEditorOCRFollowsCardsAndRunes() {
+        let tokens: [DeckEditorOCRToken] = [
+            .init(text: "自定义 死亡骑士", x: 0.121, y: 0.018, width: 0.466, height: 0.026),
+            .init(text: "地窟地图", x: 0.179, y: 0.161, width: 0.210, height: 0.023),
+            .init(text: "2", x: 0.554, y: 0.167, width: 0.026, height: 0.015),
+            .init(text: "安魂似典", x: 0.179, y: 0.203, width: 0.209, height: 0.021),
+            .init(text: "2", x: 0.554, y: 0.207, width: 0.026, height: 0.015),
+            .init(text: "暴行祭礼", x: 0.179, y: 0.243, width: 0.208, height: 0.022),
+            .init(text: "完成我的套牌", x: 0.218, y: 0.290, width: 0.261, height: 0.018),
+            .init(text: "5/30", x: 0.189, y: 0.937, width: 0.091, height: 0.018),
+            .init(text: "卡牌", x: 0.186, y: 0.955, width: 0.088, height: 0.018),
+            .init(text: "完成", x: 0.541, y: 0.946, width: 0.098, height: 0.019),
+        ]
+        guard let parsed = DeckEditorOCRParser.parse(tokens: tokens) else {
+            expect(false, "应该识别出套牌编辑器右侧面板")
+            return
+        }
+        expect(parsed.name == "自定义 死亡骑士")
+        expect(parsed.heroClass == .deathKnight)
+        expect(parsed.total == 5)
+        let counts = Dictionary(uniqueKeysWithValues: parsed.cards.map { ($0.cardID, $0.count) })
+        expect(counts["TLC_435"] == 2)
+        expect(counts["DINO_417"] == 2)
+        expect(counts["EDR_811"] == 1)
+        expect(parsed.cards.reduce(0) { $0 + $1.count } == 5)
+
+        let req = Deck(name: parsed.name, heroClass: parsed.heroClass, cards: parsed.cards).runeRequirement()
+        expect(req.blood == 0 && req.frost == 2 && req.unholy == 1 && req.isValid)
+        expect(DeckEditorOCRParser.parse(tokens: Array(tokens.prefix(3))) == nil)
     }
 
     static func decksLogParserReadsCollectionAndStartedDeck() throws {
@@ -972,6 +1059,39 @@ enum CoreChecks {
 
         let empty = PlaystyleProfileBuilder.build(history: [], choiceArchives: [])
         expect(empty.decidedGames == 0 && empty.winRate == nil && empty.mulliganKeepRate == nil)
+    }
+
+    /// 死亡骑士：符文需求按每色最大需求算，不是把每张牌的符文相加。
+    static func deathKnightRuneRequirements() {
+        let db = CardDB.shared
+        expect(db.card(id: "BE_283")?.runeCost?.blood == 3)
+        expect(db.card(id: "BE_325")?.runeCost?.blood == 1)
+        expect(db.card(id: "BE_325")?.runeCost?.frost == 1)
+        expect(db.card(id: "BE_749")?.runeCost?.unholy == 1)
+
+        let mixed = Deck(name: "符文测试", heroClass: .deathKnight, cards: [
+            DeckCardEntry(cardID: "BE_325", count: 2),
+            DeckCardEntry(cardID: "BE_749", count: 1),
+        ]).runeRequirement()
+        expect(mixed.blood == 1 && mixed.frost == 1 && mixed.unholy == 1)
+        expect(mixed.total == 3 && mixed.isValid)
+
+        let blood = Deck(name: "鲜血", heroClass: .deathKnight, cards: [
+            DeckCardEntry(cardID: "BE_283", count: 1),
+        ]).runeRequirement()
+        expect(blood.blood == 3 && blood.frost == 0 && blood.unholy == 0 && blood.isValid)
+
+        let invalid = Deck(name: "超限", heroClass: .deathKnight, cards: [
+            DeckCardEntry(cardID: "BE_283", count: 1),
+            DeckCardEntry(cardID: "BE_284", count: 1),
+        ]).runeRequirement()
+        expect(invalid.blood == 3 && invalid.frost == 1 && invalid.total == 4)
+        expect(!invalid.isValid)
+
+        let nonDK = Deck(name: "普通", heroClass: .mage, cards: [
+            DeckCardEntry(cardID: "CORE_CS2_029", count: 1),
+        ]).runeRequirement()
+        expect(nonDK.total == 0 && nonDK.isValid)
     }
 
     /// 快照层：对战开始时→对手牌库已知牌、复制事件、全局效果、对手已知手牌。
