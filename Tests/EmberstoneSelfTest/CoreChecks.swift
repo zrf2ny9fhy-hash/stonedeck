@@ -344,6 +344,10 @@ enum CoreChecks {
         let req = Deck(name: parsed.name, heroClass: parsed.heroClass, cards: parsed.cards).runeRequirement()
         expect(req.blood == 0 && req.frost == 2 && req.unholy == 1 && req.isValid)
         expect(DeckEditorOCRParser.parse(tokens: Array(tokens.prefix(3))) == nil)
+
+        var compactTitle = tokens
+        compactTitle[0] = .init(text: "自定义死亡骑士", x: 0.121, y: 0.018, width: 0.408, height: 0.025)
+        expect(DeckEditorOCRParser.parse(tokens: compactTitle)?.name == "自定义 死亡骑士")
     }
 
     /// 编辑器顶部符文槽：按颜色从左到右识别为真实符文，并确认官方图标资源存在。

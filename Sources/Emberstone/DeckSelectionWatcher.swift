@@ -13,6 +13,11 @@ final class DeckSelectionWatcher {
     private let model: AppModel
     private var timer: Timer?
     private var busy = false
+    private var stableRuneSlots: [RuneKind]?
+    private var pendingRuneSlots: [RuneKind]?
+    private var pendingRuneSlotsCount = 0
+    private var runeSlotsMisses = 0
+    private var editorMissCount = 0
     init(model: AppModel) {
         self.model = model
         let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -103,22 +108,23 @@ final class DeckSelectionWatcher {
             guard let panelImage = image.cropping(to: panelRect) else { return }
             let panelTokens = recognizePanelTokens(image: panelImage)
             if let editor = DeckEditorOCRParser.parse(tokens: panelTokens) {
+                editorMissCount = 0
                 model.leaveArenaScreen()
                 let deck = Deck(name: editor.name, heroClass: editor.heroClass, cards: editor.cards)
-                // 顶部三枚符文槽的真实状态（与卡牌需求不一定相同，用户可手动调整组合）。
-                var runeSlots: [RuneKind]?
-                if let topToken = panelTokens.min(by: { $0.y < $1.y }) {
-                    let titleBottom = topToken.y + topToken.height
-                    runeSlots = RuneSlotDetector.detect(
-                        image: panelImage,
-                        bandTop: titleBottom + 0.025,
-                        bandBottom: min(0.5, titleBottom + 0.108)
-                    )
-                }
+                // 右侧面板裁剪后，标题下的符文槽位置固定；不用 OCR 文本框定位，避免边界抖动造成符文槽忽隐忽现。
+                let detected = RuneSlotDetector.detect(
+                    image: panelImage, bandTop: 0.075, bandBottom: 0.16
+                )
+                let runeSlots = stabilizedRuneSlots(detected)
                 model.followDeckEditorFromScreen(deck, runeSlots: runeSlots)
                 return
             }
-            model.leaveDeckEditorScreen()
+            // 单帧 OCR 失败不立刻退出编辑器状态，连续 3 帧后再退出，避免「编辑中」和符文行闪动。
+            editorMissCount += 1
+            if editorMissCount >= 3 {
+                model.leaveDeckEditorScreen()
+                clearRuneSlotsStabilizer()
+            }
             let arenaMode = normalizedTop.contains(where: { $0.contains("竞技场") || $0.contains("arena") })
                 || normalizedRight.contains(where: { $0.contains("通票") || $0.contains("最佳奖励") || $0.contains("查看套牌") })
                 || normalizedTop.contains(where: {
@@ -146,6 +152,48 @@ final class DeckSelectionWatcher {
                 model.deckFollowNotice = ScreenAccessCopy.captureFailedNotice
             }
         }
+    }
+
+    /// 符文图标的颜色检测偶尔会因动画/高亮掉 1 枚；只有连续两帧一致才切换，
+    /// 单帧识别失败先保留上一次结果，避免图标行来回闪。
+    private func stabilizedRuneSlots(_ detected: [RuneKind]?) -> [RuneKind]? {
+        if let detected {
+            runeSlotsMisses = 0
+            if detected == stableRuneSlots { return stableRuneSlots }
+            if stableRuneSlots == nil {
+                stableRuneSlots = detected
+                pendingRuneSlots = nil
+                pendingRuneSlotsCount = 0
+                return stableRuneSlots
+            }
+            if detected == pendingRuneSlots {
+                pendingRuneSlotsCount += 1
+            } else {
+                pendingRuneSlots = detected
+                pendingRuneSlotsCount = 1
+            }
+            if pendingRuneSlotsCount >= 2 {
+                stableRuneSlots = detected
+                pendingRuneSlots = nil
+                pendingRuneSlotsCount = 0
+            }
+            return stableRuneSlots
+        }
+        runeSlotsMisses += 1
+        if runeSlotsMisses >= 3 {
+            stableRuneSlots = nil
+            pendingRuneSlots = nil
+            pendingRuneSlotsCount = 0
+        }
+        return stableRuneSlots
+    }
+
+    private func clearRuneSlotsStabilizer() {
+        stableRuneSlots = nil
+        pendingRuneSlots = nil
+        pendingRuneSlotsCount = 0
+        runeSlotsMisses = 0
+        editorMissCount = 0
     }
 
     /// 右侧套牌列表 OCR。坐标转成左上原点、相对裁剪区域的 0...1，用于牌名/张数解析。

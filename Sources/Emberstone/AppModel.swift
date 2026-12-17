@@ -784,8 +784,10 @@ final class AppModel: ObservableObject {
         guard !isDemoRunning else { return }
         guard snapshot == nil || snapshot?.phase == .ended else { return }
         arenaScreenSuppression = false
+        let previousName = previewDeck?.name.filter { !$0.isWhitespace }
+        let incomingName = deck.name.filter { !$0.isWhitespace }
         let unchanged = deckEditorPreviewActive && showingDeckPreview
-            && previewDeck?.name == deck.name
+            && previousName == incomingName
             && previewDeck?.heroClass == deck.heroClass
             && previewDeck?.cards == deck.cards
             && deckEditorRuneSlots == runeSlots

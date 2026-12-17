@@ -8,7 +8,7 @@ cd "$ROOT"
 
 PRODUCT_NAME="stonedeck"
 APP_NAME="stonedeck"
-VERSION="1.10.2"
+VERSION="1.10.3"
 APP="dist/${APP_NAME}.app"
 BUILD_FLAGS=(--disable-sandbox)
 
@@ -82,7 +82,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>stonedeck v1.10.2 · 本地炉石记牌器</string>
+	<string>stonedeck v1.10.3 · 本地炉石记牌器</string>
 </dict>
 </plist>
 PLIST

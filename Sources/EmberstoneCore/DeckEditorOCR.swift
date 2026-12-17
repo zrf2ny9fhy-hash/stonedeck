@@ -52,8 +52,11 @@ public enum DeckEditorOCRParser {
         let titleTokens = tokens
             .filter { $0.y <= topY + 0.06 && $0.x < 0.55 && $0.width < 0.6 }
             .sorted { $0.x < $1.x }
-        let title = titleTokens.map(\.text).joined(separator: " ")
+        let joinedTitle = titleTokens.map(\.text).joined(separator: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = joinedTitle.replacingOccurrences(
+            of: "\\s+", with: " ", options: .regularExpression
+        )
         let name = title.isEmpty ? "当前编辑套牌" : title
 
         let names = cardDB.collectibleCardNames()
@@ -89,7 +92,16 @@ public enum DeckEditorOCRParser {
             }
 
         let heroClass = inferHeroClass(title: name, cards: entries, db: cardDB)
-        return DeckEditorOCRDeck(name: name, heroClass: heroClass, cards: entries, total: total)
+        var stableName = name
+        if let heroClass {
+            // OCR 有时会把「自定义 死亡骑士」连成「自定义死亡骑士」；
+            // 炉石默认名带空格，统一成固定写法，避免标题宽度每帧跳动。
+            let compact = strippedWhitespace(name)
+            if compact == "自定义\(heroClass.displayName)" {
+                stableName = "自定义 \(heroClass.displayName)"
+            }
+        }
+        return DeckEditorOCRDeck(name: stableName, heroClass: heroClass, cards: entries, total: total)
     }
 
     private static func matchCard(_ raw: String, names: [String], db: CardDB) -> CardInfo? {
@@ -108,5 +120,9 @@ public enum DeckEditorOCRParser {
         }
         let classes = Set(cards.compactMap { db.heroClass(forCardID: $0.cardID) }.filter { $0 != .neutral })
         return classes.count == 1 ? classes.first : nil
+    }
+
+    private static func strippedWhitespace(_ text: String) -> String {
+        String(text.filter { !$0.isWhitespace })
     }
 }
