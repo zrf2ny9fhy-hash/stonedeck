@@ -405,43 +405,6 @@ struct TrackerTitleBar: View {
                     .frame(height: 14)
                     .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.accent.opacity(0.20)))
             }
-            if side == .local, !model.isDemoRunning, !model.isShowingDeckPreview, model.snapshot != nil,
-               model.currentGameRankBracket != nil || model.currentGameRankPosition != nil {
-                let modeName = model.snapshot?.mode.displayName ?? "天梯"
-                let helpText: String = {
-                    if let pos = model.currentGameRankPosition {
-                        return "\(modeName)段位：\(pos.title)（记录到「\(pos.bracket.title)」段位胜率）"
-                    }
-                    if let bracket = model.currentGameRankBracket {
-                        return "本局结束时按「\(bracket.title)」记入段位胜率（可在菜单栏或主控制台「记录胜率」切换）"
-                    }
-                    return ""
-                }()
-                if let pos = model.currentGameRankPosition {
-                    HStack(spacing: 3) {
-                        RankEmblemView(position: pos, size: 22)
-                        Text(pos.tinyTitle)
-                            .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                            .foregroundStyle(Palette.gold)
-                    }
-                    .padding(.horizontal, 3)
-                    .frame(height: 22)
-                    .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.gold.opacity(0.16)))
-                    .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.gold.opacity(0.32), lineWidth: 0.7))
-                    .fixedSize()
-                    .help(helpText)
-                } else if let bracket = model.currentGameRankBracket {
-                    Text(bracket.tinyTitle)
-                        .font(.system(size: 8.5, weight: .bold, design: .rounded))
-                        .foregroundStyle(Palette.gold)
-                        .padding(.horizontal, 4)
-                        .frame(height: 14)
-                        .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.gold.opacity(0.16)))
-                        .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.gold.opacity(0.32), lineWidth: 0.7))
-                        .fixedSize()
-                        .help(helpText)
-                }
-            }
             if !model.isShowingDeckPreview, let mode = model.snapshot?.mode, !mode.shortName.isEmpty {
                 ModeBadge(mode: mode)
             }
@@ -636,6 +599,45 @@ struct TrackerHeroHeader: View {
                         if side == .local, snapshot.mode == .arena {
                             ArenaCompactScoreBadge(wins: model.currentArenaWins, losses: model.currentArenaLosses)
                                 .padding(.leading, 6)
+                        }
+                        if side == .local, !model.isDemoRunning, snapshot.mode != .arena,
+                           model.currentGameRankBracket != nil || model.currentGameRankPosition != nil {
+                            let modeName = snapshot.mode.displayName
+                            let helpText: String = {
+                                if let pos = model.currentGameRankPosition {
+                                    return "\(modeName)段位：\(pos.title)（记录到「\(pos.bracket.title)」段位胜率）"
+                                }
+                                if let bracket = model.currentGameRankBracket {
+                                    return "本局结束时按「\(bracket.title)」记入段位胜率（可在菜单栏或主控制台「记录胜率」切换）"
+                                }
+                                return ""
+                            }()
+                            if let pos = model.currentGameRankPosition {
+                                HStack(spacing: 3) {
+                                    RankEmblemView(position: pos, size: 28)
+                                    Text(pos.tinyTitle)
+                                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                                        .foregroundStyle(Palette.gold)
+                                }
+                                .padding(.horizontal, 3)
+                                .frame(height: 28)
+                                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.gold.opacity(0.16)))
+                                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Palette.gold.opacity(0.32), lineWidth: 0.7))
+                                .fixedSize()
+                                .padding(.leading, 6)
+                                .help(helpText)
+                            } else if let bracket = model.currentGameRankBracket {
+                                Text(bracket.tinyTitle)
+                                    .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                                    .foregroundStyle(Palette.gold)
+                                    .padding(.horizontal, 4)
+                                    .frame(height: 14)
+                                    .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.gold.opacity(0.16)))
+                                    .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.gold.opacity(0.32), lineWidth: 0.7))
+                                    .fixedSize()
+                                    .padding(.leading, 6)
+                                    .help(helpText)
+                            }
                         }
                         if side == .opponent, let progress = snapshot.opponentPlanProgress {
                             Text("已导入牌表")
