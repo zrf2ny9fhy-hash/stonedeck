@@ -10,6 +10,18 @@ struct EmberstoneMain {
     static func main() {
         let arguments = CommandLine.arguments
 
+        if arguments.contains("--arena-debug") {
+            let model = AppModel(preview: true)
+            let runs = ArenaRunBuilder.build(from: model.history)
+            print("ARENA DEBUG: runs=\(runs.count) decksSaved=\(model.arenaDecks.keys.sorted())")
+            for run in runs {
+                let matches = model.arenaRunMatches(run)
+                let stats = model.arenaRunStats(run)
+                let deck = model.arenaRunDeck(run)
+                print("RUN \(run.heroClassRaw) \(run.recordText) id=\(run.id) deckKey=\(run.deckKey ?? "nil") matches=\(matches.count) deckCards=\(deck?.cards.reduce(0) { $0 + $1.count } ?? 0) winRate=\(stats.winRateText) matchups=\(stats.matchups.map { "\($0.heroClass.rawValue):\($0.wins)-\($0.losses)" })")
+            }
+            exit(0)
+        }
         if arguments.contains("--rank-debug") {
             let model = AppModel(preview: true)
             print("RANK DEBUG: records=\(model.history.count) modeFilter=\(model.historyModeFilter) bracket=\(String(describing: model.currentRankBracket)) pos=\(String(describing: model.currentRankPosition))")

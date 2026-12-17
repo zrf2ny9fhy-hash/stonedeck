@@ -5,7 +5,6 @@ import EmberstoneCore
 /// C21 回放列表：完成对战后自动保存到本地，不联网。
 struct ReplaySessionsCard: View {
     @ObservedObject var model: AppModel
-    @State private var selected: ReplayDocument?
 
     var body: some View {
         CardShell(
@@ -39,7 +38,7 @@ struct ReplaySessionsCard: View {
                     .padding(.horizontal, 12)
                 } else {
                     ForEach(Array(model.replays.prefix(8))) { replay in
-                        Button { selected = replay } label: {
+                        Button { ReplayDetailWindowManager.shared.show(replay: replay) } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: "play.circle.fill")
                                     .font(.system(size: 16, weight: .semibold))
@@ -66,15 +65,12 @@ struct ReplaySessionsCard: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    Text("点一条打开回放：支持时间轴、上一/下一回合和自动播放。")
+                    Text("点一条在独立窗口打开回放：支持时间轴、上一/下一回合和自动播放（窗口外框与卡组详情一致）。")
                         .font(.system(size: 10))
                         .foregroundStyle(Palette.textTertiary)
                         .padding(.top, 2)
                 }
             }
-        }
-        .sheet(item: $selected) { replay in
-            ReplayViewerView(replay: replay)
         }
     }
 }
@@ -82,7 +78,6 @@ struct ReplaySessionsCard: View {
 /// 逐回合回放查看器：只读取本地记录，不访问炉石或网络。
 struct ReplayViewerView: View {
     let replay: ReplayDocument
-    @Environment(\.dismiss) private var dismiss
     @State private var index: Int = 0
     @State private var playing = false
     @State private var speed: Double = 1
@@ -131,10 +126,6 @@ struct ReplayViewerView: View {
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(Palette.textTertiary)
                     }
-                    Button("关闭") { dismiss() }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Palette.textSecondary)
                 }
 
                 if let frame {
@@ -205,10 +196,12 @@ struct ReplayViewerView: View {
                     Spacer()
                 }
             }
-            .padding(.top, 14)
-            .padding(.bottom, 12)
+            .padding(.horizontal, 18)
+            .padding(.top, 30)
+            .padding(.bottom, 14)
         }
-        .frame(width: 860, height: 640)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .environment(\.colorScheme, .dark)
         .preferredColorScheme(.dark)
         .onReceive(ticker) { _ in
             guard playing else { return }

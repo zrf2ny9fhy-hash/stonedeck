@@ -87,6 +87,8 @@ enum AppPaths {
     static var opponentPlansURL: URL { supportDir.appendingPathComponent("opponent_plans.json") }
     /// D3：卡组版本合并组（只存组与成员身份，不改历史记录）
     static var deckVariantGroupsURL: URL { supportDir.appendingPathComponent("deck_variant_groups.json") }
+    /// 竞技场套牌快照（按竞技场套牌 ID 保存牌表，供竞技场战绩详情使用）
+    static var arenaDecksURL: URL { supportDir.appendingPathComponent("arena_decks.json") }
     static var demoDir: URL { supportDir.appendingPathComponent("Demo", isDirectory: true) }
     static var demoLogURL: URL { demoDir.appendingPathComponent("Power.log") }
 }
@@ -342,6 +344,8 @@ final class AppModel: ObservableObject {
     @Published var learnedDecks: [LearnedDeck] = []
     /// D3：卡组版本组（同一副牌的不同版本合并统计；不修改历史记录）
     @Published var deckVariantGroups: [DeckVariantGroup] = []
+    /// 竞技场套牌快照：key 为炉石竞技场套牌 ID（不含 `blizzard:` 前缀）。
+    @Published private(set) var arenaDecks: [String: ArenaDeckRecord] = [:]
     /// A13：手动导入的对手牌表（最近导入在前；本机保存，不上传）
     @Published var opponentPlans: [OpponentDeckPlan] = []
     /// A13：当前生效的对手牌表 id；nil = 未导入
@@ -608,6 +612,9 @@ final class AppModel: ObservableObject {
         )
         arenaDraftDeck = deck
         arenaDraftInProgress = inProgress
+        if !inProgress, let deckID = state.deckID, !deckID.isEmpty, !deck.cards.isEmpty {
+            saveArenaDeck(deck, deckKey: "blizzard:\(deckID)", name: deckName)
+        }
         // 对局进行中不覆盖对局面板；对局结束/空闲时立即显示实时选牌。
         guard snapshot == nil || snapshot?.phase == .ended else { return }
         arenaScreenSuppression = false
@@ -724,6 +731,9 @@ final class AppModel: ObservableObject {
         if deckEditorRuneSlots != nil { deckEditorRuneSlots = nil }
         if kind == .arena {
             lastArenaDeck = deck.asDeck()
+            // 竞技场套牌不在收藏里，只有「开始匹配」时的 Decks.log 会带完整 30 张牌表：
+            // 立刻按套牌 ID 存一份，供「竞技场战绩」套牌详情 / 单轮详情使用。
+            saveArenaDeck(deck.asDeck(), deckKey: "blizzard:\(deck.id)", name: deck.name)
         }
         arenaScreenSuppression = false
         selectedCollectionDeck = deck
@@ -1651,6 +1661,118 @@ final class AppModel: ObservableObject {
         return count
     }
 
+    // MARK: - Arena（C19.1 / 竞技场单轮详情）
+
+    /// 保存 / 更新一副竞技场套牌牌表（按套牌 ID）。空牌表或非 blizzard 身份不写；
+    /// 已有更完整的牌表（张数更多）时不覆盖。
+    func saveArenaDeck(_ deck: Deck, deckKey: String?, name: String? = nil) {
+        guard let deckKey, deckKey.hasPrefix("blizzard:") else { return }
+        let id = String(deckKey.dropFirst("blizzard:".count)).trimmingCharacters(in: .whitespaces)
+        guard !id.isEmpty, !deck.cards.isEmpty else { return }
+        let total = deck.cards.reduce(0) { $0 + $1.count }
+        if let existing = arenaDecks[id] {
+            let existingTotal = existing.cards.reduce(0) { $0 + $1.count }
+            if existingTotal >= total { return }
+        }
+        let trimmedName = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedName: String = {
+            if !trimmedName.isEmpty { return trimmedName }
+            if !deck.name.isEmpty { return deck.name }
+            if let hero = deck.heroClass { return "\(hero.displayName)卡组" }
+            return "竞技场卡组"
+        }()
+        var cards = deck.cards
+        cards.sort { lhs, rhs in
+            let lc = CardDB.shared.cost(for: lhs.cardID), rc = CardDB.shared.cost(for: rhs.cardID)
+            if lc != rc { return lc < rc }
+            return lhs.cardID < rhs.cardID
+        }
+        let record = ArenaDeckRecord(
+            deckID: id,
+            name: resolvedName,
+            heroClassRaw: deck.heroClass?.rawValue,
+            code: deck.code,
+            cards: cards
+        )
+        arenaDecks[id] = record
+        saveArenaDecks()
+    }
+
+    private func saveArenaDecks() {
+        ArenaDeckStore.save(arenaDecks, to: AppPaths.arenaDecksURL)
+    }
+
+    /// 某一轮竞技场对应的套牌快照（找不到时 nil → 详情按历史战绩视图展示，不伪造牌表）。
+    func arenaDeckRecord(for run: ArenaRun) -> ArenaDeckRecord? {
+        guard let id = ArenaRunBuilder.arenaDeckID(from: run) else { return nil }
+        return arenaDecks[id]
+    }
+
+    /// 某一轮竞技场的套牌（含牌表）；没有记录到牌表时返回 nil。
+    func arenaRunDeck(_ run: ArenaRun) -> Deck? {
+        guard let record = arenaDeckRecord(for: run), !record.cards.isEmpty else { return nil }
+        let hero: HeroClass? = run.heroClass == .neutral ? record.heroClass : run.heroClass
+        return Deck(
+            name: run.deckName.isEmpty ? record.name : run.deckName,
+            heroClass: hero,
+            cards: record.cards,
+            format: "竞技场",
+            externalID: ArenaRunBuilder.arenaDeckID(from: run),
+            code: record.code
+        )
+    }
+
+    /// 某一轮竞技场包含的对局（从新到旧）。
+    func arenaRunMatches(_ run: ArenaRun) -> [MatchRecord] {
+        ArenaRunBuilder.records(in: run, from: history)
+    }
+
+    /// 某一轮竞技场的胜率与对阵全职业胜率（只统计这一轮的记录）。
+    func arenaRunStats(_ run: ArenaRun) -> DeckWinStats {
+        DeckWinStats.summarize(records: arenaRunMatches(run), deckName: run.deckName)
+    }
+
+    /// 竞技场战绩卡片 / 详情跳转使用。
+    func deckDetailTarget(for run: ArenaRun) -> DeckDetailTarget {
+        .arenaRun(run)
+    }
+
+    /// 旧版本没有保存竞技场牌表：从炉石历史会话的 `Decks.log`（Starting Arena Game With Deck）里
+    /// 把历史记录里出现过的竞技场套牌补回来。只补一次，失败不影响运行。
+    private func backfillArenaDecksFromLogsIfNeeded() {
+        guard !history.isEmpty else { return }
+        var wanted: [String: String] = [:]   // deckID -> 历史记录里的卡组名
+        for record in history where record.playMode == .arena {
+            guard let key = record.deckKey, key.hasPrefix("blizzard:") else { continue }
+            let id = String(key.dropFirst("blizzard:".count)).trimmingCharacters(in: .whitespaces)
+            guard !id.isEmpty, arenaDecks[id] == nil else { continue }
+            if wanted[id] == nil { wanted[id] = record.deckName }
+        }
+        guard !wanted.isEmpty else { return }
+        let root = logsDirectory ?? LogLocator.defaultLogsDirectory
+        let fm = FileManager.default
+        var didChange = false
+        for dir in LogLocator.sessionDirectories(in: root).prefix(40) {
+            let file = dir.appendingPathComponent("Decks.log")
+            guard let values = try? file.resourceValues(forKeys: [.fileSizeKey]),
+                  let size = values.fileSize, size > 0, size <= 2_000_000,
+                  let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
+            let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            let parser = DecksLogParser()
+            for line in lines.prefix(6000) {
+                let update = parser.feed([line])
+                guard update.startedKind == .arena, let deck = update.startedDeck,
+                      wanted[deck.id] != nil, arenaDecks[deck.id] == nil else { continue }
+                let asDeck = deck.asDeck()
+                guard !asDeck.cards.isEmpty else { continue }
+                saveArenaDeck(asDeck, deckKey: "blizzard:\(deck.id)", name: wanted[deck.id])
+                didChange = true
+            }
+            if wanted.keys.allSatisfy({ arenaDecks[$0] != nil }) { break }
+        }
+        if didChange { saveArenaDecks() }
+    }
+
     /// 段位卡片点卡组时打开详情：优先使用本机卡组（可看卡表），找不到时按历史记录打开战绩视图。
     func deckDetailTarget(for stat: DeckClassWinStat) -> DeckDetailTarget {
         if let key = stat.deckKey {
@@ -1780,6 +1902,11 @@ final class AppModel: ObservableObject {
         deckVariantGroups = groups
     }
 
+    /// 预览/截图用：直接设置竞技场套牌快照（不写盘）。
+    func setPreviewArenaDecks(_ records: [String: ArenaDeckRecord]) {
+        arenaDecks = records
+    }
+
     /// 预览/截图用：直接设置悬浮窗显示的当前记录段位。
     func setPreviewGameRankBracket(_ bracket: RankBracket?) {
         currentGameRankBracket = bracket
@@ -1827,6 +1954,8 @@ final class AppModel: ObservableObject {
         }
         loadOpponentPlans()
         deckVariantGroups = DeckVariantGroupStore.load(from: AppPaths.deckVariantGroupsURL)
+        arenaDecks = ArenaDeckStore.load(from: AppPaths.arenaDecksURL)
+        backfillArenaDecksFromLogsIfNeeded()
         loadChoiceArchives()
         replays = ReplayStore.loadAll()
         cardDBInfo = CardDB.shared.info()
@@ -2099,6 +2228,12 @@ final class AppModel: ObservableObject {
             rankBracketRaw: rankBracketForRecord(snap)?.rawValue,
             rankPositionRaw: rankPositionForRecord(snap)?.encoded
         )
+        if snap.mode == .arena, let key = currentDeckKey, key.hasPrefix("blizzard:") {
+            // 兜底：即使开局时 Decks.log 没来得及保存，结算时也把本局使用的竞技场套牌存下来。
+            if let deck = lastGameDeck ?? arenaDraftDeck ?? lastArenaDeck {
+                saveArenaDeck(deck, deckKey: key, name: deckTitle)
+            }
+        }
         let fingerprint = record.legacyDedupeKey
         let token = snap.gameCreatedToken
         let gameID = token.isEmpty ? fingerprint : "\(token)|\(fingerprint)"

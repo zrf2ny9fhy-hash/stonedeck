@@ -122,6 +122,21 @@ public struct DeckWinStats: Equatable, Sendable {
         return aggregate(entries: mine, deckName: deckName, limit: limit)
     }
 
+    /// 按一组确定的记录直接汇总（竞技场单轮详情等场景：记录集合已由调用方限定，不再按卡组身份过滤）。
+    public static func summarize(records: [MatchRecord], deckName: String, recentLimit: Int = 12) -> DeckWinStats {
+        let entries = records.compactMap { record -> Entry? in
+            guard record.result != .unknown else { return nil }
+            return Entry(
+                deckName: deckName,
+                opponentClass: record.opponentClass,
+                result: record.result,
+                date: record.startedAt ?? record.date,
+                deckKey: record.deckKey
+            )
+        }.sorted { $0.date < $1.date }
+        return aggregate(entries: entries, deckName: deckName, limit: max(1, recentLimit))
+    }
+
     private static func aggregate(entries mine: [Entry], deckName: String, limit: Int) -> DeckWinStats {
 
         var wins = 0, losses = 0, ties = 0

@@ -213,10 +213,24 @@ enum SnapshotRenderer {
         }
         let now = Date()
         let reportKey = dashModel.deckKey(for: script.deck)
+        func arenaRecord(_ offset: TimeInterval, _ opp: String, _ result: String, _ turns: Int, _ name: String, _ account: String) -> MatchRecord {
+            let ended = now.addingTimeInterval(offset)
+            return MatchRecord(
+                date: ended, deckName: "牧师卡组", heroClassRaw: "PRIEST", opponentClassRaw: opp,
+                resultRaw: result, turns: turns, modeRaw: PlayMode.arena.rawValue,
+                deckKey: "blizzard:arena-preview", opponentName: name, opponentAccountID: account,
+                startedAt: ended.addingTimeInterval(-900), endedAt: ended
+            )
+        }
         let history: [MatchRecord] = [
             MatchRecord(date: now.addingTimeInterval(-3600 * 2), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "MAGE", resultRaw: "win", turns: 21, modeRaw: PlayMode.standard.rawValue, deckKey: reportKey, rankBracketRaw: RankBracket.diamond5ToLegend.rawValue, rankPositionRaw: RankPosition(league: .diamond, tier: 2).encoded),
             MatchRecord(date: now.addingTimeInterval(-3600 * 5), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "WARLOCK", resultRaw: "loss", turns: 9, modeRaw: PlayMode.wild.rawValue, deckKey: reportKey, rankBracketRaw: RankBracket.belowDiamond5.rawValue, rankPositionRaw: RankPosition(league: .platinum, tier: 9).encoded),
-            MatchRecord(date: now.addingTimeInterval(-3600 * 26), deckName: "牧师卡组", heroClassRaw: "PRIEST", opponentClassRaw: "WARRIOR", resultRaw: "win", turns: 14, modeRaw: PlayMode.arena.rawValue),
+            // 竞技场一轮（3 胜 2 负，当前进行中；用于竞技场战绩卡片与单轮详情预览）
+            arenaRecord(-3600 * 26, "WARRIOR", "win", 14, "对手甲", "5123"),
+            arenaRecord(-3600 * 27, "MAGE", "win", 17, "对手乙", "6231"),
+            arenaRecord(-3600 * 28, "ROGUE", "loss", 12, "对手丙", "7345"),
+            arenaRecord(-3600 * 29, "SHAMAN", "loss", 19, "对手丁", "8456"),
+            arenaRecord(-3600 * 30, "HUNTER", "win", 21, "对手戊", "9567"),
             MatchRecord(date: now.addingTimeInterval(-3600 * 30), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "DRUID", resultRaw: "win", turns: 11, modeRaw: PlayMode.standard.rawValue, deckKey: reportKey, rankBracketRaw: RankBracket.legend5000To500.rawValue),
             MatchRecord(date: now.addingTimeInterval(-3600 * 34), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "ROGUE", resultRaw: "loss", turns: 13, modeRaw: PlayMode.standard.rawValue, deckKey: reportKey, rankBracketRaw: RankBracket.legend5000To500.rawValue),
             MatchRecord(date: now.addingTimeInterval(-3600 * 38), deckName: script.deckName, heroClassRaw: "PALADIN", opponentClassRaw: "SHAMAN", resultRaw: "win", turns: 15, modeRaw: PlayMode.standard.rawValue, deckKey: reportKey, rankBracketRaw: RankBracket.legendTop500.rawValue),
@@ -244,6 +258,12 @@ enum SnapshotRenderer {
         // A13：控制台「对手牌表」卡片预览（含一份生效中的牌表 + 另一份已保存的牌表）
         let savedPlan = OpponentDeckPlan(name: "上局对手战士牌表", heroClassRaw: "WARRIOR", cards: DemoScript.opponentDeckCardCounts)
         dashModel.setPreviewOpponentPlans([dashPlan, savedPlan], activeID: dashPlan.id)
+        let arenaPreviewCards = decks.count > 1 ? decks[1].cards : script.deck.cards
+        dashModel.setPreviewArenaDecks([
+            "arena-preview": ArenaDeckRecord(
+                deckID: "arena-preview", name: "牧师卡组", heroClassRaw: "PRIEST", code: nil, cards: arenaPreviewCards
+            ),
+        ])
         render(DashboardView(model: dashModel), size: CGSize(width: 960, height: 700), name: "dashboard_main", dir: dir)
         let planCard = OpponentPlanCard(model: dashModel)
         render(planCard, size: CGSize(width: 600, height: max(220, fittingHeight(planCard, width: 600))), name: "opponent_plan_card", dir: dir)
@@ -251,6 +271,18 @@ enum SnapshotRenderer {
         dashModel.selectRankPosition(RankPosition(league: .diamond, tier: 2), source: .screen)
         let rankCard = RankBracketCard(model: dashModel, openDeckDetail: { _ in }, previewClass: .paladin)
         render(rankCard, size: CGSize(width: 340, height: max(260, fittingHeight(rankCard, width: 340))), name: "rank_brackets", dir: dir)
+        // 竞技场战绩卡片 + 单轮详情（套牌牌表 + 本轮对阵全职业胜率 + 详细对局记录）
+        let arenaRuns = ArenaRunBuilder.build(from: dashModel.history)
+        if let arenaRun = arenaRuns.first {
+            let arenaCard = ArenaRunsCard(model: dashModel, openDeckDetail: { _ in })
+            render(arenaCard, size: CGSize(width: 340, height: max(240, fittingHeight(arenaCard, width: 340))), name: "arena_runs", dir: dir)
+            render(
+                DeckDetailView(model: dashModel, target: .arenaRun(arenaRun)),
+                size: CGSize(width: 960, height: 700),
+                name: "deck_detail_arena",
+                dir: dir
+            )
+        }
         // 历史记录卡组详情（本机没有卡表）：总胜率 + 对阵全职业
         render(
             DeckDetailView(model: dashModel, target: .history(name: "报告骑 v2", key: "deck:report-v2", heroClass: .paladin)),

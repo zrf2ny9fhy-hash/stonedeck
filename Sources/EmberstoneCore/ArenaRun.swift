@@ -14,6 +14,10 @@ public struct ArenaRun: Identifiable, Equatable, Sendable {
     public let gameCount: Int
     public let hasReliableDeckKey: Bool
     public let isClosed: Bool
+    /// 竞技场套牌身份（如 `blizzard:9611377314`）；旧记录可能为 nil。
+    public let deckKey: String?
+    /// 属于这一轮的历史对局 id（按时间从新到旧展示；用于单轮详情的对阵胜率与详细对局列表）。
+    public let matchIDs: [UUID]
 
     public var heroClass: HeroClass { HeroClass(rawValue: heroClassRaw) ?? .neutral }
     public var recordText: String { "\(wins)-\(losses)" }
@@ -40,12 +44,14 @@ public enum ArenaRunBuilder {
             let deckName: String
             let heroClassRaw: String
             let hasReliableDeckKey: Bool
+            let deckKey: String?
             var startedAt: Date
             var endedAt: Date
             var wins: Int
             var losses: Int
             var gameCount: Int
             var isClosed: Bool
+            var matchIDs: [UUID]
         }
 
         let arena = records
@@ -71,6 +77,7 @@ public enum ArenaRunBuilder {
                 drafts[drafts.count - 1].wins += isWin ? 1 : 0
                 drafts[drafts.count - 1].losses += isLoss ? 1 : 0
                 drafts[drafts.count - 1].gameCount += 1
+                drafts[drafts.count - 1].matchIDs.append(record.id)
                 let draft = drafts[drafts.count - 1]
                 drafts[drafts.count - 1].isClosed = draft.wins >= maxWins || draft.losses >= maxLosses
             } else {
@@ -82,12 +89,14 @@ public enum ArenaRunBuilder {
                     deckName: record.deckName,
                     heroClassRaw: record.heroClassRaw,
                     hasReliableDeckKey: reliable,
+                    deckKey: record.deckKey,
                     startedAt: start,
                     endedAt: end,
                     wins: isWin ? 1 : 0,
                     losses: isLoss ? 1 : 0,
                     gameCount: 1,
-                    isClosed: (isWin ? 1 : 0) >= maxWins || (isLoss ? 1 : 0) >= maxLosses
+                    isClosed: (isWin ? 1 : 0) >= maxWins || (isLoss ? 1 : 0) >= maxLosses,
+                    matchIDs: [record.id]
                 ))
             }
         }
@@ -103,9 +112,28 @@ public enum ArenaRunBuilder {
                 losses: draft.losses,
                 gameCount: draft.gameCount,
                 hasReliableDeckKey: draft.hasReliableDeckKey,
-                isClosed: draft.isClosed
+                isClosed: draft.isClosed,
+                deckKey: draft.deckKey,
+                matchIDs: draft.matchIDs
             )
         }
         .sorted { $0.endedAt > $1.endedAt }
+    }
+}
+
+public extension ArenaRunBuilder {
+    /// 某一轮包含的历史对局（按开局时间从新到旧排序）。
+    static func records(in run: ArenaRun, from records: [MatchRecord]) -> [MatchRecord] {
+        let ids = Set(run.matchIDs)
+        return records
+            .filter { ids.contains($0.id) }
+            .sorted { ($0.startedAt ?? $0.date) > ($1.startedAt ?? $1.date) }
+    }
+
+    /// 某一轮的套牌 ID（去掉 `blizzard:` 前缀）；旧记录没有可靠 deckKey 时为 nil。
+    static func arenaDeckID(from run: ArenaRun) -> String? {
+        guard let key = run.deckKey, key.hasPrefix("blizzard:") else { return nil }
+        let id = String(key.dropFirst("blizzard:".count)).trimmingCharacters(in: .whitespaces)
+        return id.isEmpty ? nil : id
     }
 }

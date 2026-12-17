@@ -1005,6 +1005,35 @@ enum CoreChecks {
         expect(completed?.isClosed == true)
         expect(runs.first?.recordText == "1-0")
         expect(runs.allSatisfy { $0.heroClassRaw == "HUNTER" })
+
+        // 单轮详情：属于这一轮的对局 id、套牌 ID、逐场记录与对阵胜率
+        let completedRun = completed!
+        expect(completedRun.matchIDs.count == 8, "5-3 的一轮应包含 8 场对局")
+        expect(completedRun.deckKey == "blizzard:arena-test")
+        expect(ArenaRunBuilder.arenaDeckID(from: completedRun) == "arena-test", "解析 blizzard: 前缀得到竞技场套牌 ID")
+        expect(ArenaRunBuilder.arenaDeckID(from: runs.first!) == "arena-test")
+        let runRecords = ArenaRunBuilder.records(in: completedRun, from: records)
+        expect(runRecords.count == 8 && runRecords.allSatisfy { $0.playMode == .arena }, "只包含这一轮的竞技场记录")
+        expect(runRecords.first?.gameID != nil)
+        let runStats = DeckWinStats.summarize(records: runRecords, deckName: "猎人卡组")
+        expect(runStats.wins == 5 && runStats.losses == 3 && runStats.games == 8, "本轮胜率统计 5 胜 3 负")
+        expect(abs((runStats.winRate ?? 0) - 0.625) < 0.0001 && runStats.winRateText == "62.5%")
+        expect(runStats.matchups.count == 1 && runStats.matchups.first?.heroClass == .mage, "本轮对阵全职业：法师 5 胜 3 负")
+        expect(runStats.matchups.first?.wins == 5 && runStats.matchups.first?.losses == 3)
+
+        // 竞技场套牌快照持久化往返
+        let deck = ArenaDeckRecord(
+            deckID: "9611377314", name: "猎人卡组", heroClassRaw: "HUNTER", code: "AAEC",
+            cards: [DeckCardEntry(cardID: "CORE_EX1_008", count: 2), DeckCardEntry(cardID: "CORE_CS2_029", count: 1)],
+            savedAt: Date(timeIntervalSince1970: 1_700_000_000)
+        )
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("ember-arena-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        ArenaDeckStore.save(["9611377314": deck], to: tmp)
+        let loaded = ArenaDeckStore.load(from: tmp)
+        expect(loaded["9611377314"] == deck, "竞技场套牌保存 / 读取往返一致（含牌表与卡组代码）")
+        expect(loaded["missing"] == nil)
+        expect(ArenaDeckStore.load(from: tmp.appendingPathExtension("missing")).isEmpty, "文件不存在时返回空")
     }
 
     /// 动态「上一张…牌」关联：费用、类型、亡语、另一职业、对手和紧邻上一张。

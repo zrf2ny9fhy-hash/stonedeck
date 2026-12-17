@@ -8,12 +8,15 @@ enum DeckDetailTarget: Identifiable {
     case collection(CollectionDeck)
     /// 只来自历史战绩的卡组（本机没有卡表）：仍可看总胜率与对阵各职业胜率。
     case history(name: String, key: String?, heroClass: HeroClass)
+    /// 竞技场单轮：竞技场套牌牌表（若已记录）+ 本轮对阵全职业胜率 + 本轮详细对局记录。
+    case arenaRun(ArenaRun)
 
     var id: String {
         switch self {
         case .imported(let deck): return "imported-\(deck.id.uuidString)"
         case .collection(let deck): return "collection-\(deck.id)"
         case .history(let name, let key, let cls): return "history-\(key ?? name)-\(cls.rawValue)"
+        case .arenaRun(let run): return "arena-\(run.id)"
         }
     }
 }
@@ -36,8 +39,30 @@ struct DeckDetailView: View {
         self._selectedCardID = State(initialValue: initialSelectedCardID)
     }
 
+    /// 竞技场单轮目标（非竞技场为 nil）。
+    private var arenaRun: ArenaRun? {
+        if case .arenaRun(let run) = target { return run }
+        return nil
+    }
+    private var isArenaDetail: Bool { arenaRun != nil }
+
+    /// 这一轮是否记录到了竞技场牌表（旧记录可能没有）。
+    private var arenaDeckRecord: ArenaDeckRecord? {
+        guard let run = arenaRun else { return nil }
+        return model.arenaDeckRecord(for: run)
+    }
+    private var hasArenaCards: Bool {
+        guard let record = arenaDeckRecord else { return false }
+        return !record.cards.isEmpty
+    }
+    private var arenaRecords: [MatchRecord] {
+        guard let run = arenaRun else { return [] }
+        return model.arenaRunMatches(run)
+    }
+
     private var isHistoryOnly: Bool {
         if case .history = target { return true }
+        if isArenaDetail { return !hasArenaCards }
         return false
     }
 
@@ -47,6 +72,9 @@ struct DeckDetailView: View {
         case .collection(let deck): return deck.asDeck()
         case .history(let name, _, let heroClass):
             return Deck(name: name, heroClass: heroClass == .neutral ? nil : heroClass, cards: [])
+        case .arenaRun(let run):
+            if let deck = model.arenaRunDeck(run) { return deck }
+            return Deck(name: run.deckName, heroClass: run.heroClass == .neutral ? nil : run.heroClass, cards: [], format: "竞技场")
         }
     }
 
@@ -64,6 +92,8 @@ struct DeckDetailView: View {
         case .collection(let deck): return model.winStats(forCollectionDeck: deck)
         case .history(let name, let key, let heroClass):
             return model.winStatsForHistoryDeck(name: name, key: key, heroClass: heroClass)
+        case .arenaRun(let run):
+            return model.arenaRunStats(run)
         }
     }
 
@@ -78,7 +108,8 @@ struct DeckDetailView: View {
     }
 
     private var bracketContext: String? {
-        model.historyRankFilter.map { "\($0.title)" }
+        if isArenaDetail { return nil }
+        return model.historyRankFilter.map { "\($0.title)" }
     }
 
     // MARK: - D3 卡组版本合并
@@ -88,6 +119,7 @@ struct DeckDetailView: View {
         case .imported(let deck): return model.deckKey(for: deck)
         case .collection(let deck): return model.deckKey(forCollectionDeck: deck)
         case .history(let name, let key, _): return key ?? "history:\(name)"
+        case .arenaRun(let run): return run.deckKey ?? "arena:\(run.id)"
         }
     }
 
@@ -131,6 +163,7 @@ struct DeckDetailView: View {
             if deck.historyKey?.hasPrefix("learned:") == true { return "自动学习" }
             return "导入卡组"
         case .history: return "历史战绩"
+        case .arenaRun: return "竞技场单轮"
         }
     }
 
@@ -138,6 +171,7 @@ struct DeckDetailView: View {
         let f = (displayDeck.format ?? "").lowercased()
         if f.contains("标准") || f.contains("standard") { return .standard }
         if f.contains("狂野") || f.contains("wild") { return .wild }
+        if f.contains("竞技场") || f.contains("arena") { return .arena }
         if f.contains("经典") || f.contains("classic") { return .classic }
         if f.contains("幻变") || f.contains("twist") { return .twist }
         return .unknown
@@ -154,9 +188,20 @@ struct DeckDetailView: View {
             VStack(spacing: 10) {
                 header
                 codeBar
-                if !isHistoryOnly { variantBar }
+                if !isHistoryOnly && !isArenaDetail { variantBar }
                 Divider().overlay(Color.white.opacity(0.07))
-                if isHistoryOnly {
+                if isArenaDetail, let run = arenaRun {
+                    if hasArenaCards {
+                        HStack(alignment: .top, spacing: 12) {
+                            deckList
+                            arenaSidePanel(run)
+                        }
+                        .frame(maxHeight: .infinity)
+                    } else {
+                        arenaNoDeckPanel(run)
+                            .frame(maxHeight: .infinity)
+                    }
+                } else if isHistoryOnly {
                     historyMatchupsPanel
                         .frame(maxHeight: .infinity)
                 } else {
@@ -198,17 +243,28 @@ struct DeckDetailView: View {
                         MiniChip(text: fmt, tint: Color(hex: 0x62B8FF))
                     }
                 }
-                Text(isHistoryOnly
-                     ? "\(displayDeck.heroClass?.displayName ?? "未知职业") · 历史战绩卡组 · \(bracketContext.map { "段位：\($0)" } ?? "全部段位")"
-                     : "\(displayDeck.heroClass?.displayName ?? "未知职业") · \(displayDeck.totalCards) 张 · 点击卡牌查看详情\(bracketContext.map { " · 段位：\($0)" } ?? "")")
+                Text(headerSubtitle)
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(Palette.textSecondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.72)
                 DeckRuneStrip(requirement: displayDeck.runeRequirement())
             }
             Spacer(minLength: 12)
             winRateCard
         }
+    }
+
+    private var headerSubtitle: String {
+        if let run = arenaRun {
+            let hero = displayDeck.heroClass?.displayName ?? run.heroClass.displayName
+            let deckPart = hasArenaCards ? "\(displayDeck.totalCards) 张（已记录牌表）" : "未记录牌表"
+            let span = "\(formatDateTime(run.startedAt)) ~ \(formatDateTime(run.endedAt))"
+            return "\(hero) · 竞技场 · 本轮 \(run.recordText) · \(deckPart) · \(span)"
+        }
+        return isHistoryOnly
+            ? "\(displayDeck.heroClass?.displayName ?? "未知职业") · 历史战绩卡组 · \(bracketContext.map { "段位：\($0)" } ?? "全部段位")"
+            : "\(displayDeck.heroClass?.displayName ?? "未知职业") · \(displayDeck.totalCards) 张 · 点击卡牌查看详情\(bracketContext.map { " · 段位：\($0)" } ?? "")"
     }
 
     private var winRateCard: some View {
@@ -218,7 +274,7 @@ struct DeckDetailView: View {
                     Text(stats.winRateText)
                         .font(.system(size: 30, weight: .heavy, design: .rounded))
                         .foregroundStyle(winTint)
-                    Text("本副卡组累计胜率\(bracketContext.map { " · \($0)" } ?? "")")
+                    Text(isArenaDetail ? "本轮竞技场胜率" : "本副卡组累计胜率\(bracketContext.map { " · \($0)" } ?? "")")
                         .font(.system(size: 9.5, weight: .semibold))
                         .foregroundStyle(Palette.textTertiary)
                 }
@@ -444,7 +500,7 @@ struct DeckDetailView: View {
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                Text(isHistoryOnly ? "该卡组来自历史战绩，本机没有卡表，无法生成卡组代码" : "有未识别的卡牌，暂时无法生成完整卡组代码")
+                Text(isArenaDetail ? "这一轮没有记录到套牌牌表（之后的竞技场对局会自动保存 30 张牌表）" : (isHistoryOnly ? "该卡组来自历史战绩，本机没有卡表，无法生成卡组代码" : "有未识别的卡牌，暂时无法生成完整卡组代码"))
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.textTertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -521,6 +577,223 @@ struct DeckDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    // MARK: - Arena run detail（套牌牌表 + 本轮对阵胜率 + 本轮详细对局）
+
+    /// 有牌表时：右侧栏（宽 330）= 对阵全职业胜率（紧凑两列）+ 本轮对局记录（可滚动）。
+    private func arenaSidePanel(_ run: ArenaRun) -> some View {
+        ScrollView(.vertical, showsIndicators: true) {
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Text("对阵全职业胜率")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(Palette.textPrimary)
+                        Text("本轮 \(stats.games) 场 · \(recordText)")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(Palette.textTertiary)
+                        Spacer(minLength: 0)
+                    }
+                    LazyVGrid(columns: [
+                        GridItem(.flexible(), spacing: 5),
+                        GridItem(.flexible(), spacing: 5),
+                    ], alignment: .leading, spacing: 4) {
+                        ForEach(allMatchups, id: \.heroClass) { matchup in
+                            arenaCompactMatchupRow(matchup)
+                        }
+                    }
+                }
+                Divider().overlay(Color.white.opacity(0.07))
+                arenaMatchesSection(run)
+            }
+            .padding(10)
+        }
+        .frame(width: 330)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x101825)))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color(hex: 0x25334A), lineWidth: 1)
+        )
+    }
+
+    /// 紧凑单行对阵格（侧栏两列布局用）。
+    private func arenaCompactMatchupRow(_ matchup: ClassMatchup) -> some View {
+        HStack(spacing: 4) {
+            ClassBadge(heroClass: matchup.heroClass, size: 15)
+            Text(matchup.heroClass.displayName)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(matchup.games > 0 ? Palette.textPrimary : Palette.textTertiary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.70)
+            Spacer(minLength: 2)
+            Text(matchup.games > 0 ? "\(matchup.wins)-\(matchup.losses)" : "—")
+                .font(.system(size: 9, weight: .medium, design: .rounded))
+                .foregroundStyle(Palette.textTertiary)
+            Text(matchup.winRateText)
+                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                .foregroundStyle(matchup.decisiveGames > 0 ? Palette.textPrimary : Palette.textTertiary)
+                .frame(width: 38, alignment: .trailing)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: 0x172132)))
+        .overlay(
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .strokeBorder(Color(hex: 0x25334A), lineWidth: 1)
+        )
+    }
+
+    /// 没有记录到牌表时：整宽展示「未记录牌表」说明 + 对阵全职业胜率 + 本轮对局记录。
+    private func arenaNoDeckPanel(_ run: ArenaRun) -> some View {
+        ScrollView(.vertical, showsIndicators: true) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Palette.gold)
+                    Text("这一轮没有记录到套牌牌表（从 v1.20 起，竞技场开局 / 选牌完成会自动保存 30 张牌表）；以下为本轮的对阵胜率与对局记录。")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.gold.opacity(0.08)))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Palette.gold.opacity(0.25), lineWidth: 1))
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Text("对阵全职业胜率")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(Palette.textPrimary)
+                        Text("本轮 \(stats.games) 场 · \(recordText)")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(Palette.textTertiary)
+                        Spacer(minLength: 0)
+                    }
+                    LazyVGrid(columns: [
+                        GridItem(.flexible(), spacing: 8),
+                        GridItem(.flexible(), spacing: 8),
+                    ], alignment: .leading, spacing: 6) {
+                        ForEach(allMatchups, id: \.heroClass) { matchup in
+                            matchupRow(matchup)
+                        }
+                    }
+                }
+                Divider().overlay(Color.white.opacity(0.07))
+                arenaMatchesSection(run)
+            }
+            .padding(12)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x101825)))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color(hex: 0x25334A), lineWidth: 1)
+        )
+    }
+
+    private func arenaMatchesSection(_ run: ArenaRun) -> some View {
+        let records = arenaRecords
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text("对局记录")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundStyle(Palette.textPrimary)
+                Text("本轮 \(records.count) 场 · \(run.recordText)")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(Palette.textTertiary)
+                Spacer(minLength: 0)
+            }
+            if records.isEmpty {
+                Text("这一轮还没有可显示的对局记录。")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Palette.textTertiary)
+                    .padding(.vertical, 4)
+            } else {
+                VStack(spacing: 4) {
+                    ForEach(records) { record in
+                        arenaMatchRow(record)
+                    }
+                }
+            }
+        }
+    }
+
+    private func arenaMatchRow(_ record: MatchRecord) -> some View {
+        let start = record.startedAt ?? record.date
+        let tint: Color = record.result == .win ? Palette.green : (record.result == .loss ? Palette.gold : Palette.textTertiary)
+        let durationText: String? = {
+            guard let s = record.startedAt, let e = record.endedAt else { return nil }
+            let sec = Int(e.timeIntervalSince(s).rounded())
+            guard sec >= 60 else { return nil }
+            return "\(sec / 60)分\(String(format: "%02d", sec % 60))秒"
+        }()
+        let turnOrder: String? = record.localIsFirst.map { $0 ? "先手" : "后手" }
+        let detailParts: [String] = [
+            formatDateTime(start),
+            "\(record.roundCount) 回合",
+            turnOrder,
+            durationText,
+        ].compactMap { $0 }
+        let replay = model.replays.first { $0.id == record.gameID }
+        return HStack(alignment: .top, spacing: 7) {
+            Text(record.resultText)
+                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                .foregroundStyle(tint)
+                .frame(width: 22, height: 20)
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(tint.opacity(0.14)))
+            ClassBadge(heroClass: record.opponentClass, size: 20)
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text("对阵 \(record.opponentClass.displayName)")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Palette.textPrimary)
+                    .lineLimit(1)
+                Text(detailParts.joined(separator: " · "))
+                    .font(.system(size: 9.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(Palette.textTertiary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                if let opponent = record.opponentIDText {
+                    Text("对手：\(opponent)")
+                        .font(.system(size: 9))
+                        .foregroundStyle(Palette.textTertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            Spacer(minLength: 2)
+            if let replay {
+                Button {
+                    ReplayDetailWindowManager.shared.show(replay: replay)
+                } label: {
+                    HStack(spacing: 2) {
+                        Image(systemName: "play.circle.fill")
+                        Text("回放")
+                    }
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(Palette.accentSoft)
+                    .padding(.horizontal, 6)
+                    .frame(height: 20)
+                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.accent.opacity(0.16)))
+                    .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Palette.accent.opacity(0.30), lineWidth: 0.7))
+                }
+                .buttonStyle(.plain)
+                .help("打开这一局的逐回合回放（仅含可见信息，本机存储）")
+            }
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x172132)))
+        .overlay(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .strokeBorder(Color(hex: 0x25334A), lineWidth: 1)
+        )
     }
 
     // MARK: - History-only: all-class matchups

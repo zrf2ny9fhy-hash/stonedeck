@@ -41,7 +41,7 @@ struct DashboardView: View {
                                 PlaystyleProfileCard(model: model)
                             }
                             if model.history.contains(where: { $0.playMode == .arena }) {
-                                ArenaRunsCard(model: model)
+                                ArenaRunsCard(model: model, openDeckDetail: { openDeckDetail($0) })
                             }
                             HistoryCard(model: model)
                         }
@@ -1480,6 +1480,7 @@ struct PlaystyleProfileCard: View {
 
 struct ArenaRunsCard: View {
     @ObservedObject var model: AppModel
+    let openDeckDetail: (DeckDetailTarget) -> Void
 
     private var runs: [ArenaRun] {
         ArenaRunBuilder.build(from: model.history)
@@ -1496,40 +1497,94 @@ struct ArenaRunsCard: View {
             }
         ) {
             VStack(alignment: .leading, spacing: 7) {
-                Text("每轮按竞技场套牌分组；3 负或 12 胜后开始下一轮。记录为本地推断，不冒充官方 run ID。")
+                Text("每轮按竞技场套牌分组；3 负或 12 胜后开始下一轮。点任意一轮打开本轮详情：套牌牌表、对阵全职业胜率与详细对局记录。记录为本地推断，不冒充官方 run ID。")
                     .font(.system(size: 10))
                     .foregroundStyle(Palette.textTertiary)
                     .lineSpacing(1)
                 ForEach(runs.prefix(8)) { run in
-                    HStack(spacing: 8) {
-                        ClassBadge(heroClass: run.heroClass, size: 22)
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 5) {
-                                Text("\(run.heroClass.displayName)（\(run.recordText)）")
-                                    .font(.system(size: 12.5, weight: .bold))
-                                    .foregroundStyle(Palette.textPrimary)
-                                Text(run.isClosed ? "已结束" : "当前")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(run.isClosed ? Palette.textTertiary : Palette.green)
-                                    .padding(.horizontal, 4)
-                                    .frame(height: 15)
-                                    .background(RoundedRectangle(cornerRadius: 3).fill((run.isClosed ? Palette.textTertiary : Palette.green).opacity(0.12)))
-                                Spacer(minLength: 0)
-                            }
-                            Text("\(run.deckName) · 胜率 \(run.winRateText) · \(formatDateTime(run.endedAt))")
-                                .font(.system(size: 10))
-                                .foregroundStyle(Palette.textSecondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.72)
-                        }
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 5)
-                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x161F2E)))
-                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x243046), lineWidth: 1))
+                    arenaRunRow(run)
                 }
             }
         }
+    }
+
+    private func arenaRunRow(_ run: ArenaRun) -> some View {
+        let matches = ArenaRunBuilder.records(in: run, from: model.history)
+        let stats = DeckWinStats.summarize(records: matches, deckName: run.deckName)
+        let hasDeck = model.arenaDeckRecord(for: run) != nil
+        let matchupText: String = {
+            let parts = stats.matchups.map { "\($0.heroClass.displayName) \($0.wins)-\($0.losses)" }
+            return parts.isEmpty ? "本轮暂无对阵记录" : "对阵：" + parts.joined(separator: " · ")
+        }()
+        return Button {
+            openDeckDetail(model.deckDetailTarget(for: run))
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    ClassBadge(heroClass: run.heroClass, size: 22)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 5) {
+                            Text("\(run.heroClass.displayName)（\(run.recordText)）")
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(Palette.textPrimary)
+                            Text(run.isClosed ? "已结束" : "当前")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(run.isClosed ? Palette.textTertiary : Palette.green)
+                                .padding(.horizontal, 4)
+                                .frame(height: 15)
+                                .background(RoundedRectangle(cornerRadius: 3).fill((run.isClosed ? Palette.textTertiary : Palette.green).opacity(0.12)))
+                            Spacer(minLength: 0)
+                        }
+                        Text("\(run.deckName) · 胜率 \(run.winRateText) · \(formatDateTime(run.endedAt))")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Palette.textSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.72)
+                    }
+                    Spacer(minLength: 4)
+                    HStack(spacing: 2) {
+                        Text("套牌详情")
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 7.5, weight: .bold))
+                    }
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(Palette.accentSoft)
+                    .padding(.horizontal, 6)
+                    .frame(height: 20)
+                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.accent.opacity(0.16)))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .strokeBorder(Palette.accent.opacity(0.30), lineWidth: 0.7)
+                    )
+                    .fixedSize()
+                }
+                HStack(spacing: 4) {
+                    Image(systemName: "person.2.fill")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(Palette.textTertiary)
+                    Text(matchupText)
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(Palette.textTertiary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.70)
+                    Spacer(minLength: 0)
+                }
+                Text(hasDeck
+                     ? "已记录牌表 \(model.arenaDeckRecord(for: run)?.cards.reduce(0) { $0 + $1.count } ?? 0) 张 · 本轮 \(matches.count) 场对局记录"
+                     : "未记录牌表 · 本轮 \(matches.count) 场对局记录（点开可看对阵胜率与逐场明细）")
+                    .font(.system(size: 9))
+                    .foregroundStyle(Palette.textTertiary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x161F2E)))
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x243046), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .help("打开本轮竞技场详情：套牌牌表、对阵全职业胜率、逐场对局记录")
     }
 }
 
