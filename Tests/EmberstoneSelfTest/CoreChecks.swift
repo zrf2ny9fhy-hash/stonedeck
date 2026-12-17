@@ -380,6 +380,26 @@ enum CoreChecks {
         }
     }
 
+    /// 12 个职业的炉石官方徽记资源（含中立）随包存在，且都是 128×128 PNG。
+    static func classIconArtworkIsBundled() throws {
+        let expected = Set(HeroClass.allCases.map { ClassIconArtwork.resourceName(for: $0) })
+        expect(expected.count == 12)
+        expect(expected.contains("class_demonhunter") && expected.contains("class_deathknight"))
+        for heroClass in HeroClass.allCases {
+            guard let url = ClassIconArtwork.url(for: heroClass) else {
+                fail("缺少职业图标资源：\(heroClass.rawValue)")
+                continue
+            }
+            let data = try Data(contentsOf: url)
+            expect(data.prefix(8) == Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
+            expect(data.count > 5_000)
+            guard data.count >= 24 else { continue }
+            let width = data[16..<20].reduce(0) { ($0 << 8) | Int($1) }
+            let height = data[20..<24].reduce(0) { ($0 << 8) | Int($1) }
+            expect(width == 128 && height == 128)
+        }
+    }
+
     static func decksLogParserReadsCollectionAndStartedDeck() throws {
         // 真实卡组代码：狂野暗牧 / 标准德鲁伊
         let code = "AAEBAZ/HAgKRvAK79wMOoQSRD+mwA7q2A9fOA633A42BBN2kBZWqBcSoBvyoBte6BtXBBtzzBgAA"

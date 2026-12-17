@@ -22,6 +22,18 @@ let package = Package(
                 .copy("Resources/rune_blood.png"),
                 .copy("Resources/rune_frost.png"),
                 .copy("Resources/rune_unholy.png"),
+                .copy("Resources/class_warrior.png"),
+                .copy("Resources/class_shaman.png"),
+                .copy("Resources/class_rogue.png"),
+                .copy("Resources/class_paladin.png"),
+                .copy("Resources/class_hunter.png"),
+                .copy("Resources/class_druid.png"),
+                .copy("Resources/class_warlock.png"),
+                .copy("Resources/class_mage.png"),
+                .copy("Resources/class_priest.png"),
+                .copy("Resources/class_demonhunter.png"),
+                .copy("Resources/class_deathknight.png"),
+                .copy("Resources/class_neutral.png"),
             ]
         ),
         .executableTarget(

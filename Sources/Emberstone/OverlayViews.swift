@@ -1186,6 +1186,8 @@ struct ClassBadge: View {
     let heroClass: HeroClass
     var size: CGFloat = 24
 
+    private var icon: NSImage? { ClassBadgeIconCache.image(for: heroClass) }
+
     private var glyphColor: Color {
         switch heroClass {
         case .warrior, .rogue, .warlock, .demonHunter:
@@ -1197,20 +1199,48 @@ struct ClassBadge: View {
 
     var body: some View {
         ZStack {
-            Circle()
-                .fill(
-                    LinearGradient(
-                        colors: [heroClass.color.opacity(0.98), heroClass.color.opacity(0.62)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
+            Circle().fill(Color(hex: 0x0B111D))
+            if let icon {
+                Image(nsImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .clipShape(Circle())
+            } else {
+                // 资源缺失时才回退单字，正常界面显示炉石职业徽记。
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: [heroClass.color.opacity(0.98), heroClass.color.opacity(0.62)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
                     )
-                )
-            Text(heroClass.glyph)
-                .font(.system(size: size * 0.5, weight: .heavy))
-                .foregroundStyle(glyphColor)
+                Text(heroClass.glyph)
+                    .font(.system(size: size * 0.5, weight: .heavy))
+                    .foregroundStyle(glyphColor)
+            }
         }
         .frame(width: size, height: size)
-        .overlay(Circle().strokeBorder(Color.white.opacity(0.24), lineWidth: 0.8))
+        .clipShape(Circle())
+        .overlay(Circle().strokeBorder(heroClass.color.opacity(0.9), lineWidth: max(0.75, size * 0.05)))
+        .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5))
+        .accessibilityLabel(Text(heroClass.displayName))
+        .help(heroClass.displayName)
+    }
+}
+
+/// 职业徽记按 heroClass 缓存，避免列表/悬浮窗反复从磁盘读 12 个小 PNG。
+private enum ClassBadgeIconCache {
+    private static let cache = NSCache<NSString, NSImage>()
+
+    static func image(for heroClass: HeroClass) -> NSImage? {
+        let key = heroClass.rawValue as NSString
+        if let cached = cache.object(forKey: key) { return cached }
+        guard let url = ClassIconArtwork.url(for: heroClass),
+              let image = NSImage(contentsOf: url) else { return nil }
+        cache.setObject(image, forKey: key)
+        return image
     }
 }
 
