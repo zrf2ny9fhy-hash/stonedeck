@@ -1,5 +1,7 @@
 # stonedeck 对齐 Firestone 功能开发文档
 
+> **历史方案（v0.1，2026-12-16）**：本文件是早期任务拆分稿，已被 [Firestone对齐开发文档-v0.2.md](Firestone对齐开发文档-v0.2.md) 取代；当前实现、版本与验收状态以 v0.2 文档、README 和 GitHub Release 为准。
+
 > 版本：v0.1 · 2026-12-16
 > 适用代码：当前工作区（`Sources/EmberstoneCore` + `Sources/Emberstone`，Swift 6 语言模式 v5，macOS 14，SwiftPM）
 > 用途：把上一轮「功能差距清单」的每一项落成可执行的开发任务，包含数据模型、解析入口、UI 落点、验收标准与风险。
