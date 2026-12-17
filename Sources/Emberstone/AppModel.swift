@@ -250,6 +250,8 @@ final class AppModel: ObservableObject {
         }
     }
     @Published var history: [MatchRecord] = []
+    /// C21：本地保存的逐回合回放（最近在前）。
+    @Published var replays: [ReplayDocument] = []
     /// F3/A10：本机 choices 归档，供 D1 打法画像使用。
     @Published var choiceArchives: [ChoiceArchive] = []
     /// 控制台历史战绩与卡组胜率当前筛选的模式。
@@ -327,6 +329,7 @@ final class AppModel: ObservableObject {
     /// 日志直接解析出的快照（真实日志里牌库中的牌在抽到前没有 CardID）；
     /// 对外发布前会用已导入/检测到的卡组补全未知牌库，所以 `snapshot` 可能比它更完整。
     private var rawSnapshot: GameSnapshot?
+    private var replayRecorder = ReplayRecorder()
     private let monitor = LogMonitor()
     private let decksMonitor = LogMonitor(kind: .decks)
     private let arenaMonitor = LogMonitor(kind: .arena)
@@ -537,6 +540,7 @@ final class AppModel: ObservableObject {
         let fallbackDeck = previewDeck ?? lastGameDeck ?? selectedCollectionDeck?.asDeck()
         let fallbackKind = previewDeckKind ?? lastStartedKind
         parser.reset()
+        replayRecorder.reset()
         clearHoveredGameCard()
         clearTrackerRowHover()
         clearRecentlyDrawnHandIDs()
@@ -1015,6 +1019,7 @@ final class AppModel: ObservableObject {
     private func handle(snapshot snap: GameSnapshot) {
         // 预取这一局会在悬浮窗里出现的卡牌配图（后台下载/读缓存，不阻塞解析与界面）
         CardArtStore.shared.prefetch(CardArtStore.cardIDs(in: snap))
+        if !isDemoRunning { replayRecorder.observe(snap) }
         // 真正进入对局后，竞技场菜单「没有套牌先隐藏」的抑制必须解除。
         if snap.phase != .ended, arenaScreenSuppression { arenaScreenSuppression = false }
         // 有对局内容后交给正常的对局显隐逻辑（结束后仍按结算条 25 秒后自动收起）。
@@ -1438,6 +1443,7 @@ final class AppModel: ObservableObject {
             collectionDecks = saved
         }
         loadChoiceArchives()
+        replays = ReplayStore.loadAll()
         cardDBInfo = CardDB.shared.info()
         if let raw = UserDefaults.standard.string(forKey: "activeDeckID"), let id = UUID(uuidString: raw),
            decks.contains(where: { $0.id == id }) {
@@ -1595,6 +1601,7 @@ final class AppModel: ObservableObject {
         let token = snap.gameCreatedToken
         let gameID = token.isEmpty ? fingerprint : "\(token)|\(fingerprint)"
         saveChoiceArchive(snapshot: snap, gameID: gameID)
+        saveReplay(snapshot: snap, gameID: gameID)
         if history.contains(where: { $0.gameID == gameID }) { return }
         // 旧版本没有 gameID 的历史记录：如果它就是这一局（日志回放），直接把 gameID 补上，
         // 不再新增一条；之后所有重启/回放都能按同一个 gameID 去重。
@@ -1633,6 +1640,25 @@ final class AppModel: ObservableObject {
             .sorted { $0.savedAt > $1.savedAt }
     }
 
+    /// C21：把当前回放录制器中的逐回合快照写到本地 replays/。
+    private func saveReplay(snapshot: GameSnapshot, gameID: String) {
+        guard !isDemoRunning,
+              let document = replayRecorder.document(
+                  gameID: gameID, snapshot: snapshot, deckName: deckTitle
+              ) else { return }
+        do {
+            try ReplayStore.save(document)
+            replays = ReplayStore.loadAll()
+        } catch {
+            // 回放是附加能力；磁盘错误不应影响战局记录。
+        }
+    }
+
+    func deleteReplay(_ id: String) {
+        ReplayStore.delete(id: id)
+        replays = ReplayStore.loadAll()
+    }
+
     /// 清理旧历史里同一局被日志回放多次写下的重复记录；保留最早一条。
     private func deduplicateHistory() {
         let original = history
@@ -1657,6 +1683,8 @@ final class AppModel: ObservableObject {
     func clearHistory() {
         history.removeAll()
         saveHistory()
+        ReplayStore.deleteAll()
+        replays.removeAll()
     }
 
     // MARK: - Learned decks（未导入卡组的自动学习）

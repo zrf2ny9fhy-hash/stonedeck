@@ -1120,6 +1120,53 @@ enum CoreChecks {
         expect(abs((recap?.at?.timeIntervalSince(start) ?? -1) - 5.5) < 0.01)
     }
 
+    /// C21：逐回合回放录制、JSONL 落盘/读取，以及可见字段完整性。
+    static func replayRecordingRoundTrip() throws {
+        let script = DemoScript.standard()
+        let parser = PowerLogParser()
+        var recorder = ReplayRecorder()
+        for step in script.steps {
+            parser.feed(step.lines)
+            if let snap = parser.snapshot() { recorder.observe(snap) }
+        }
+        guard let final = parser.snapshot(),
+              let document = recorder.document(gameID: "replay-test", snapshot: final, deckName: "回放测试") else {
+            fail("演示局应能录制回放")
+            return
+        }
+        expect(!document.frames.isEmpty)
+        expect(document.frames.last?.turn == final.turn)
+        expect(document.frames.last?.localBoard.count == final.localBoard.count)
+        expect(document.frames.last?.localHand.count == final.hand.count)
+        expect(document.frames.last?.opponentBoard.count == final.opponentBoard.count)
+
+        let before = recorder.frames.count
+        recorder.observe(final)
+        expect(recorder.frames.count == before, "同一玩家回合同一阶段应替换而不重复追加")
+
+        let data = try ReplayStore.encode(document)
+        guard let decoded = ReplayStore.decode(from: data) else {
+            fail("回放 JSONL 应能回读")
+            return
+        }
+        expect(decoded.id == document.id)
+        expect(decoded.frames == document.frames)
+        expect(decoded.frames.last?.local.handCount == final.local.handCount)
+        expect(ReplayStore.decode(from: Data("not jsonl".utf8)) == nil)
+
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("emberstone-replays-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try ReplayStore.save(document, in: tmp)
+        let loaded = ReplayStore.loadAll(in: tmp)
+        expect(loaded.count == 1 && loaded.first?.id == document.id)
+        expect(loaded.first?.frames == document.frames)
+        expect(ReplayStore.fileURL(for: document.id, in: tmp).pathExtension == "jsonl")
+        ReplayStore.deleteAll(in: tmp)
+        expect(ReplayStore.loadAll(in: tmp).isEmpty)
+    }
+
     /// D1：打法画像只统计本机历史/换牌归档，并正确区分缺失的先后手与胜负分母。
     static func playstyleProfileLearnsHistoryAndMulligan() {
         let base = Date(timeIntervalSince1970: 1_700_000_000)

@@ -28,6 +28,7 @@ let checks: [(String, () throws -> Void)] = [
     ("keyCardRecapFromDemoAndMerge", CoreChecks.keyCardRecapFromDemoAndMerge),
     ("keyCardCatalogOnlineUpdate", CoreChecks.keyCardCatalogOnlineUpdate),
     ("eventTimestampsAreRecorded", CoreChecks.eventTimestampsAreRecorded),
+    ("replayRecordingRoundTrip", CoreChecks.replayRecordingRoundTrip),
     ("playstyleProfileLearnsHistoryAndMulligan", CoreChecks.playstyleProfileLearnsHistoryAndMulligan),
     ("deathKnightRuneRequirements", CoreChecks.deathKnightRuneRequirements),
     ("arenaLogDraftTracking", CoreChecks.arenaLogDraftTracking),

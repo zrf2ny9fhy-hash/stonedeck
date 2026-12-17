@@ -29,6 +29,7 @@ struct DashboardView: View {
                             )
                             CollectionDecksCard(model: model, openDeckDetail: { deckDetailTarget = .collection($0) })
                             LearnedDecksCard(model: model)
+                            ReplaySessionsCard(model: model)
                         }
                         .frame(maxWidth: .infinity)
 
