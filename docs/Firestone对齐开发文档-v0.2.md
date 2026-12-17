@@ -1,6 +1,7 @@
-# stonedeck 对齐 Firestone 功能开发文档（v0.2）
+# stonedeck 对齐 Firestone 功能开发文档（v0.3）
 
-> 版本：v0.2 · 2026-12-17（进度更新）
+> 版本：v0.3 · 2026-12-17（进度更新 + 并入《学习我的打法》v0.3；文件名沿用 v0.2 以保持已有链接）
+> 本版并入：《stonedeck「学习我的打法」开发文档（v0.3）》全文，见篇末「附篇：打法学习 / D5–D6」。附篇保留原 §0–§14 编号，文内 § 引用均指附篇。
 > 适用基线：stonedeck **v1.12.0**（2026-12-17 自测 **62 组 / 4209 条断言通过**）
 > 代码范围：`Sources/EmberstoneCore`（解析与快照）+ `Sources/Emberstone`（App/UI）+ `Tests/EmberstoneSelfTest` + `scripts/` + `docs/`
 > 定位：面向 Firestone 功能对齐的可执行开发文档；已实现项在 §0.0、§0.3、§1.2 和各节标题中标注，未标注的 P1 及之后项目默认尚未实现。
@@ -14,6 +15,8 @@
 这不是“已对齐 Firestone 全部功能”的进度。当前版本可以替代 Firestone 的**局内基础记牌体验**，但不能替代它的环境统计、换牌/卡牌统计、竞技场/战棋、个人 profile、回放和成就收藏。
 
 **环境数据（v1.12.0）**：标准 / 狂野 / 竞技场各有独立系列池资源，进入 `CardDB.Info.formatPools`；启动时与每 6 小时自动检查，也可从控制台分别下载、校验并热替换三个文件，用户也可分别覆盖。衍生牌、相关牌、生成来源与奥秘候选都使用当前环境池；竞技场 37.2.2 禁选/职业例外/降频已建模。随机释放的永久全局法术也会记录 CREATOR 来源（如混乱触须 → 弃明投暗）。
+
+**打法学习专篇（v0.3 并入）**：新增 D5 打法学习（L0–L3）与 D6 教练/复盘（L4）的完整设计与执行路线；核心前提是补 L0 动作流（动作目标、攻击、英雄技能、决策时局面），换牌场景可先用既有 ChoiceRecord。详见篇末附篇。
 
 #### 已交付里程碑
 
@@ -59,6 +62,7 @@
 | 关联牌 / 协同 / 悬停 | ✅/◐ | 相关池、衍生牌、悬停联动、语义费用光环/共享词条；新版 C'Thun 关联修正；A14「上一张…牌」动态关联（宠物鹦鹉等） | 其余动态效果/未知生成牌（A14）、更多卡牌规则 |
 | 结算与发现 | ✅/◐ | A8 关键牌回顾（资源+自动补充+合并）；F3 ChoiceRecord 解析/落盘；A10 discoverRecords 与结算展示 | B17/B19 社区统计；更多关键牌资源运营 |
 | App 个人统计与牌组管理 | ◐ | 最近对局筛选、卡组累计胜率/详情/导入跟随；**D1 打法画像 MVP**（职业/先后手/节奏/换牌习惯） | D1 二期建议/特征落盘、D2 rank/赛季曲线、D3 组版本合并、C23 构建器 |
+| 打法学习 / 习惯检索 / 本机模型 / 教练（D5/D6） | ⏳ | D1 画像 MVP、F1 事件时间戳、F3 选择记录可复用 | L0 动作流、L1 画像二期、L2 习惯检索、L3 自训 MLP、L4 LLM 教练；详见附篇 |
 | 社区 meta / 换牌 / 卡牌统计 | ❌ | — | B13–B19、F5 rank 数据源、后端/opt-in |
 | Arena / Battlegrounds / Duels / Brawl | ◐/❌ | 模式识别（Brawl/BG 等）；竞技场菜单跟随；**C19.1 本地竞技场轮次战绩（胜/负/胜率）** | C19.0 选牌/奖励数据源、C19.2+ 选牌 overlay、B17 统计；C18/C20/B18 |
 | 回放 / 成就 / 收藏 / 通知 / Twitch | ❌ | — | C21/C22/C24/C25 |
@@ -69,6 +73,7 @@
 2. **P1.5**：A13 对手牌表导入、D3 卡组版本合并；D1 个人分析已有 v1.9.0 打法画像 MVP，剩余完整筛选/趋势/建议。
 3. **P2**：先做 F5 rank 数据源 spike；再做 B 组 opt-in 后端、B14/B15/B19；rank 可用后再 B13/B16。
 4. **P3/P4**：C19、C18 MVP、C20、C21、C23、C25；C18 战斗模拟器、C22 原生成就/完整收藏、C24 Twitch 单独立项。
+5. **D5 打法学习（新增附篇）**：先做 L0 动作流（P-A，真实日志验证）；随后 L1 画像二期、L2 习惯检索；L3 本机模型在换牌场景先行且须过评估门禁，L4 默认关闭。详见附篇 §11。
 
 > 每次发版后更新本节和 §0.3 的覆盖矩阵；不要把“已规划”写成“已实现”。
 
@@ -760,6 +765,14 @@ v0.1 的 B15 公式把“抽到后获胜”和“换牌后在手获胜”两个�
 - 本地历史/回放导出为 JSON/JSONL（用户主动），用于备份/排障；不默认上传。
 - 跨平台/移动端历史无法从本机日志恢复；不要承诺“全平台 profile”。
 
+### D5 打法学习（L0–L3）
+
+完整设计已并入篇末附篇：L0 动作流（动作目标/攻击/英雄技能/决策时局面）、L1 画像二期、L2 习惯检索、L3 本机候选打分 MLP（可选，换牌场景先行）。**先补 L0，再谈学习；无显著优于最强基线的证据不上线。**
+
+### D6 教练 / 复盘（L4，可选，默认关闭）
+
+赛事后复盘、周报、把统计讲成人话的 LLM 教练方案（默认关闭、仅赛后、只传脱敏摘要）见附篇 §8 与 §14。**不做局内实时最优出牌建议**（附篇 §9）。
+
 ---
 
 ## 6. C 组：模式与大模块（分阶段，别一口吃下）
@@ -859,6 +872,8 @@ Firestone 的战棋能力远不止“解析英雄/对手”，应拆开；**战�
 | P4 | C21 回放、C23 构建器、C25 通知/直播模式；C22/C24 研究/按需 | M–XL | 独立验收；不阻塞主线 |
 
 **不要在 P1/P2 之前开工**：C18 战斗模拟器、C22 原生成就/完整收藏、C20 Mercenaries、C24 Twitch Extension。它们的来源/维护成本远大于收益。
+
+> D5/D6 打法学习的分阶段路线（P-A 动作流 → P-B L1 → P-C L2 → P-D L3 → P-E L4 → P-F/P-G/P-H/P-I）见附篇 §11 与 §14。L0 是全部后续阶段的前提；L3/L4 为可选项，须先通过评估门禁。
 
 ---
 
@@ -1014,3 +1029,981 @@ Firestone 的战棋能力远不止“解析英雄/对手”，应拆开；**战�
 - 本文是**开发计划**，不是已实现清单；P0 审计中标注 ◐/❌ 的项仍需代码实现。
 - 本版没有改动应用代码；只增加/整理开发文档。后续每进入一个阶段，先更新对应状态与验收证据，再开工。
 - 对于 v0.1 中已正确的 A/B/C 详细设计（A1–A7、A11–A12 的原始细节、B13–B17 的基础验收），本文仍可配合阅读；本版重点补齐数据前置、指标口径、个人分析和缺失模块。
+
+---
+
+# 附篇：stonedeck「学习我的打法」开发文档（v0.3）
+
+> 本篇已并入本文件（原《docs/打法学习开发文档.md》v0.3 全文）；独立编号，文内 § 引用均指本篇。
+
+> 版本：v0.3 · 2026-12-17（v0.1 基础方案；v0.2 新增 **§7 自训候选打分 MLP**；**v0.3 新增 §14 训练与部署演进：本机自训 → 本机闭环 → 服务器化**）
+> 原写基线：stonedeck **v1.10.0**；并入时主文档基线：**v1.12.0**（2026-12-17，62 组 / 4209 条断言通过）
+> 代码范围：`Sources/EmberstoneCore`（解析/统计/建模）+ `Sources/Emberstone`（App/UI）+ `Tests/EmberstoneSelfTest` + `docs/` + `scripts/`（本机训练脚本）
+> 定位：回答「让软件学习我的打法，要不要调用模型、怎么做」，并给出可执行的分层实现方案。
+> 关系：本文是 v0.2 文档 **D1（个人战绩分析）的延伸**，新增编号 **D5（打法学习）** 与 **D6（教练/复盘）**；L0 数据层依赖 v0.2 的 **F1（逐事件时间戳）** 与 **F3（ChoiceRecord）**。
+> 状态约定：✅ 已实现 · ◐ 部分实现 · ❌ 未实现 · ⏳ 规划中（依赖前置 spike/决策）
+
+---
+
+> 并入说明（2026-12-17）：本附篇全文并入主文档，保留原《学习我的打法》专篇的独立编号（§0–§14）；本篇内的 `§N` 均指本附篇，不是上半篇的同名节。原文写于 v1.10.0 之后已落地 v1.11.0 A8 关键牌在线更新（手动）、v1.11.1 F1 事件级 `at`、v1.12.0 C21 逐回合回放 MVP。§3.2 的「无逐动作时间戳」因此部分收窄为「已有事件级 at；仍无动作目标、攻击/技能与决策时局面特征」，L0 仍需先补这些数据。
+
+## 0. 结论先说
+
+1. **绝大部分「学习打法」不需要调用大模型。** 个人画像、习惯统计、相似局面检索都是**确定性统计 + 检索**，在本机用纯 Swift 就能做完，也最安全。
+2. **只有两类事情需要模型：**
+   - 「预测你下一步会怎么打」这类**个性化预测** → 用**本机轻量模型**，不联网、不上传。**可以自己训**：PyTorch 训练 → coremltools 导出 → App 内 Core ML 离线推理，详见 **§7**。
+   - 「把统计结果讲成人话 / 赛后复盘 / 周报」→ 用 **LLM**，且**只在赛后、默认关闭、只传脱敏摘要**。
+3. **自己训神经网络是可行的，但只有「模仿你的选择」这一类目标适合。** MLP 足够（2~3 层、约 2 万参数即可）；「评估局面胜率」只能当辅助，「真正思考/最优解」需要模拟器 + 搜索，MLP 单独做不到（§7.1）。
+4. **不建议做「局内实时最优出牌建议」（网易盒子的 AI 推荐打法路线）。** 它需要规则引擎/模拟器 + 搜索 + 大量对局数据 + 后端算力，本项目不具备；同时存在合规与公平性风险。Firestone 的公开定位也是「不直接干预游戏操作」。
+5. **真正的瓶颈不是模型，是数据。** 当前解析器**没有记录动作目标、攻击、英雄技能、逐动作时间**，也没有「决策时的局面特征」。**先补 L0 动作流，再谈学习。** 唯一例外是**换牌场景**——`ChoiceRecord` 已经落盘候选与选择，第一版模型可以先行（§7.4）。
+6. **网易炉石盒子的「AI 推荐」与 Firestone 的「个人统计」在公开信息里都**不是**「训练一个模仿玩家的大模型」，而是**记录 → 统计 → 分片基准 → 检索/规则**。本项目应走同一条路，模型只作为 L2 检索覆盖不足时的补充。
+7. **「本机自训 → 持续优化 → 未来放服务器」这条路可行，且顺序正确**（详见 **§14**）。推荐形态是**服务器训练 + 客户端本地推理**：服务器只负责训练与下发模型，推理仍在本机离线完成，**不突破 §9 的产品边界**；**不做服务器在线推理**（延迟、隐私、合规、可用性全是负收益）。算力不是瓶颈——MLP 用单机 CPU 就能训；难点在**特征一致性**（优先把 Swift 特征代码做成可上服务器的 CLI）、**隐私契约**（opt-in + 字段白名单 + 可撤回）与**发布门禁**（影子模式 + 灰度 + 回滚）。**
+
+---
+
+## 1. 网易炉石盒子与 Firestone 的做法（公开信息）
+
+> 说明：盒子为闭源商业产品，以下为其**公开功能与更新公告**可见的行为，**内部算法不可考**，不能当作实现依据；Firestone 客户端开源（`Zero-to-Heroes/firestone`），但后端聚合与数据管线未开源。
+
+### 1.1 网易炉石盒子（PC 4.x，2026）
+
+| 能力 | 公开描述 | 对「学习打法」的启示 |
+| --- | --- | --- |
+| 记牌器 | 剩余卡牌、手牌/疲劳推算、抽牌概率、奥秘记录、**按回合回溯双方出牌序列** | 「出牌序列回溯」= 动作流的雏形，本项目需要更结构化 |
+| 胜率与战绩复盘 | 自动记录胜负、卡组、对阵职业，生成胜率趋势图 | 与本项目 D1 同类，属**纯统计** |
+| 环境大数据 | 按**流派 / 时段 / 段位**查胜率、对局数、上分速度；职业对抗、优劣对抗、**换卡建议**、类似卡组 | 「个人样本 vs 社区基准」分开展示；建议来自**分片统计**，不是模型 |
+| 竞技场助手 | 英雄选择推荐、卡牌 **AI 评分**、选牌与弃牌 AI 推荐；早期说明写「**根据玩家历史选择情况推荐最佳卡牌**」 | 「根据历史选择习惯推荐」= 本项目 L2 习惯检索可直接对标 |
+| 起手留牌 | 起手留牌大数据 / AI 起手推荐（公告曾预告传统模式上线） | 与 Firestone mulligan guide 同类：分片统计 + 基准差值 |
+| 酒馆战棋 | 随从池追踪、阵容胜率、升本节奏建议、**AI 打法推荐 + 站位参考**、胜率预测 | 实时策略建议需要**模拟/搜索 + 规则引擎**，成本极高 |
+| 战斗回放 | 图文记录对局过程，可回看复盘 | 复盘是「学习」的前提；本项目对应 C21 |
+| 对手战绩 | 对手赛季战绩、你与他的对局胜率、场次、最近 3 场 | 依赖**账号级历史**，本项目只能做本机 |
+| 关联卡牌 | 固定展示与当前卡牌关联的卡牌 | 本项目 A7/A11 已有 |
+
+**判断**：盒子的「AI」在公开信息里表现为**评分 / 推荐 / 站位参考**，本质是**规则 + 统计 + 搜索/评估**；没有证据表明它在局内用大模型做决策。它能做实时建议，是因为有**国服大数据 + 后端 + 专门团队维护规则**。
+
+### 1.2 Firestone
+
+| 能力 | 公开描述 | 启示 |
+| --- | --- | --- |
+| 个人统计 | 按卡组、对阵职业、先/后手、时间段（last patch / current season）、模式、段位筛选 | D1 二期的目标形态；全部**本地** |
+| 回放 | 全模式对局回放 | C21；也是动作流的消费者 |
+| Mulligan guide / Discover overlay | 社区数据，免费用户每日有限次数 | 依赖 **B 组后端**；口径见 v0.2 §4.3 |
+| 卡牌级 / archetype 分析 | 社区聚合 | 同上 |
+| 战棋战斗模拟 | 本地模拟 + 可选远程模拟 | 模拟器是独立大工程（C18.4） |
+| 定位 | 「提供信息提示，但不直接干预游戏操作」 | 本项目应保持同样边界 |
+
+**判断**：Firestone 的「学习」是**把你的对局变成可筛选的统计 + 回放**，再叠加**社区基准**；它**不做**局内出牌建议。
+
+### 1.3 三方对照结论
+
+| 维度 | 盒子 | Firestone | 本项目建议 |
+| --- | --- | --- | --- |
+| 个人战绩/画像 | 有 | 有（更细的筛选） | ✅ 已有 D1 MVP，继续做深 |
+| 动作级记录 | 出牌序列回溯 | 回放 | ❌ 需新建 **L0 动作流** |
+| 习惯/个性化推荐 | 竞技场按历史选择推荐 | 无 | ⏳ **L2 习惯检索**（差异化） |
+| 社区基准 | 环境大数据、换卡建议 | mulligan/discover/卡牌级 | ⏳ 依赖 B 组后端 |
+| 局内实时出牌建议 | 有（AI 推荐打法） | 无 | ❌ **不做** |
+| 自然语言复盘 | 未见公开 | 未见公开 | ⏳ **L4 LLM 教练**（可选） |
+
+---
+
+## 2. 「学习我的打法」的能力分层
+
+| 层 | 名称 | 做什么 | 需要模型吗 | 联网 | 优先级 |
+| --- | --- | --- | --- | --- | --- |
+| L0 | 动作流记录 | 把每一步动作、目标、时间、决策时局面写成结构化事件 | 否 | 否 | **P0，必做** |
+| L1 | 打法画像 | 节奏、交换/打脸、留牌、抉择、风险偏好等统计与趋势 | 否 | 否 | P1 |
+| L2 | 习惯检索 | 相似局面下「你过去怎么打、胜率如何」 | 否（检索 + 统计） | 否 | P2 |
+| L3 | 个性化预测 | 用本机小模型预测你的下一步选择（行为克隆）；**自训候选打分 MLP**，见 §7 | **是（本机 Core ML，PyTorch 训练）** | 否 | P3，可选 |
+| L4 | 教练/复盘 | 把统计与分歧点写成自然语言建议、周报 | **是（LLM）** | 云端需 opt-in / 本地可离线 | P4，可选 |
+| — | 实时最优出牌建议 | 局内告诉你「该怎么打」 | 需要模拟器 + 搜索 + 算力 | 通常需要 | **不做** |
+
+**原则**：上层全部依赖 L0 的数据质量；没有 L0，L1 只能是历史胜负层面的粗统计，L2/L3 无从谈起。
+
+---
+
+## 3. 现状盘点（v1.10.0）
+
+### 3.1 已有
+
+| 能力 | 位置 | 说明 |
+| --- | --- | --- |
+| 出牌事件 | `PowerLog.swift` `PlayEvent` | 手牌 → 战场/奥秘；含 `entityID / playerEntityID / turn / cost / cardID` |
+| 入场事件 | `SummonEvent` | 所有进入 PLAY 的随从/地标，区分 `fromHand` |
+| 抉择记录 | `ChoiceRecord` / `ChoiceArchive` | 换牌/发现/choose one/general；含 `options / chosen / turn / startedAt / resolvedAt`；落盘 `choices/<gameID>.json`（仅本地玩家） |
+| 对局上下文 | `MatchRecord` | 真实开局/结束时间、先后手、build、模式、deckKey、对手职业 |
+| 回合开始时间 | `GameLogState.turnStartedAtSeconds` | A9 计时器使用 |
+| 打法画像 MVP | `PlaystyleProfile.swift` + `PlaystyleProfileCard` | 总胜率、职业分布、先后手胜率、平均回合/时长、换牌保留率、最常保留牌 |
+| 关键牌回顾 | `KeyCardReview.swift` | A8 |
+| 竞技场选牌（v1.10.0 新增） | `ArenaLog.swift` / `ArenaRun.swift` | 只记录**已选中的牌**（`Client chooses:`）与牌组列表，**没有记录当次三选一的候选集** → 目前不能直接当候选打分模型的样本，需先补候选解析 |
+
+### 3.2 缺口（按对「学习打法」的影响排序）
+
+| # | 缺口 | 影响 |
+| --- | --- | --- |
+| 1 | **无动作目标**：解析器不处理区块行（`BLOCK_START BlockType=PLAY/ATTACK … Target=[…]` / `BLOCK_END`）。项目里只有 `SnapshotRenderer` 的演示脚本会生成 `BLOCK_START` / `BLOCK_END` 样例，且**不含 `Target=`** | 无法知道「打给了谁 / 谁打了谁」，交换 vs 打脸、解场习惯全部无法统计 |
+| 2 | **无攻击事件 / 英雄技能使用 / 武器攻击** | 节奏与资源使用画像缺失 |
+| 3 | **无逐动作时间戳**（只有回合开始） | 无法算思考时长、犹豫点、节奏（依赖 v0.2 F1 剩余部分） |
+| 4 | **无「决策时局面特征」** | 无法做相似局面检索，也无法构造训练样本 |
+| 5 | 无回合结束事件（可由 STEP/回合开始推断，需 spike） | 空过率、法力浪费率无法直接算 |
+| 6 | 隐藏信息规则未成文 | 对手未知手牌若被记录进特征，会造成「用对手看不到的信息训练」，必须明确只记**本地可见信息** |
+
+---
+
+## 4. L0：动作流（必做前置）
+
+### 4.1 目标
+
+把一局对局变成**可重放、可统计、可检索**的事件序列，落盘到本地，供 L1–L4 消费。与 `choices/` 平行，**默认只本地、不上传**。
+
+### 4.2 必须先做的 spike（不要跳过）
+
+用真实 `Power.log` 验证以下内容，并保留一份脱敏样本做回归：
+
+1. 现代 `GameState.DebugPrintPower()` 的区块行格式：`BLOCK_START` / `BLOCK_END`（项目 `SnapshotRenderer` 的演示脚本已用这套写法，但**没有 `Target=` 样例**）、`BlockType`（PLAY / ATTACK / POWER / TRIGGER / DEATHS / FATIGUE …）、`Entity=[...]`、`Target=[...]`、`EffectCardId`、`EffectIndex`。**`Target` 的真实写法必须用真实日志确认。**
+2. 旧 `PowerTaskList` 重放路径下同类信息是否存在、格式差异。
+3. 英雄技能使用、武器攻击、回合结束（`STEP` / `NEXT_STEP` 变化）在日志中的可靠信号。
+4. 目标实体在**目标死亡/变形**时的 ID 稳定性；`Target` 缺省（无目标法术）如何表示。
+5. 隐藏信息边界：对手未知手牌、未知牌库牌是否会出现可读 `cardId`（若出现，**不得**写入本地玩家视角的特征）。
+
+**退出条件**：能写出一份「动作行 → 结构化事件」的映射表，并明确哪些动作**无法**可靠识别（这些一律不猜）。
+
+### 4.3 数据模型（Core，纯值类型）
+
+```swift
+public enum ActionKind: String, Codable, Sendable {
+    case playCard        // 从手牌打出（含奥秘）
+    case attack          // 随从/武器/英雄攻击
+    case heroPower       // 英雄技能
+    case choice          // 换牌 / 发现 / choose one（与 ChoiceRecord 互链）
+    case turnEnd         // 结束回合
+    case other
+}
+
+public struct ActionEvent: Codable, Sendable {
+    public var schemaVersion: Int
+    public var gameID: String
+    public var seq: Int                 // 局内递增序号
+    public var turn: Int
+    public var at: Date?                // 绝对时间（F1）；缺失为 nil
+    public var kind: ActionKind
+    public var actorIsLocal: Bool
+    public var sourceEntityID: Int?
+    public var sourceCardID: String?
+    public var targetEntityIDs: [Int]
+    public var targetKinds: [String]    // hero / minion / weapon / location / none / unknown
+    public var cost: Int?
+    // 决策时局面（仅本地可见信息；无法确定就留 nil）
+    public var manaBefore: Int?
+    public var handCountBefore: Int?
+    public var boardCountBefore: Int?
+    public var localHeroHealthBefore: Int?
+    public var opponentHeroHealthBefore: Int?
+    public var deckCountBefore: Int?
+    public var note: String?            // 解析不确定时的说明
+}
+```
+
+```swift
+/// 供 L2/L3 使用的决策样本：一次「可选动作」+ 实际选择 + 后续结果。
+public struct DecisionSample: Codable, Sendable {
+    public var gameID: String
+    public var seq: Int
+    public var context: String          // mulligan / discover / chooseOne / turnPlay
+    public var features: [String: Double]   // 归一化后的数值特征，键名固定
+    public var candidateCardIDs: [String]
+    public var chosenCardIDs: [String]
+    public var result: String?          // win / loss / unknown（本局最终）
+    public var deckKey: String?
+    public var mode: String?
+    public var opponentClass: String?
+    public var localIsFirst: Bool?
+    public var build: String?
+}
+```
+
+**约定**：
+- 新字段三段式：`GameLogState`（原始事件）→ `GameSnapshot`（展示）→ 落盘/统计。
+- 事件**追加**写入，不改写历史；解析不确定时 `note` 写明原因，统计时按「未知」处理，**不猜**。
+- **隐藏信息**：特征只允许包含本地玩家**在游戏里看得到**的信息；对手未知手牌一律不写 cardID。
+
+### 4.4 落盘与体积
+
+- 路径：`actions/<gameID>.jsonl`（JSONL，便于追加与部分恢复），与 `choices/`、`history.json` 同级。
+- 信封首行写 `schemaVersion / gameID / build / mode / deckKey / localIsFirst / opponentClass`。
+- 体积预算：先量真实数据；目标单局 < 100KB（未压缩），必要时 gzip。
+- 保留策略：与历史条数联动（当前历史上限 80 局）；用户可清空；清空历史时同步删除动作流。
+- 迁移：旧版本没有 `actions/` 时画像降级为「仅历史 + choices」，UI 显示「部分指标不可用」，不显示 0。
+
+### 4.5 验收
+
+- 同一局重放两次，事件序列完全一致（幂等、去重）。
+- 真实对局中抽 3 局人工核对：出牌、目标、攻击、英雄技能、回合结束与游戏内一致。
+- 无法识别的动作在统计里显示 `—`，不产生数字。
+- 性能：>100MB 日志下解析吞吐与内存峰值不退化。
+
+---
+
+## 5. L1：打法画像二期（无模型）
+
+在现有 `PlaystyleProfile` 上扩展，**全部是确定性统计**。所有指标必须显示样本量，低于阈值显示 `—`。
+
+| 分组 | 指标 | 口径（先冻结再实现） | 样本阈值 |
+| --- | --- | --- | --- |
+| 节奏 | 平均回合用时、中位用时、最长思考点 | 动作时间戳差值；仅本机真实对局 | ≥10 局 |
+| 节奏 | 空过率 / 法力浪费率 | 回合结束时未用完的法力占比；英雄技能是否使用 | ≥10 局 |
+| 资源 | 平均手牌数、手牌上限时的处理 | 回合结束时的手牌数 | ≥10 局 |
+| 交换 | 打脸 / 解场 / 武器攻击占比 | `ActionEvent.kind == .attack` 的目标类型分布 | ≥30 次攻击 |
+| 交换 | 优势交换率 | 攻击后是否击杀、自身是否存活（需攻击前后状态） | ≥30 次攻击 |
+| 资源 | 英雄技能使用率、硬币使用时机 | 每回合是否使用；硬币在第几费用掉 | ≥10 局 |
+| 留牌 | 按对手职业 / 先后手的保留率 | `kept ÷ 发到起手`（分母只算起手） | 每分片 ≥10 局 |
+| 留牌 | 留牌后胜率（个人） | 「调度后仍在手」的局 → 胜负 | 每分片 ≥15 局 |
+| 抉择 | 发现/choose one 的选择分布 | `ChoiceRecord` 按来源卡分组 | 每来源 ≥5 次 |
+| 风险 | 平均卖血量、低血不下怪比例 | 回合结束时的英雄血量变化 | ≥10 局 |
+| 关键牌 | 打出回合分布 | A8 关键牌 + `playEvents` | 每牌 ≥5 次 |
+
+**UI**：Dashboard「打法画像」卡片扩展为「统计」页（分组的指标 + 趋势 + 样本量 + 时间窗筛选）。**不要**在悬浮面板堆指标；局内只保留已有计数器。
+
+**风险**：补丁/卡组变化会让历史统计失真 → 所有指标支持时间窗与 `deckKey` 筛选，跨 `build` 的样本默认降权或分开展示。
+
+---
+
+## 6. L2：习惯检索（无模型，差异化能力）
+
+### 6.1 做什么
+
+在**相似局面**下告诉你：「你过去 N 次里有 X 次这么选，胜率 Y%」。这是**描述你的习惯**，不是给最优解。
+
+| 场景 | 检索键 | 数据源 | 展示位置 |
+| --- | --- | --- | --- |
+| 换牌阶段 | 卡牌 ID + 对手职业 + 先后手 + 模式 | `choices/`（已有） | 我方面板换牌阶段行内提示 |
+| 发现 / choose one | 来源卡 + 候选卡 + 对手职业 + 回合 | `choices/`（已有） | 结算/发现展示区，赛后为主 |
+| 相似回合决策 | 回合、费用、手牌数、场面数、双方血量、牌库数、对手职业、模式、先后手 | `actions/`（L0） | 赛后复盘「关键分歧点」 |
+
+### 6.2 做法
+
+1. 特征归一化（费用/手牌/场面/血量按固定量纲缩放），按 `模式 + 我方职业 + 对手职业 + 先后手` 分片。
+2. 相似度：加权欧氏距离或余弦相似度；权重表写进代码常量并写测试，不在 UI 里调。
+3. 取 Top-K（K=10~20），统计各候选动作的**选择次数**与**后续胜率**。
+4. 阈值：命中样本 < 5 不显示；显示「N 次 / 时间窗 / build 范围」。
+5. 漂移处理：跨 `build` 或跨卡组版本的样本降权；超过 N 个补丁直接丢弃。
+6. 文案必须写「**相关非因果**」「样本量」，不得写成「你应该 X」。
+
+### 6.3 验收
+
+- 人工构造 3 组相似局面，检索结果与历史一致。
+- 样本不足时不出数字；不同 `deckKey` 不串样本。
+- 检索耗时 < 50ms（本地、纯内存索引）。
+
+---
+
+## 7. L3：本机轻量模型 —— 自己训一个「候选打分 MLP」（可选）
+
+> 本章回答一个具体问题：**能不能自己用深度学习（MLP 这类神经网络）训一个模型，用在「学习我的打法」上？**
+> 结论：**能，而且 MLP 恰好是最合适的第一版网络**；但只有「模仿你的选择」这一类目标适合单独用神经网络完成，另外两类目标不适合（见 §7.1）。
+
+### 7.1 先分清三种目标（只有一种适合自己训 MLP）
+
+| 目标 | 做法 | MLP 够不够 | 结论 |
+| --- | --- | --- | --- |
+| **A. 模仿你的选择**（行为克隆） | 输入「局面 + 候选动作」→ 预测你会选哪个 | **完全够**：小网络 + 候选打分即可 | ✅ 值得做，这就是「学习我的打法」 |
+| B. 评估局面好坏 / 预测胜率 | 局面 → 胜率标量 | 能做但很粗：胜负受大量非本步因素影响，标签噪声大 | ⚠️ 只能当辅助参考，容易误导；**不要用它替代统计胜率** |
+| C. 真正「思考」（搜索、规划、最优解） | 需要规则引擎/模拟器 + 搜索 + 海量自博弈 | **MLP 单独做不到** | ❌ 不做（与 §9 一致） |
+
+AlphaGo / AlphaStar 那类路线的前提是**有完整可用的模拟器 + 无限自博弈数据**。炉石的开源模拟器（fireplace / HearthSim 一类）存在，但卡牌规则与效果的持续维护成本极高，还需核实其当前维护状态——那已经不是「训个模型」，而是「做一个游戏引擎」（对应 v0.2 的 C18）。
+
+### 7.2 为什么「候选打分 + softmax」是正确的结构
+
+- 决策的本质是**在当时的合法候选里挑一个**，天然是「候选打分 + 候选集内 softmax」：只对真正可选的动作打分，**永远不会产生非法动作**。
+- 与数据量匹配：你自己只有几百到几千局，2~3 层、宽 128~256、约 5~20 万参数足够；更大的网络只会过拟合。
+- 输出可解释：概率可以读成「**你过去在类似局面下这么打的频率的平滑估计**」，而不是玄学评分。
+- 与 L2 检索互补：检索要求「有相似局面」，模型可以泛化到没见过的组合；反过来检索可解释、模型不可解释，所以两者要并列存在、互相兜底。
+
+### 7.3 前置条件（什么时候才值得做）
+
+1. **L2 覆盖率已量化**：先统计「相似局面命中率 / 覆盖率」，确认检索不够用再上模型。不要为了用模型而用模型。
+2. **候选集可还原**：训练样本必须有「当时的候选集合 + 你的实际选择」，且候选集与游戏内真实可选一致。**还原不确定的样本一律丢弃，不要硬标。**
+3. **样本量达标**（见 §7.8 门槛）：不够就停在 L2。
+4. **特征代码单一来源**：特征必须由 Swift 侧同一份代码导出（训练）与计算（推理），**不允许 Python 侧复刻一份**——否则训练/推理特征漂移，模型静默失效。
+
+### 7.4 分场景落地顺序（关键：换牌模型可以先行）
+
+| 场景 | 候选集来源 | 决策时局面 | 现在能不能做 |
+| --- | --- | --- | --- |
+| **换牌 mulligan** | `ChoiceRecord(kind: .mulligan).options` + `chosenEntityIDs`（已落盘 `choices/<gameID>.json`） | 极少（对手职业、先后手、卡组、模式） | ✅ **几乎现在就能做**：只需在归档时补齐 `opponentClass / localIsFirst / deckKey / build` |
+| **发现 discover / choose one** | `ChoiceRecord.options` | 需要**决策时局面快照**（当前未归档） | ◐ 需先加「抉择时局面」归档（属 L0 的 `DecisionSample`） |
+| **出牌 / 攻击 / 技能（turnPlay）** | 需 L0 `ActionEvent` + 合法动作集还原 | 需要完整局面 | ❌ 最后做，依赖 L0 全部完成 |
+| 竞技场选牌（三选一） | `ArenaLog` 目前只记**已选牌**，未记候选三张 | 需当前牌组 + 职业 | ❌ 需先补「候选集」解析（与盒子竞技场 AI 选牌同类场景） |
+
+**建议**：第一版模型只做 **换牌**（样本最干净、标签最明确、候选集最可靠），验证整条「导出 → 训练 → 评估 → Core ML → 上线」链路；跑通后再扩到发现，最后才是出牌。
+
+### 7.5 网络结构（逐层规格）
+
+**结构**：共享权重的候选打分器（pointwise scorer）+ 候选集内 masked softmax（listwise 目标）。
+
+```
+输入：ctx（局面，F_ctx 维） ┐
+      cand_i（候选 i，F_cand 维） ├─► 拼接 x_i（维度 D）─► MLP f(x_i) ─► score_i
+      inter_i（交互，F_inter 维）┘
+输出：scores[1..K] ─► mask 掉非法/填充位 ─► softmax ─► P(你选第 i 个)
+```
+
+| 层 | 规格 | 说明 |
+| --- | --- | --- |
+| 输入 | D ≈ 96（`F_ctx ≈ 40` + `F_cand ≈ 32` + `F_inter ≈ 10` + 可选 embedding） | 每个候选一条 D 维向量，共 K 条（**K 固定 12**：不足 pad；训练时候选数 > K 的样本直接丢弃，推理时返回 `nil` 不猜） |
+| 隐层 1 | `Linear(D → 128)` + ReLU + Dropout 0.2 | 可选 LayerNorm 提升稳定性 |
+| 隐层 2 | `Linear(128 → 64)` + ReLU + Dropout 0.1 | |
+| 输出 | `Linear(64 → 1)` | 每个候选一个标量分 |
+| 归一化 | masked softmax over K | 训练用 `CrossEntropyLoss(logits, label)`，**天然只在合法候选内归一化** |
+
+- 参数量约 **2 万**（`96×128+128 + 128×64+64 + 64+1 ≈ 20.7k`），Core ML 模型体积 < 1 MB，推理 < 5 ms。
+- **可选增强（不急）**：① `ctx` 先过一个小 MLP 得到 32 维 embedding，再与候选特征拼接（等价于让网络先「读局面」）；② cardID embedding（8~16 维）——**必须处理未见卡**（映射到 `<UNK>`，并保证属性特征仍在，否则新卡直接失效）；③ 换牌用 **per-card 二分类 head（sigmoid）**，发现/抉择用 **候选 softmax head**，两个 head 共享主干。
+- **不要**一开始就上 Transformer / 序列模型：样本量不支撑，收益不确定，Core ML 转换与调试成本更高。
+
+### 7.6 特征工程
+
+**原则**：用**卡牌属性**而不是纯 cardID one-hot，新卡和冷门卡才能泛化。
+
+**① 局面特征 `ctx`（约 40 维）**
+
+| 组 | 特征 |
+| --- | --- |
+| 回合/资源 | `turn/30`、`mana/10`、`manaLeft/10`、`handCount/10`、`deckCount/30`、`hasCoin` |
+| 英雄 | `localHeroHP/30`、`localArmor/10`、`oppHeroHP/30`、`oppArmor/10`、`fatigueSelf`、`fatigueOpp` |
+| 场面 | `boardCountSelf/7`、`boardCountOpp/7`、`boardAtkSumSelf/30`、`boardAtkSumOpp/30`、`boardHpSumSelf/30`、`boardHpSumOpp/30`、`oppTauntCount`、`selfWeaponDurability` |
+| 对手 | `oppHandCount/10`、`oppSecretsCount`、`oppHeroPowerUsed` |
+| 上下文 one-hot | `context`（mulligan / discover / chooseOne / turnPlay）、`mode`（标准/狂野/竞技场/乱斗）、`opponentClass`（11 类）、`localIsFirst` |
+| 派生 | `manaLeftAfterPlay`（每个候选不同，放 `inter`）、`isLateGame`（turn>10）、`isTopdeck`（handCount==0） |
+
+**② 候选特征 `cand_i`（约 32 维）**
+
+- 数值：`cost/10`、`attack/10`、`health/10`、`durability/10`、`textLength/100`
+- 类型 one-hot：随从 / 法术 / 武器 / 地标 / 英雄技能
+- 稀有度 one-hot：普通 / 稀有 / 史诗 / 传说
+- 种族 one-hot（常用 ~10 类，其余归 `other`）、法术派系 one-hot（~6 类）
+- 关键词多热（~20 个）：嘲讽、突袭、冲锋、圣盾、吸血、剧毒、风怒、战吼、亡语、沉默、冰冻、奥秘、发现、抽牌、护甲、治疗、AOE、增益、召唤、抉择
+- 标记：`isClassCard`、`isCoin`、`isForged`、`isElite`、`isToken`（衍生牌）
+
+**③ 交互特征 `inter_i`（约 10 维）**
+
+- `manaLeft - cost`（能否打出 / 剩余多少）、`cost <= mana`（全额打出）、`cost == mana`（正好用完）
+- `cost == oppMinionCost`（能否免费交换）、`candidateAtk >= oppMinionHP`（能否单吃）
+- `dupInHand`（手牌已有同名牌）、`copiesLeftInDeck`（**仅本地可见**的剩余张数）
+- `hasRelationWithPlayed`（与本局已打出牌有衍生/协同关系，来自 `CardRelations`）
+- `deckInclusionRate`（该牌在本卡组的携带率）
+
+**④ 标签泄漏红线（最容易踩的坑）**
+
+任何**由历史选择聚合出来的特征**（例如「这张牌的历史保留率」「L1 画像里的 keepRate」）必须在**训练集内部**用按局 K-fold / 留一法计算，**绝不能用全量统计**——否则模型会退化成查表，验证指标虚高，上线后崩掉。
+
+**⑤ 禁止特征（必须有单测断言）**
+
+对手未知手牌 / 未知牌库的 cardID、对手未揭示的奥秘、日志中的对手真实牌序、任何账号标识（BattleTag / GameAccountId / 对手名）。特征白名单以代码常量落盘，新增特征必须过审。
+
+### 7.7 样本构造
+
+- 统一走 `DecisionSample`（§4.3）：`context` + `features` + `candidateCardIDs` + `chosenCardIDs` + 对局上下文。
+- **换牌**是多选（留/换若干张）→ 拆成 **per-card 二分类**：`label = 该候选是否被留下`；训练时对每个候选独立 sigmoid，损失只在候选内计算。
+- **发现 / choose one** → **候选 softmax**，`label = 被选中的下标`。
+- **出牌（后期）**：只在**还原出的合法候选集**内 softmax；「空过 / 结束回合」只有在它确实是当时的一个选项时才作为候选。
+- **样本权重**：① 按局归一化（每局决策数差异大，避免长局主导）；② 时间衰减 `w = exp(-λ·Δdays)`（λ 取使 180 天权重 ≈ 0.5）。
+- **不确定样本丢弃**：`note != nil`、候选集缺 cardID、选项数异常（>K）的样本直接不用，并在报告里统计丢弃率（丢弃率 > 20% 说明 L0 解析质量不达标，先回去修解析）。
+
+### 7.8 样本量与数据划分
+
+- **样本量心里有数**：一局约 15~30 个决策点（换牌 + 每回合 1~3 步 + 发现/抉择）；100 局 ≈ 2~3 千条，1000 局 ≈ 2~3 万条。
+- **门槛**：MLP 起步建议 **≥ 1~2 万条**总体样本；单卡组微调 ≥ 几千条；单分片（对手职业 × 先后手）< 50 条不单独出结论。不足 → 停在 L2。
+- **划分按「局」不按样本**：`GroupKFold(groups = gameID)`，防止同局泄漏。
+- **必须做一次前向时间验证**：用旧数据训练、新数据验证（补丁、环境、你自己的水平都在变，随机切分会高估）。
+- **冷启动**：样本不足时用「全局模型 + 卡组 embedding」而不是每个卡组一个模型；或直接只显示 L2 检索结果。
+
+### 7.9 数据集导出（App 侧，Swift）
+
+新增显式入口，**默认关闭、不联网、需用户主动调用**：
+
+```
+stonedeck --export-decisions <out.jsonl> [--deck <deckKey>] [--since <date>]
+```
+
+- 每行一个**扁平训练行**（由 `DecisionSample` + `PlaystyleFeatures` 生成，不是原始日志）：
+
+```json
+{
+  "schemaVersion": 1, "featureVersion": 1, "build": "…", "gameID": "…", "date": "2026-12-17T12:00:00Z",
+  "context": "mulligan", "mode": "standard", "deckKey": "…", "opponentClass": "MAGE", "localIsFirst": true,
+  "candidateCardIDs": ["CARD_A", "CARD_B", "CARD_C"],
+  "candidateFeatures": [[0.1, 0.0, "…共 D 维"], [ … ], [ … ]],
+  "label": 1,
+  "weight": 0.82,
+  "note": null
+}
+```
+
+- `label`：发现/抉择为**被选中候选的下标**；换牌为 **per-card 0/1**（每个候选一行，或同一行多 label，训练脚本按 head 区分）。
+- `weight`：按局归一化 × 时间衰减后的样本权重（§7.7）。
+- `candidateFeatures` 的顺序与维度必须与 `PlaystyleFeatures.swift` 中的常量完全一致，**顺序即契约**；调整顺序必须提升 `featureVersion`。
+- 特征计算放在 Core 新文件 `PlaystyleFeatures.swift`，**训练与推理共用同一函数**。
+- 导出前自检：丢弃禁止字段、丢弃 `note != nil` 的样本、丢弃候选数 > K 的样本，打印**丢弃率**与各 context 样本量。
+- 落盘位置与 `choices/`、`actions/` 同级；清理历史时一并删除。
+
+### 7.10 训练（PyTorch + MPS，本机）
+
+环境：`python3 -m venv .venv && pip install torch coremltools scikit-learn`（Mac 用 MPS 加速，几万条样本几分钟内可训完）。
+
+```python
+# scripts/train_playstyle.py（骨架）
+import json, math, random, torch, torch.nn as nn
+from torch.utils.data import Dataset, DataLoader
+
+K, D = 12, 96          # 固定候选数与特征维度（与 PlaystyleFeatures.swift 对齐）
+FEATURE_VERSION = 1    # 与导出一致，不一致直接报错退出
+
+class DecisionDataset(Dataset):
+    def __init__(self, path):
+        self.rows = [json.loads(l) for l in open(path, encoding="utf-8")]
+    def __len__(self):
+        return len(self.rows)
+    def __getitem__(self, i):
+        r = self.rows[i]
+        cand = torch.zeros(K, D)
+        mask = torch.zeros(K, dtype=torch.bool)
+        for j, f in enumerate(r["candidateFeatures"][:K]):   # 每个候选 D 维
+            cand[j] = torch.tensor(f, dtype=torch.float32)
+            mask[j] = True
+        return cand, mask, int(r["label"]), float(r.get("weight", 1.0))
+
+class CandidateScorer(nn.Module):
+    def __init__(self, d=D, h1=128, h2=64):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(d, h1), nn.ReLU(), nn.Dropout(0.2),
+            nn.Linear(h1, h2), nn.ReLU(), nn.Dropout(0.1),
+            nn.Linear(h2, 1),
+        )
+    def forward(self, cand, mask):
+        s = self.net(cand).squeeze(-1)                # [B, K]
+        return s.masked_fill(~mask, -1e9)             # 非法/填充位不参与 softmax
+
+def main():
+    ds = DecisionDataset("decisions.jsonl")
+    groups = [r["gameID"] for r in ds.rows]          # 按局划分，禁止同局泄漏
+    # 简化示例：按 gameID 哈希切 train/val；正式版用 GroupKFold
+    idx = list(range(len(ds))); random.Random(0).shuffle(idx)
+    cut = int(len(idx) * 0.85)
+    train = torch.utils.data.Subset(ds, idx[:cut])
+    val = torch.utils.data.Subset(ds, idx[cut:])
+
+    dev = "mps" if torch.backends.mps.is_available() else "cpu"
+    model = CandidateScorer().to(dev)
+    opt = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-4)
+    lossf = nn.CrossEntropyLoss(reduction="none")
+
+    for epoch in range(30):
+        model.train()
+        for cand, mask, y, w in DataLoader(train, batch_size=64, shuffle=True):
+            cand, mask, y, w = cand.to(dev), mask.to(dev), y.to(dev), w.to(dev)
+            logits = model(cand, mask)
+            loss = (lossf(logits, y) * w).sum() / w.sum()
+            opt.zero_grad(); loss.backward(); opt.step()
+        # 验证：top-1 / top-3 / NLL，早停
+        ...
+    torch.save({"state_dict": model.state_dict(), "featureVersion": FEATURE_VERSION},
+               "playstyle.pt")
+```
+
+- 训练脚本**只读数值特征**，不碰卡牌语义；任何特征口径调整都改 Swift 侧并**提升 `featureVersion`**。
+- 训练产物（`.pt` / `.jsonl`）**不进 git**，加入 `.gitignore`。
+
+### 7.11 评估标准（不达标不上线）
+
+| 项 | 口径 |
+| --- | --- |
+| 划分 | `GroupKFold(groups=gameID)` + 一次前向时间 holdout（旧→新） |
+| 指标 | top-1 / top-3 命中率、候选集内平均排名、对数似然（NLL）、ECE 校准误差 |
+| 分场景 | 换牌 / 发现 / 抉择 / 出牌**分别**看，不看总体平均 |
+| 基线 | ① 均匀随机（1/K）② 多数类 / 最常选卡 ③ **L2 检索** ④ 「费用最高」启发式 |
+| 门槛 | top-1 ≥ 最强基线 + 8 个百分点（相对提升 ≥ 20%），且各 context 均不低于基线；ECE ≤ 0.08 |
+| 报告 | Top 混淆对、置信度分布、样本量随时间曲线、丢弃率 |
+
+**必须显式回答**：模型比 L2 检索好多少？好在哪里（覆盖稀疏局面？还是只是更平滑）？如果只是「差不多」，**不上线**，保持 L2。
+
+### 7.12 导出 Core ML
+
+```python
+# scripts/export_coreml.py（骨架）
+import torch, coremltools as ct
+from train_playstyle import CandidateScorer, K, D, FEATURE_VERSION
+
+model = CandidateScorer().eval()
+model.load_state_dict(torch.load("playstyle.pt")["state_dict"])
+
+class Wrapper(torch.nn.Module):
+    def __init__(self, m): super().__init__(); self.m = m
+    def forward(self, cand, mask): return self.m(cand, mask)
+
+example = (torch.zeros(1, K, D), torch.ones(1, K, dtype=torch.bool))
+traced = torch.jit.trace(Wrapper(model), example)
+mlmodel = ct.convert(
+    traced,
+    inputs=[ct.TensorType(name="cand", shape=(1, K, D)),
+            ct.TensorType(name="mask", shape=(1, K))],
+    outputs=[ct.TensorType(name="scores")],
+    convert_to="mlprogram",
+)
+mlmodel.short_description = f"stonedeck playstyle scorer v{FEATURE_VERSION}"
+mlmodel.save("PlaystyleScorer.mlmodel")
+```
+
+- 转换后**必须做数值一致性校验**：同一批样本对比 PyTorch 与 Core ML 输出，`max |Δ| < 1e-3`，否则不发布。
+- fp16 量化即可（模型 < 1 MB），无需 GPU。
+
+### 7.13 App 内接入（Swift / Core ML）
+
+新增 `Sources/EmberstoneCore/PlaystyleModel.swift`（或 App 侧薄封装）：
+
+```swift
+public struct PlaystylePrediction: Sendable {
+    public let cardID: String
+    public let probability: Double     // 「你过去这么打的频率」的平滑估计
+}
+
+public final class PlaystyleModel {
+    public let featureVersion: Int
+    private let model: MLModel
+
+    public init?(url: URL, expectedFeatureVersion: Int) { /* 版本不符返回 nil */ }
+
+    /// 候选集内 masked softmax；候选数超过 K 时返回 nil（不猜）。
+    public func predict(candidates: [[Double]], context: PlaystyleContext) -> [PlaystylePrediction]? { … }
+}
+```
+
+**接入规则**
+
+- 加载顺序：模型 → 校验 `featureVersion` 与 `schemaVersion` → 校验特征维度 D → 任一不符即**返回 nil 并回退 L2**。
+- 置信度门槛：`probability < 0.35` 不显示；分片样本量低于阈值不显示；宁可空态也不给弱结论。
+- 性能：推理 < 5 ms，放 `Task.detached`，不阻塞主线程；不预加载大模型，按需加载。
+- UI 文案：**只说「你通常会留/选这张（78%）」**；**禁止**出现「最优 / 推荐 / 应该」等措辞；必须同时显示样本量。
+- 模型文件位置：`~/Library/Application Support/stonedeck/models/playstyle-<featureVersion>-<yyyyMMdd>.mlmodelc`，**不进 git、不随包分发**（默认本机训练）。
+
+### 7.14 重训与生命周期
+
+| 触发 | 条件 |
+| --- | --- |
+| 定期 | 累计新增 ≥ 300 局，或距上次训练 > 30 天 |
+| 事件 | 补丁更新（`build` 变化）、卡组大幅调整、特征版本升级 |
+| 手动 | 设置页「重新训练」 |
+
+- 保留**最近两个模型版本**，可一键回滚；旧模型在 `featureVersion` 变化时自动失效。
+- **衰减监控**：滚动统计最近 100 局的 top-1 命中率，低于「基线 + 3 个百分点」时自动停用并提示重训。
+- 每次训练产出一份评估报告（JSON + 简要 Markdown），与模型同目录，便于回溯。
+
+### 7.15 炉石特有的坑
+
+| 坑 | 说明 | 对策 |
+| --- | --- | --- |
+| 非平稳 | 补丁、环境、你的水平都在变 | 定期重训 + 时间窗加权 + 模型版本与 `build` 绑定 |
+| 部分可观测 | 特征只能用**你在游戏里看得到**的信息 | 特征白名单 + 单测断言；对手未知信息一律不进特征 |
+| 标签别用胜负 | 用胜负当动作标签是目标 B，不是 A | 只用「你实际选了什么」作标签 |
+| 空过占比高 | 不操作/结束回合很常见 | 只在合法候选集内 softmax；不把「不操作」硬塞成候选 |
+| 候选集还原误差 | 日志未必能完整还原可选动作 | 不确定样本**丢弃**，不硬标；丢弃率进报告 |
+| 新卡 / 冷门卡 | cardID one-hot 无法泛化 | 以属性特征为主；embedding 必须有 `<UNK>` |
+| 标签泄漏 | 用全量历史保留率当特征 | 训练集内 out-of-fold 计算 |
+| 隐式反馈偏差 | 你只在特定局面才留某张牌 | 概率只描述「你过去怎么做」，**不解释因果**；UI 写明「相关非因果」 |
+
+### 7.16 明确不做
+
+- 深度强化学习 / 自博弈 / 战棋战斗模拟器 / 规则引擎。
+- 把模型输出包装成「最优解」「推荐打法」——**只描述你的习惯，不评判好坏**。
+- 联网推理，或把对局数据上传到任何服务器训练。
+- 用模型替代 L1 统计（胜率等仍以确定性统计为准）。
+
+### 7.17 落地四步与退出条件
+
+| 步 | 内容 | 退出条件 |
+| --- | --- | --- |
+| ① | L0 补齐（换牌归档上下文 / `DecisionSample` / `PlaystyleFeatures.swift`） | 导出样本可用；禁止字段单测通过；丢弃率 < 20% |
+| ② | `--export-decisions` + 训练/评估脚本 | 能跑通端到端；报告含基线对比 |
+| ③ | 评估达标 → coremltools 导出 + 数值一致性校验 | `max |Δ| < 1e-3`；top-1 达标 |
+| ④ | App 内接入 + 降级链 + 文案规范 | 模型缺失/版本不符时静默回退 L2；空态可见；不阻塞 UI |
+
+**任何一步不达标就停在 L2**，不要为了上线而放宽门槛。
+
+---
+
+## 8. L4：LLM 教练 / 复盘（可选，默认关闭）
+
+### 8.1 适用场景
+
+- 赛后复盘摘要：把「关键分歧点 + 统计指标」写成 3~5 条可执行建议。
+- 周期报告：周报 / 版本报告（胜率变化、常见败因、卡组调整方向）。
+- 解释已有数字：把统计口径翻译成自然语言。
+- 卡组调整想法（基于个人数据 + 环境数据，若 B 组已上线）。
+
+### 8.2 不适用场景
+
+- 局内任何实时提示（延迟、成本、幻觉、密钥泄露、合规）。
+- 生成没有采集依据的数字或结论。
+- 代替统计（LLM 只负责表述，不负责计算）。
+
+### 8.3 调用方式
+
+| 方式 | 优点 | 代价/前提 |
+| --- | --- | --- |
+| 云端 API | 效果最好、免维护 | 需 API Key、联网、**必须 opt-in**、隐私与出境合规 |
+| 本地模型（Ollama / llama.cpp / 系统内置模型） | 完全离线 | 体积、算力、系统版本要求；效果较弱 |
+
+**默认**：关闭；用户显式开启并阅读上传字段说明后才可调用。
+
+### 8.4 输入契约（白名单）
+
+只允许传结构化摘要：
+
+```json
+{
+  "schemaVersion": 1,
+  "mode": "standard", "deckName": "报告骑", "deckKey": "…", "build": "…",
+  "opponentClass": "MAGE", "localIsFirst": true,
+  "turns": 9, "result": "loss",
+  "stats": { "manaWasteRate": 0.31, "faceAttackShare": 0.42, "mulliganKeep": [["CARD_ID", 0.8]] },
+  "divergences": [ { "turn": 4, "context": "discover", "chosen": "CARD_A", "usual": "CARD_B", "usualShare": 0.72, "samples": 18 } ]
+}
+```
+
+**禁止字段**（客户端发送前断言 + 服务端二次校验）：BattleTag、账号 ID、对手名、原始日志、截图、完整对局时间序列。
+
+### 8.5 输出约束
+
+- 必须引用输入中的数字；不得编造未采集字段。
+- 明确「建议仅供参考」「样本量 N」「相关非因果」。
+- 失败/超时不影响主功能；结果缓存到本地，可一键删除。
+
+---
+
+## 9. 明确不做：局内实时最优出牌建议
+
+| 原因 | 说明 |
+| --- | --- |
+| 技术 | 需要完整规则引擎/模拟器 + 搜索 + 评估函数 + 大量对局数据；盒子依靠网易后端与国服数据，本项目没有 |
+| 合规 | Blizzard 第三方应用政策边界；实时最优解接近「代打」，社区观感差 |
+| 产品 | Firestone 明确「不干预操作」；本项目应保持「只读日志 + 辅助分析」 |
+| 范围 | 会把核心记牌器拖成规则引擎项目（与 v0.2「C18 模拟器单独立项」一致） |
+
+**替代方案**：L2 习惯提示（描述你过去的习惯）+ L4 赛后复盘（解释分歧点）。**不做「最优解」表述。**
+
+---
+
+## 10. 架构与代码落点
+
+```
+Power.log ──► PowerLogParser ──► GameLogState（+ ActionEvent 追加、逐动作时间）
+                                   │
+                                   ▼
+                        GameSnapshotBuilder ──► GameSnapshot（UI 唯一数据源）
+                                   │
+                    ┌──────────────┼───────────────┐
+                    ▼              ▼               ▼
+             actions/<id>.jsonl  choices/       history.json
+                    │              │               │
+                    └──────► PlaystyleStore ◄──────┘
+                                   │
+                 ┌─────────────────┼──────────────────┐
+                 ▼                 ▼                  ▼
+        L1 PlaystyleProfile  L2 HabitRetriever  L3 CoreMLModel（可选）
+                                   │
+                                   ▼
+                        L4 CoachService（可选，opt-in）
+                                   │
+                                   ▼
+                     DashboardView（统计页 / 复盘页）
+```
+
+| 新工作 | 预计文件 |
+| --- | --- |
+| L0 动作流 | `EmberstoneCore/PowerLog.swift`（BlockType/Target/攻击/英雄技能/回合结束）、新 `ActionEvent.swift`、新 `ActionStreamStore.swift`、`GameSnapshot.swift`、`AppModel.swift`（落盘/清理） |
+| L1 画像二期 | `EmberstoneCore/PlaystyleProfile.swift`（或新 `PlaystyleMetrics.swift`）、`DashboardView.swift` |
+| L2 习惯检索 | 新 `EmberstoneCore/HabitRetriever.swift`、新 `EmberstoneCore/DecisionSample.swift`、`OverlayViews.swift`（换牌提示）、`DashboardView.swift` |
+| L3 本机模型 | 新 `EmberstoneCore/PlaystyleFeatures.swift`（特征，**训练与推理共用**）、新 `EmberstoneCore/DecisionSample.swift`、新 `EmberstoneCore/PlaystyleModel.swift`（Core ML 封装 + 降级链）、`Entry.swift`（`--export-decisions`）、本机脚本 `scripts/train_playstyle.py` / `scripts/eval_playstyle.py` / `scripts/export_coreml.py`（**不进 git 产物**）、模型目录 `~/Library/Application Support/stonedeck/models/` |
+| L4 教练 | 新 `Emberstone/CoachService.swift`（或 Core）、`DashboardView.swift`、设置项与隐私说明 |
+| 测试 | `Tests/EmberstoneSelfTest/CoreChecks.swift` + `main.swift` 注册；`DemoScript`/`SnapshotRenderer` 样例 |
+
+**约束**（沿用 v0.2 §1.3）：Core 不依赖 AppKit/SwiftUI；UI 只读快照；不硬编码 `PlayerID=1`；无数据就不显示；本地优先，联网必须 opt-in。
+
+---
+
+## 11. 分阶段路线
+
+| 阶段 | 内容 | 规模 | 退出条件 |
+| --- | --- | --- | --- |
+| **P-A** | L0 spike + `ActionEvent` + `actions/` 落盘 + 测试 | M | 真实日志 3 局人工核对一致；重放幂等；无法识别项显示 `—`；自测新增断言全绿 |
+| **P-B** | L1 画像二期（节奏/交换/资源/留牌/抉择/风险）+ 统计页 | M | 指标口径与手工汇总一致；样本阈值与时间窗可见；跨 build 处理明确 |
+| **P-C** | L2 习惯检索（换牌 / 发现 / 相似回合） | M | 检索结果与历史一致；样本不足不显示；耗时 < 50ms |
+| **P-D**（可选） | L3 本机模型（行为克隆）：换牌先行 → 发现 → 出牌；自训候选打分 MLP（§7） | M/L | 显著优于**最强基线（含 L2 检索）**；离线推理；PyTorch↔Core ML 数值一致；特征版本与模型版本对齐；不达标则停在 L2 |
+| **P-E**（可选） | L4 LLM 教练（赛后复盘 / 周报） | M | 默认关闭；字段白名单测试通过；失败不影响主功能；隐私说明更新 |
+| **P-F**（可选） | S2 本机训练闭环：`retrain.sh` + 模型注册表 + 回归门禁 + 滚动监控（§14.3） | S/M | 一键重训可跑通；指标下降不替换；可回滚 |
+| **P-G**（可选） | S3 服务器化：上传 API + 样本桶 + 定时训练 + manifest/CDN 下发 + 影子模式（§14.4–14.8） | M/L | 白名单与幂等测试通过；端到端可训练可下发；断网不影响主功能；灰度与回滚可用 |
+| **P-H**（可选） | 全局 base + 本机 head 微调 + α 融合（§14.9） | M | 个人 holdout 上优于纯全局模型；无灾难性遗忘 |
+| **P-I**（可选） | 联邦学习（§14.10） | L | 隐私评估通过；聚合后不劣于集中训练 |
+
+**顺序不可颠倒**：P-A 是所有后续的前提；P-D 只在 P-C 覆盖率不足时启动；P-E 需要产品决策（是否允许云端调用）；**P-F 先于 P-G**（没有本机闭环，服务器化只会把问题放大到线上）。
+
+---
+
+## 12. 测试与验收清单
+
+- [ ] `swift run --disable-sandbox EmberstoneSelfTest` 全绿，组数/断言数更新并写入 README
+- [ ] 动作流：解析单测（PLAY/ATTACK/POWER/回合结束/无目标）+ 真实日志语料回归（脱敏，不提交 PII）
+- [ ] 幂等：同一局重放两次，`actions/<gameID>.jsonl` 内容一致，不重复写入
+- [ ] 隐藏信息：断言特征中不含对手未知手牌/未知牌库的 cardID
+- [ ] 指标口径：每个指标有手工可验证的构造用例；阈值不足时显示 `—`
+- [ ] 检索：相似局面构造用例；不同 `deckKey`/模式不串样本
+- [ ] 模型（§7）：评估脚本含**四类基线**（随机 / 多数类 / L2 检索 / 费用启发式）；按 `gameID` 分组划分 + 一次前向时间 holdout；分 context 出指标；`featureVersion` 变化时模型自动失效
+- [ ] 模型：禁止字段单测（特征中不含对手未知手牌/牌库 cardID、账号标识）；标签泄漏检查（历史聚合类特征为 out-of-fold）
+- [ ] 模型：PyTorch ↔ Core ML 数值一致性校验（`max |Δ| < 1e-3`）；模型缺失/版本不符时静默回退 L2；推理不阻塞主线程
+- [ ] 模型：UI 文案断言不出现「最优 / 推荐 / 应该」；概率低于阈值或样本不足时不显示
+- [ ] LLM：上传 payload 断言不含禁止字段；关闭开关时零网络请求
+- [ ] 训练闭环（§14.3）：`retrain.sh` 端到端可跑；注册表含数据集指纹与指标；指标下降不替换；保留两版可回滚
+- [ ] 服务器化（§14.4–14.8）：上传 payload 白名单 + 幂等去重测试；`featureVersion` 不一致样本不入训并统计比例；模型 `sha256`/版本校验；影子模式达标才启用；下载失败沿用旧模型
+- [ ] 隐私（§14.6）：默认关闭上传；关闭后零网络请求；撤回删除链路可用；稀有卡组 k-匿名生效
+- [ ] UI：新页面不破坏悬浮面板固定高度计算与截图；空态/降级态可见
+- [ ] 隐私：默认本地；清理历史时同步删除 `actions/`、`choices/`、模型缓存
+- [ ] 文档：README（功能/隐私/已知限制）、版本号、Release notes 同步
+
+---
+
+## 13. 风险与开放问题
+
+| 风险 | 影响 | 缓解 |
+| --- | --- | --- |
+| 日志格式随补丁变化 | 动作识别错误、统计失真 | spike + 真实语料回归；不确定就 `note` 标注并不统计 |
+| 目标/攻击识别不完整 | 交换类指标偏差 | 先只上可靠的指标；覆盖率写进 UI |
+| 样本量不足 | 误导性结论 | 全局阈值 + 分片阈值；显示样本量；`—` 代替 0% |
+| 补丁/卡组漂移 | 旧样本污染 | 时间窗 + `build` + `deckKey` 过滤与降权 |
+| 隐藏信息泄漏到特征 | 用对手不可见信息「学习」 | 特征白名单 + 单元测试 |
+| 实时建议的合规风险 | 账号/口碑风险 | 明确不做；文案不出现「最优解」 |
+| LLM 幻觉 / 密钥泄露 / 成本 | 错误建议、账单、安全 | 赛后、opt-in、白名单、缓存、超时回退 |
+| **标签泄漏**（用全量历史保留率等当特征） | 验证指标虚高、上线即崩 | 历史聚合类特征一律 out-of-fold；报告里打印该类特征清单 |
+| **训练/推理特征漂移**（Python 复刻特征） | 模型静默失效、结论错乱 | 特征只在 Swift 侧实现并导出；`featureVersion` 不一致即拒绝加载 |
+| **候选集还原误差** | 学到错误标签 | 不确定样本丢弃；丢弃率进报告，> 20% 先修解析 |
+| **模型衰减**（补丁/环境/水平变化） | 提示越来越不像你 | 时间窗加权 + 定期重训 + 滚动命中率监控 + 低于阈值自动停用 |
+| 训练环境门槛（需 Python + PyTorch） | 普通用户无法自训 | 先定位为「开发者能力」；是否做 App 内训练见开放问题 6 |
+| **服务端复刻特征导致漂移**（§14.5） | 服务器训出的模型在客户端静默失效 | 优先把 Swift 特征代码做成可上服务器的 CLI（方案 A）；`featureVersion` 锁定；不一致样本不入训 |
+| **客户端版本碎片化** | 样本特征版本混杂 | manifest 声明支持的 `featureVersion`；旧版本只读不训；必要时强制升级 |
+| **上传数据的隐私与条款风险** | 口碑/合规问题 | opt-in、字段白名单、k-匿名、可撤回删除、条款写明用途；默认关闭 |
+| **上传样本偏差** | 全局模型偏向某类玩家 | 统计上传率；个人模型与全局模型分开展示；UI 标注数据来源 |
+| **灰度回归** | 线上模型变差 | 影子模式 + 分档灰度 + 保留 3 版可回滚 |
+| 范围膨胀 | 核心记牌器质量下降 | L3/L4 均为可选；P-D/P-E 不达标不上线；P-F/P-G 先做本机再上服务器 |
+| 数据体积增长 | 磁盘与性能 | 体积预算、保留策略、gzip |
+
+**开放问题（需要产品决策）**
+
+1. L4 是否允许云端 LLM？若允许，部署区域与隐私政策如何确定？
+2. 是否接受「学习打法」只在**本机**（不跨设备、不上传）？
+3. 局内是否展示 L2 提示（换牌阶段）？还是只做赛后复盘，保守起步？
+4. 历史与动作流的保留上限（当前历史 80 局）是否需要调整？
+5. 是否为 L3 训练提供「导出训练数据」的显式入口（默认关闭）？
+6. **L3 自训模型的定位**：只作为「开发者/高级用户」能力（本机 Python + PyTorch 训练，App 只负责导出与推理），还是要在 App 内做一键训练（Create ML / 端上 SGD）？后者门槛低但灵活度受限，建议先按前者做。
+7. **是否允许上传脱敏决策样本用于服务器训练**（§14.6）？若允许：部署区域、隐私政策、保留期限、撤回与删除机制如何确定？默认建议**关闭**，且与 B 组社区统计的授权分开开关。
+8. **服务器训练的数据来源边界**：只用「愿意上传的用户」会带来偏差，是否接受并在 UI 标注？是否需要同时提供「只本机」的降级路径（保证不上传也能用 L2/L3）？
+9. **个性化微调放在哪一端**（§14.9）：Core ML 端上更新（门槛低、灵活度受限）还是本机 Python 微调（开发者路径）？
+
+---
+
+## 14. 训练与部署演进：本机自训 → 服务器化（可选）
+
+### 14.1 结论：路径可行，而且顺序是对的
+
+1. **可行**。MLP + 几万到几百万条决策样本，**单机 CPU 就能训**，不需要 GPU 集群；真正的工程量在**数据管道、特征一致性与发布门禁**，不在算力。
+2. **顺序正确**：先本机单人自训（验证链路与指标）→ 再做本机自动化闭环（持续优化）→ 最后服务器化（多人数据、统一训练、统一下发）。反过来做会一头扎进分布式与隐私问题，却还没证明模型有用。
+3. **服务器化不改变产品边界**：推荐形态是**服务器训练 + 客户端本地推理**，推理仍在你的 Mac 上离线完成，输出仍然是「你过去通常这么打」，**不突破 §9**。
+4. **不推荐服务器在线推理**（把局面发到服务器算、把结果回传）：延迟、隐私、合规（滑向实时建议/代打）、断网即失效、成本，全是负收益。
+
+### 14.2 三个阶段总览
+
+| 阶段 | 训练在哪 | 推理在哪 | 数据在哪 | 目标 | 触发 |
+| --- | --- | --- | --- | --- | --- |
+| **S1 本机自训** | 你的 Mac（PyTorch + MPS） | 本机 Core ML | 本机 | 验证「导出→训练→评估→上线」链路与指标 | §7.17 四步 |
+| **S2 本机闭环** | 你的 Mac（脚本自动） | 本机 Core ML | 本机 | 持续优化、回归门禁、模型注册表、衰减监控 | 累计新增 ≥ 300 局 / 补丁更新 |
+| **S3 服务器化** | 服务器（定时任务） | **仍是客户端本地** | 脱敏样本上传（opt-in） | 多人数据提升泛化、统一下发与灰度 | S2 稳定、样本与用户量够 |
+| S4 联邦（可选） | 客户端本地 | 本机 | 只上传梯度 | 更强隐私 | S3 稳定后再评估，非必需 |
+
+### 14.3 S2：本机持续优化闭环（先做，收益最大）
+
+**一键重训脚本** `scripts/retrain.sh`：
+
+```
+导出决策样本 → 训练 → 评估（含四类基线）→ 门禁判定 → 导出 Core ML → 数值一致性校验 → 写注册表
+```
+
+**模型注册表** `~/Library/Application Support/stonedeck/models/registry.json`
+
+```json
+{
+  "current": "playstyle-1-20261217",
+  "models": [
+    {
+      "id": "playstyle-1-20261217", "featureVersion": 1, "schemaVersion": 1,
+      "datasetFingerprint": "sha256:…", "trainWindow": ["2026-10-01", "2026-12-17"],
+      "samples": 18432, "metrics": { "top1": 0.61, "top3": 0.88, "ece": 0.05, "baselineTop1": 0.44 },
+      "sha256": "…", "createdAt": "2026-12-17T14:00:00Z"
+    }
+  ]
+}
+```
+
+**规则**
+
+- **回归门禁**：与当前线上模型对比，top-1 下降 > 2 个百分点或 ECE 明显恶化 → **不替换**，保留旧模型。
+- **全量重训优先于增量**：MLP 太小，几分钟就能全量训完；增量 warm start 容易累积偏差。若用 warm start，必须记录基线并与全量结果对比。
+- **数据集指纹**：`sha256(jsonl)` 写入注册表，保证「指标 ↔ 数据」可追溯。
+- **保留最近两个模型**，可一键回滚；`featureVersion` 变化时旧模型自动失效。
+- **滚动监控**：最近 100 局的 top-1 命中率，低于「最强基线 + 3 个百分点」自动停用并提示重训。
+- 每次训练产出一份评估报告（JSON + 简版 Markdown），与模型同目录。
+
+### 14.4 S3：服务器化 —— 推荐形态是「服务器训练 + 客户端本地推理」
+
+**为什么不做在线推理**
+
+| 维度 | 在线推理的问题 |
+| --- | --- |
+| 延迟 | 局内换牌/发现只有几秒决策窗口，网络往返 + 排队不可控 |
+| 隐私 | 每一步都要把局面发出去，暴露面远大于「赛后上传样本」 |
+| 合规 | 服务器实时返回「你会怎么打」离「代打/实时建议」更近，突破 §9 |
+| 可用性 | 断网、限流、服务故障都会让功能直接消失 |
+| 成本 | 每次决策一次请求，量级远高于「每局上传一条样本」 |
+
+**推荐架构**
+
+```
+客户端（opt-in）── 上传脱敏决策样本（幂等 sampleId）──► 上传 API ──► 对象存储 raw/YYYY/MM/DD/
+                                                                    │
+                                              定时训练任务（Swift 特征 CLI + PyTorch，CPU 即可）
+                                                                    │
+                                              评估门禁 ─► 模型注册表 ─► models/*.mlmodelc + manifest.json
+                                                                    │
+客户端（拉 manifest + 模型，ETag/强缓存）◄──────────── CDN ◄──────────┘
+客户端本地 Core ML 推理（离线、毫秒级；失败回退旧模型 / L2 / 不显示）
+```
+
+- **服务器只负责「训练 + 发布」**，不承担客户端实时查询；与 B 组社区统计的「定时聚合 + 静态 JSON 下发」是同一套骨架，可复用上传 API / 对象存储 / CDN，但**样本桶与社区统计桶必须隔离**。
+- 模型文件与 manifest 走 CDN 静态分发：`manifest.json` 短缓存（如 10 分钟），模型文件按 `sha256` 命名永久缓存。
+
+### 14.5 特征一致性：服务器训练最大的坑
+
+服务器训练意味着特征计算要能在服务端复现，而 §7.3 要求「特征单一来源」。三种解法：
+
+| 方案 | 做法 | 优点 | 代价 |
+| --- | --- | --- | --- |
+| **A. Swift 特征 CLI 上服务器（推荐）** | 把 `PlaystyleFeatures` 抽成独立可执行 target（只依赖 Foundation，Linux 可编译），服务器拉**结构化样本**自己算特征 | 单点实现、**零漂移** | 服务器需装 Swift 工具链；样本原始度更高（隐私面更大，需严格白名单） |
+| B. 客户端算好特征再上传 | 上传特征向量 | 服务端最简单 | 体积大、特征版本碎片化、隐私面更大、旧版本客户端难兼容 |
+| C. Python 复刻 + golden test | 双实现，用同一批样本做逐维对齐测试 | 无需 Swift | **长期漂移风险**，每次改特征都必须跑对齐，漏跑即静默失效 |
+
+**推荐 A，C 只作为过渡**。无论哪种，都必须用 `featureVersion` 锁定：客户端与服务端版本不一致时，**该批样本不参与训练**并记录比例；比例过高说明客户端升级滞后，需要保留旧版本特征管道或强制升级。
+
+### 14.6 上传数据契约（白名单，客户端发送前断言 + 服务端二次校验）
+
+```json
+{
+  "schemaVersion": 1, "featureVersion": 1, "sampleId": "sha256(gameID+seq)",
+  "deviceHash": "匿名设备哈希（不可反推账号）", "build": "…",
+  "dateBucket": "2026-12-17T14", "context": "mulligan",
+  "mode": "standard", "deckKeyHash": "…", "opponentClass": "MAGE", "localIsFirst": true,
+  "candidates": [ { "cardID": "CARD_A", "cost": 1 }, { "cardID": "CARD_B", "cost": 3 } ],
+  "chosen": ["CARD_A"], "result": "win"
+}
+```
+
+**禁止字段**：BattleTag、账号 ID（GameAccountId）、对手名、原始日志、截图、完整对局时间序列、对手未知手牌/牌库信息。
+
+**工程要求**
+
+- **幂等**：按 `sampleId` 去重，重复上传不重复计数。
+- **限流 + 体积上限**：按设备/IP 限每小时 N 条；单样本上限 64 KB。
+- **k-匿名**：某卡组/分片样本数 < k（如 20）时不上传，避免稀有卡组被反推。
+- **可选差分隐私**：本地对数值字段加噪，或只上传粗粒度信息（`dateBucket` 到小时）。
+- **opt-in 与撤回**：默认关闭；用户可随时关闭并请求删除（服务端按 `deviceHash` 删除样本与派生数据）；服务条款需写明聚合与训练用途（Firestone 早期因默认上传 + 条款宽泛被社区质疑过）。
+
+### 14.7 服务器训练流水线
+
+1. **拉取**当日/当周新增样本（按天分区），校验 schema 与白名单，统计**丢弃率**（> 20% 先查客户端解析质量）。
+2. **特征**：Swift 特征 CLI 生成训练行（方案 A）。
+3. **训练**：PyTorch，**CPU 即可**；样本量 > 100 万条再考虑单卡 GPU。全量重训为主。
+4. **评估**：`GroupKFold(groups=gameID)` + 一次前向时间 holdout + 四类基线（含 L2 检索），分 context 出指标。
+5. **门禁**：不达标不发布；达标才进入导出。
+6. **导出**：coremltools → `.mlmodelc`，并做 PyTorch ↔ Core ML 数值一致性校验（`max |Δ| < 1e-3`）。
+7. **写 manifest**：版本、`featureVersion`、`sha256`、指标、训练窗口、数据集指纹、灰度比例。
+8. **灰度**：5% → 25% → 100%，每档观察若干天（看命中率、崩溃、回退率）。
+9. **回滚**：保留最近 3 个版本，manifest 指回旧版本即可。
+
+### 14.8 客户端下发与启用
+
+- 拉 `models/manifest.json`（短缓存）→ 按 `sha256` 下载模型（长缓存）→ 校验 `sha256` / `featureVersion` / `schemaVersion` / 维度 D。
+- **影子模式（shadow）**：新模型先只记录预测、**不展示**，累积 N 局后命中率达标才启用；不达标自动弃用。
+- **优先级链**：本机个人微调模型（§14.9）→ 服务器全局模型 → L2 习惯检索 → 不显示。
+- 断网、下载失败、校验失败：**沿用旧模型**，绝不影响记牌器主功能。
+- 模型与 manifest 缓存可一键清除；清理历史时一并删除。
+
+### 14.9 个性化：全局模型 + 本机微调（「在本机不断优化」的自然延伸）
+
+- 服务器下发 **base 模型**（多人数据，泛化好）；客户端用**自己最近的样本**只微调**最后一层或 head**（小学习率、少量 epoch），既保留全局先验又贴合个人习惯。
+- 实现路径：① Core ML 可更新模型（`MLUpdateTask`，只更新末尾几层）；② 开发者路径：本机 Python 微调后重新导出。
+- **融合**：`P = α·P(个人) + (1-α)·P(全局)`，α 随个人样本量增长（先验平滑，样本少时更信全局）。
+- 风险与对策：**灾难性遗忘**（小学习率 + 混入约 20% 全局样本）、本机算力（M 系列几分钟可完成）、个人样本噪声（时间窗加权 + 样本量门槛）。
+
+### 14.10 联邦学习（可选，隐私更强，非必需）
+
+- 客户端本地训练 → **只上传梯度/权重增量**，不上传样本；服务端做加权聚合（FedAvg）。
+- 必须防**梯度反演**：梯度裁剪、加噪、多设备聚合后再更新。
+- 工程复杂度明显高于 S3（客户端训练、版本协商、掉队设备、聚合调度），**建议 S3 稳定后再评估**；它不是达成「服务器化」的必要条件。
+
+### 14.11 服务器配置与成本量级
+
+| 组件 | 用途 | 说明 |
+| --- | --- | --- |
+| 上传 API | 接收脱敏样本 | Serverless 函数即可：校验 + 写对象存储 + 幂等去重 |
+| 对象存储 | 样本（按天分区）、模型、manifest | 样本保留策略 + 生命周期（过期自动清理） |
+| 定时训练任务 | 每日/每周训练 + 评估 + 导出 | CPU 即可；MLP 训练几分钟到几十分钟 |
+| CDN | 下发 manifest 与模型 | manifest 短缓存、模型永久缓存；**出网是主要成本项** |
+| 模型注册表 | 版本、指标、指纹 | 一个小 JSON/表即可，不需要数据库集群 |
+
+- 复用 B 组后端的选型结论（海外 Cloudflare Workers + R2 + Cron；大陆腾讯云 SCF + COS + CDN；原型 Supabase），**但样本桶与社区统计桶隔离、权限分开**。
+- 成本量级：**训练与存储几乎可忽略，主要在 CDN 出网流量**；具体价格以各厂商控制台实时报价为准。
+
+### 14.12 与产品边界的关系（§9 不变）
+
+- 服务器训练 + 客户端本地推理，输出仍是「你过去通常这么打」，**不构成实时最优建议**。
+- **禁止**：在线推理、局内实时出牌建议、把模型输出包装成「最优 / 推荐 / 应该」。
+- 上传必须 **opt-in**，隐私说明写清上传字段、用途、保留期限与撤回方式；关闭后零网络请求（需单测断言）。
+
+### 14.13 阶段路线与退出条件
+
+| 阶段 | 内容 | 规模 | 退出条件 |
+| --- | --- | --- | --- |
+| **P-F** | S2 本机闭环：`retrain.sh` + 注册表 + 回归门禁 + 滚动监控 | S/M | 一键重训可跑通；指标下降不替换；可回滚；报告可追溯 |
+| **P-G** | S3 服务器化：上传 API + 样本桶 + 定时训练 + manifest + CDN 下发 + 客户端校验/影子模式 | M/L | 白名单与幂等测试通过；端到端可训练可下发；断网/失败不影响主功能；灰度与回滚可用 |
+| **P-H** | 个性化：全局 base + 本机 head 微调 + α 融合 | M | 个人模型在个人 holdout 上优于纯全局模型；不出现灾难性遗忘 |
+| **P-I**（可选） | 联邦学习 | L | 隐私评估通过；聚合后指标不劣于集中训练 |
+
+**顺序不可颠倒**：P-F 先于 P-G（没有本机闭环，服务器化只会把问题放大到线上）；P-H 依赖 P-G 的 base 模型；P-I 仅在隐私要求成为硬约束时启动。
+
+### 14.14 风险
+
+| 风险 | 影响 | 缓解 |
+| --- | --- | --- |
+| 训练/推理特征漂移（服务端复刻特征） | 模型静默失效 | 优先方案 A（Swift 特征 CLI 上服务器）；`featureVersion` 锁定；不一致样本不入训并统计比例 |
+| 客户端版本碎片化 | 样本特征版本混杂 | manifest 声明支持的 `featureVersion`；旧版本只读不训；必要时强制升级 |
+| 隐私与条款风险 | 口碑/合规问题 | opt-in、字段白名单、k-匿名、可撤回删除、条款写明用途；默认关闭 |
+| 样本偏差（只有愿意上传的用户） | 全局模型偏向某类玩家 | 分片统计上传率；UI 标注数据来源；个人模型与全局模型分开展示 |
+| 灰度发布回归 | 线上模型变差 | 影子模式 + 分档灰度 + 保留 3 版可回滚 |
+| 模型被逆向 | 反推对局数据 | 模型不下发原始样本；稀有卡组 k-匿名；必要时对输出做四舍五入 |
+| 集中训练单点故障 | 训练中断 | 定时任务可重跑、幂等；失败不影响客户端（沿用旧模型） |
+| 成本失控 | 账单 | 样本体积上限、保留策略、CDN 缓存命中率监控、流量告警 |
+
+---
+
+## 附：与现有文档的关系
+
+- `docs/Firestone对齐开发文档-v0.2.md`：总体对齐计划；本文的 L0 依赖其 **F1（逐事件时间戳）**、**F3（ChoiceRecord）**，并扩展其 **D1**。
+- 新增编号建议：**D5 打法学习（L0–L3）**、**D6 教练/复盘（L4）**；在 v0.2 §5 与 §7 路线图中登记。
+- 社区数据（B 组）仍按 v0.2 §4 执行；本文不重复后端方案。个人习惯与社区基准必须**分开展示**。
+- **§14 的服务器化与 B 组后端共用骨架**（上传 API / 对象存储 / CDN / 定时任务），但**样本桶与社区统计桶必须隔离、权限分开、授权开关分开**；两者不可混用同一份数据。
