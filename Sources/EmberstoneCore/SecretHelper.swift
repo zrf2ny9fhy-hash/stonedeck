@@ -48,12 +48,13 @@ public enum SecretHelper {
         heroClass: HeroClass,
         standardOnly: Bool,
         arenaOnly: Bool = false,
+        wildOnly: Bool = false,
         playedTexts: [String] = [],
         excludedCardIDs: Set<String> = [],
         cardDB: CardDB = .shared
     ) -> [SecretCandidate] {
         guard heroClass != .neutral else { return [] }
-        let pool = cardDB.secretCards(for: heroClass, standardOnly: standardOnly, arenaOnly: arenaOnly)
+        let pool = cardDB.secretCards(for: heroClass, standardOnly: standardOnly, arenaOnly: arenaOnly, wildOnly: wildOnly)
         guard !pool.isEmpty else { return [] }
         let narrowed = narrowedSchool(fromPlayedTexts: playedTexts)
 

@@ -970,6 +970,7 @@ public enum GameSnapshotBuilder {
             heroClass: heroClass,
             standardOnly: mode == .standard,
             arenaOnly: mode == .arena,
+            wildOnly: mode == .wild,
             playedTexts: playedTexts,
             excludedCardIDs: excluded,
             cardDB: cardDB

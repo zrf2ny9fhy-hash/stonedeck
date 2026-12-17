@@ -2227,6 +2227,52 @@ extension CoreChecks {
         expect(!standard.contains("TTN_504"), "泰坦锻造陷阱不属于标准环境，标准筛选不应出现")
     }
 
+    /// 标准 / 狂野 / 竞技场各自有独立环境数据，可分别筛选和覆盖。
+    static func formatPoolsAreIndependent() throws {
+        let db = CardDB.shared
+        let info = db.info()
+        expect(info.standardSets != info.wildSets)
+        expect(info.standardSets != info.arenaSets)
+        expect(info.wildSets.contains("THE_BARRENS"), "狂野应包含贫瘠之地")
+        expect(!info.standardSets.contains("THE_BARRENS"), "标准不应包含贫瘠之地")
+        expect(info.arenaSets.contains("TITANS"), "竞技场应包含泰坦诸神")
+        expect(!info.standardSets.contains("TITANS"), "标准当前不应包含泰坦诸神")
+        expect(info.standardSets.isSubset(of: info.wildSets))
+        expect(info.arenaSets.isSubset(of: info.wildSets))
+        expect(Set(info.formatPools.standard.sets) == info.standardSets)
+        expect(Set(info.formatPools.wild.sets) == info.wildSets)
+        expect(Set(info.formatPools.arena.sets) == info.arenaSets)
+        expect(!(info.formatPools.standard.season ?? "").isEmpty)
+        expect(!(info.formatPools.arena.season ?? "").isEmpty)
+
+        let wildRelated = db.relatedPool(of: "TTN_302", wildOnly: true)
+        expect(wildRelated.cards.contains { $0.id == "TTN_504" })
+        expect(wildRelated.cards.allSatisfy { $0.set != "CORE_HIDDEN" })
+        let wildSecrets = db.secretCards(for: .hunter, wildOnly: true)
+        expect(wildSecrets.count == 44, "狂野猎人奥秘应来自全部狂野系列（当前 44 张候选，含强化版本）")
+        expect(wildSecrets.contains { $0.id == "NX2_013" })
+        expect(wildSecrets.contains { $0.id == "CORE_EX1_610" })
+        expect(wildSecrets.allSatisfy { $0.set != "CORE_HIDDEN" })
+
+        // 单独覆盖某一个环境文件，不影响另外两个环境的默认读取。
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("emberstone-format-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let custom = tmpDir.appendingPathComponent("wild_sets.json")
+        let customData = Data(#"{"format":"wild","season":"测试环境","sets":["CORE","TEST_ONLY"]}"#.utf8)
+        let installed = try FormatPoolStore.installDownloaded(data: customData, for: .wild, destination: custom)
+        expect(installed.normalizedSets == Set(["CORE", "TEST_ONLY"]))
+        let loaded = FormatPoolStore.loadPool(for: .wild, userURL: custom, bundledURL: nil)
+        expect(loaded.season == "测试环境")
+        expect(loaded.normalizedSets == Set(["CORE", "TEST_ONLY"]))
+        expectThrows((any Error).self) {
+            _ = try FormatPoolStore.installDownloaded(
+                data: Data(#"{"format":"standard","sets":["CORE"]}"#.utf8),
+                for: .wild, destination: custom
+            )
+        }
+    }
+
     /// 用真实的 Power.log 做冒烟测试：EMBER_REAL_LOG=/path/to/Power.log swift run EmberstoneSelfTest
     static func realLogSmoke() throws {
         guard let path = ProcessInfo.processInfo.environment["EMBER_REAL_LOG"], !path.isEmpty else { return }

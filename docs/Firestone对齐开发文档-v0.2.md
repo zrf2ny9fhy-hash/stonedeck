@@ -1,17 +1,19 @@
 # stonedeck 对齐 Firestone 功能开发文档（v0.2）
 
 > 版本：v0.2 · 2026-12-17（进度更新）
-> 适用基线：stonedeck **v1.3.1**（2026-12-17 自测 **46 组 / 3997 条断言通过**）
+> 适用基线：stonedeck **v1.4**（2026-12-17 自测 **47 组 / 4020 条断言通过**）
 > 代码范围：`Sources/EmberstoneCore`（解析与快照）+ `Sources/Emberstone`（App/UI）+ `Tests/EmberstoneSelfTest` + `scripts/` + `docs/`
 > 定位：面向 Firestone 功能对齐的可执行开发文档；已实现项在 §0.0、§0.3、§1.2 和各节标题中标注，未标注的 P1 及之后项目默认尚未实现。
 
 ## 0. v0.1 审阅结论
 
-### 0.0 当前对齐到哪里（v1.3.1，2026-12-17）
+### 0.0 当前对齐到哪里（v1.4，2026-12-17）
 
 **一句话结论**：目前对齐到 **Firestone 的 Constructed（标准/狂野/乱斗等）局内记牌器基础盘**，**P0 与 P0.1 已收尾**，并交付了 P1 的第一个可验证功能 **A9 回合计时器**。**尚未开始** B 组社区后端、D 组个人分析/段位，以及 C 组 Arena、酒馆战棋、决斗、回放、成就/收藏等模块；P1 余项 A8/A10/F2/F3 还没有实现。
 
 这不是“已对齐 Firestone 全部功能”的进度。当前版本可以替代 Firestone 的**局内基础记牌体验**，但不能替代它的环境统计、换牌/卡牌统计、竞技场/战棋、个人 profile、回放和成就收藏。
+
+**环境数据（v1.4）**：标准 / 狂野 / 竞技场各有独立系列池资源，进入 `CardDB.Info.formatPools`；控制台「更新环境数据」可分别下载、校验并热替换三个文件，用户也可分别覆盖。
 
 #### 已交付里程碑
 
@@ -23,6 +25,7 @@
 | M2.1 | v1.2.1 · 2026-12-17 | 新版克苏恩相关系列关联修正：奥术封印等 BE 牌 →「克苏恩，帝国之眼」BE_013，不再连旧版 C'Thun | 卡牌关联数据正确性修复 |
 | M3 | v1.3 · 2026-12-17 | **P0.1 完成**：A1.1 证据列表 + 原型表可下载更新；A3.1 奥秘候选手动排除；A4.1 场攻/法术派系/任务进度计数器；A6.1 全体入场事件 + 手牌/召唤区分 | P0 收尾，准备进入 P1 |
 | M3.1 | v1.3.1 · 2026-12-17 | 竞技场相关牌按 **37.0 赛季系列池**筛选；发现奥秘按来源职业收窄 | 修复竞技场关联牌混入其他系列/职业 |
+| M3.2 | v1.4 · 2026-12-17 | **标准 / 狂野 / 竞技场三套环境数据**分别存入 CardDB；各自支持覆盖与在线热更新 | 环境数据从代码常量升级为独立可更新资源 |
 | M4（下一） | 待定 | P1 余项：F1 剩余、F2、F3、A8 关键牌、A10 发现记录 | 完成 Constructed 结算/时序/选择基础 |
 | M5（后续） | 待定 | A13 对手牌表导入、D1 个人分析、D3 卡组版本合并 | 对齐 Firestone App 的个人与手动牌表能力 |
 | M6（后续） | 待定 | F5 rank 数据源 + B 组 opt-in 后端 + B14/B15/B19 + B13/B16（rank 可用时） | 对齐社区环境/换牌/卡牌统计 |
@@ -80,7 +83,7 @@ v0.1 的分层和 A/B/C 拆分基本正确，A1–A12 的 80% 设计可以继续
 | 13 | 后端只给了选型和骨架 | 没有校验/防滥用/限流/重放、raw 数据保留期限、删除入口、schema 版本、样本偏差、实验/回滚 | §4.4 后端规格；§4.12 数据质量与合规 |
 | 14 | 工程验收不足 | 没有历史迁移、资源校验、真实日志回归语料、性能预算、隐私测试、发布前版本一致性检查 | §8–§10 质量与发布门禁 |
 | 15 | 法律/数据授权没有提 | archetype 快照来源、HearthstoneJSON、Firestone 商标/代码/数据不可直接复制 | §8 数据与合规；风险 R1 |
-| 16 | 当前测试命令/基线已变化 | v1.3.1 为 46 组 / 3997 条断言；`swift run --disable-sandbox EmberstoneSelfTest` 仍可用 | §1.3 更新命令和基线 |
+| 16 | 当前测试命令/基线已变化 | v1.4 为 47 组 / 4020 条断言；`swift run --disable-sandbox EmberstoneSelfTest` 仍可用 | §1.3 更新命令和基线 |
 
 ### 0.3 Firestone 功能覆盖矩阵
 
@@ -129,10 +132,11 @@ v0.1 的分层和 A/B/C 拆分基本正确，A1–A12 的 80% 设计可以继续
 - v1.2.1 修复：BE 系列涉及新版克苏恩的牌（含德鲁伊「奥术封印」）关联到「克苏恩，帝国之眼」BE_013，而不是旧版克苏恩令牌。
 - **v1.3 P0.1 收尾**：A1.1 证据列表与原型表下载更新；A3.1 奥秘候选手动排除；A4.1 场攻/法术派系/任务进度计数器；A6.1 全体入场事件与来源区分。自测 45 组 / 3987 条断言。
 - **v1.3.1 竞技场关联修复**：相关牌按 37.0 赛季系列池筛选（不含 CORE_HIDDEN），发现奥秘按来源职业收窄；自测 46 组 / 3997 条断言。
+- **v1.4 三套环境数据**：标准、狂野、竞技场独立系列池进入 `CardDB.Info.formatPools`，支持三个用户覆盖文件与分别在线更新；自测 47 组 / 4020 条断言。
 
 ---
 
-## 1. 当前基线（v1.3.1）
+## 1. 当前基线（v1.4）
 
 ### 1.1 现有架构
 
@@ -156,7 +160,7 @@ AppModel ──► OverlayViews / OverlayTabs / EffectsPanel / Dashboard
 
 核心原则仍然是：**Core 层不依赖 AppKit/SwiftUI；UI 只读 GameSnapshot；不能为了 UI 在 View 中重新解析日志。**
 
-### 1.2 P0 实现审计（截至 v1.3.1）
+### 1.2 P0 实现审计（截至 v1.4）
 
 | 项 | 当前状态 | 现有实现 | 残留/需修正 |
 | --- | --- | --- | --- |
@@ -177,7 +181,7 @@ AppModel ──► OverlayViews / OverlayTabs / EffectsPanel / Dashboard
 
 ### 1.3 开发命令、基线与约定
 
-已验证的命令（2026-12-17，v1.3.1）：
+已验证的命令（2026-12-17，v1.4）：
 
 ```bash
 swift build --disable-sandbox
@@ -207,7 +211,7 @@ swift run --disable-sandbox stonedeck --snapshot /tmp/stonedeck-shots
 
 ### F1 逐行时间戳与对局时钟
 
-**现状（v1.3.1 部分落地）**：`PowerLogParser.feed` 已解析每行当日秒数并记录 `turnStartedAtSeconds`，供 A9 使用；但还没有绝对日期、`gameStartedAt`/`gameEndedAt`、逐事件时间和回放时长。A8/A10/回放仍需 F1 的剩余部分。
+**现状（v1.4 部分落地）**：`PowerLogParser.feed` 已解析每行当日秒数并记录 `turnStartedAtSeconds`，供 A9 使用；但还没有绝对日期、`gameStartedAt`/`gameEndedAt`、逐事件时间和回放时长。A8/A10/回放仍需 F1 的剩余部分。
 
 **实现方案**：
 
@@ -428,6 +432,16 @@ public struct ChoiceRecord: Codable, Hashable, Sendable {
   - 回归测试：竞技场 `TTN_302` 的相关牌与奥秘候选恰为 6 张猎人奥秘（4 张 `CORE`、1 张 `TIME_TRAVEL`、1 张 `TITANS`）；旧版/核心储备/法师奥秘被排除；`arenaRotationCardPool` 组 46/46、3997 条断言通过。
 - **来源（2026-12-17 核对）**：官方 [37.0 Patch Notes](https://hearthstone.blizzard.com/en-us/news/24301454) 的 Arena Updates 列出该赛季系列；[37.2.2 Patch Notes](https://hearthstone.blizzard.com/en-us/news/24323167/3722-patch-notes) 只有单卡调整，没有系列轮换。下一次赛季轮换需更新 `ArenaRotation.defaultSets` 或让用户覆盖 `arena_sets.json`。
 - **边界**：当前只建模系列池；37.2.2 的单卡禁选/出现率名单未建模，因此极少数被禁用但仍在系列池里的牌可能仍出现在相关牌列表中。衍生牌/来源列表本次未加竞技场系列过滤（相关牌与奥秘候选已修）。
+
+### 3.3.2 标准 / 狂野 / 竞技场三套环境数据（v1.4）
+
+- **数据模型**：新增 `Sources/EmberstoneCore/FormatPools.swift` 的 `CardFormat`、`FormatPool`、`FormatPools`、`FormatPoolStore`。每份记录包含 `format`、`season`、`updatedAt`、`sets`；三个环境不再共用 `standardOnly` 一个布尔值。
+- **进入 CardDB**：`CardDB.Storage` 与 `CardDB.Info` 保存 `formatPools` / `standardSets` / `wildSets` / `arenaSets`。`CardDB.relatedPool(of:standardOnly:arenaOnly:wildOnly:)`、`secretCards` 与 `SecretHelper.candidates` 使用当前存储中的对应池；`PlayMode.wild` 现在按狂野池筛选相关牌与奥秘候选，标准/竞技场仍按各自池。
+- **随包资源**：`Resources/format_standard.json`、`format_wild.json`、`format_arena.json` 分别记录；用户覆盖文件为 `cards/standard_sets.json`、`wild_sets.json`、`arena_sets.json`。优先级：用户覆盖 > 随包资源 > 代码内置回退。
+- **默认内容**：标准 = 当前 2026 标准年系列；竞技场 = 37.0 赛季（2026-10-13 起）7 系列；狂野 = 当前卡牌库中的可构筑系列（不含 `CORE_HIDDEN` 核心储备和 `HERO_SKINS` 英雄皮肤，共 47 个系列）。狂野列表是客户端可用卡池，不代表官方每个补丁的禁卡表。
+- **实时更新**：控制台「卡牌数据库」卡片新增「更新环境数据」；`AppModel.updateFormatPools()` 依次下载项目仓库 `main` 的 `format_standard.json` / `format_wild.json` / `format_arena.json`，每个文件独立校验（格式标签、非空 sets），分别写入用户覆盖文件；有成功项就调用 `CardDB.reloadFromDisk()` 热替换，当前界面与相关牌/奥秘候选立即重算，失败文件保留旧数据。该操作是手动触发；没有后台定时轮询。
+- **测试**：`formatPoolsAreIndependent` 覆盖三套池互不相同、标准/竞技场均为狂野子集、`CardDB.Info.formatPools` 与集合一致、狂野相关牌/奥秘候选、临时用户文件覆盖与拒绝错误格式；`arenaRotationCardPool` 继续覆盖竞技场 6 张猎人奥秘。47 组 / 4020 条断言通过。
+- **边界**：下载源是 stonedeck 仓库的资源快照，不是 Blizzard 官方 API；标准/狂野/竞技场赛季变化时需要更新仓库 JSON（或用户手工覆盖）。这次没有建模 37.2.2 单卡禁选/出现率；衍生牌/来源列表仍沿用标准筛选或显示全部，相关牌与奥秘候选已三池化。
 
 ### 3.4 A10 发现/选择记录（本地）
 
@@ -823,7 +837,7 @@ Firestone 的战棋能力远不止“解析英雄/对手”，应拆开；**战�
 
 ### 9.1 当前测试基线
 
-- 2026-12-17：**46/46 组，3997 条断言通过**。
+- 2026-12-17：**47/47 组，4020 条断言通过**。
 - 测试入口：
   ```bash
   swift build --disable-sandbox

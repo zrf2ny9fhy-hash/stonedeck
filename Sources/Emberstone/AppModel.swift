@@ -339,6 +339,8 @@ final class AppModel: ObservableObject {
     @Published var cardDBMessage: String?
     @Published var archetypeUpdating: Bool = false
     @Published var archetypeMessage: String?
+    @Published var formatPoolsUpdating: Bool = false
+    @Published var formatPoolsMessage: String?
     /// 卡牌库/标准系列/衍生关系变化后自增，驱动依赖它的界面刷新
     @Published var cardDBRevision: Int = 0
 
@@ -1643,6 +1645,50 @@ final class AppModel: ObservableObject {
                 }
             }
         }.resume()
+    }
+
+    /// 分别更新标准 / 狂野 / 竞技场三套环境数据；每个文件独立校验并热替换卡牌库。
+    func updateFormatPools() {
+        guard !formatPoolsUpdating else { return }
+        formatPoolsUpdating = true
+        formatPoolsMessage = "正在更新标准 / 狂野 / 竞技场环境…"
+        Task { [weak self] in
+            guard let self else { return }
+            let session = URLSession(configuration: .ephemeral)
+            var success = 0
+            var failures: [String] = []
+            for format in CardFormat.allCases {
+                do {
+                    var request = URLRequest(url: FormatPoolStore.remoteURL(for: format))
+                    request.timeoutInterval = 30
+                    request.cachePolicy = .reloadIgnoringLocalCacheData
+                    let (data, response) = try await session.data(for: request)
+                    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                        throw NSError(domain: "FormatPoolUpdate", code: 1, userInfo: [NSLocalizedDescriptionKey: "服务器返回异常"])
+                    }
+                    _ = try FormatPoolStore.installDownloaded(data: data, for: format)
+                    success += 1
+                } catch {
+                    failures.append("\(format.displayName)：\(error.localizedDescription)")
+                }
+            }
+            session.finishTasksAndInvalidate()
+            if success > 0 {
+                let info = CardDB.shared.reloadFromDisk()
+                self.cardDBInfo = info
+                self.cardDBRevision &+= 1
+                if self.rawSnapshot != nil { self.applyDisplaySnapshot() }
+                CardTooltipController.shared.refreshIfVisible()
+            }
+            self.formatPoolsUpdating = false
+            if failures.isEmpty {
+                self.formatPoolsMessage = "已更新标准 / 狂野 / 竞技场三套环境"
+            } else if success > 0 {
+                self.formatPoolsMessage = "已更新 \(success)/3 套；失败：\(failures.joined(separator: "；"))"
+            } else {
+                self.formatPoolsMessage = "更新失败：\(failures.joined(separator: "；"))（保留当前环境数据）"
+            }
+        }
     }
 
     private static let timeFormatter: DateFormatter = {

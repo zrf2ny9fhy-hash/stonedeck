@@ -213,6 +213,12 @@ public final class CardDB: @unchecked Sendable {
         public let relationOverrideApplied: Bool
         /// 当前采用的标准模式系列白名单（来自内置默认值或 standard_sets.json）
         public let standardSets: Set<String>
+        /// 当前采用的狂野环境系列白名单
+        public let wildSets: Set<String>
+        /// 当前采用的竞技场赛季系列白名单
+        public let arenaSets: Set<String>
+        /// 三套环境数据的完整快照（含赛季/更新时间）
+        public let formatPools: FormatPools
 
         public var sourceText: String {
             switch source {
@@ -230,6 +236,8 @@ public final class CardDB: @unchecked Sendable {
         let relations: CardRelations
         let info: Info
         let standardSets: Set<String>
+        let wildSets: Set<String>
+        let arenaSets: Set<String>
     }
 
     private let lock = NSLock()
@@ -252,14 +260,14 @@ public final class CardDB: @unchecked Sendable {
     // MARK: - Init
 
     public init(cards: [CardInfo]) {
-        self.storage = Self.makeStorage(cards: cards, source: .custom, updatedAt: nil, location: nil, relationOverride: nil, standardSets: nil)
+        self.storage = Self.makeStorage(cards: cards, source: .custom, updatedAt: nil, location: nil, relationOverride: nil, formatPools: nil)
     }
 
     private init(storage: Storage) {
         self.storage = storage
     }
 
-    private static func makeStorage(cards: [CardInfo], source: Source, updatedAt: Date?, location: String?, relationOverride: CardRelationOverride?, standardSets: Set<String>?) -> Storage {
+    private static func makeStorage(cards: [CardInfo], source: Source, updatedAt: Date?, location: String?, relationOverride: CardRelationOverride?, formatPools: FormatPools?) -> Storage {
         var idMap: [String: CardInfo] = [:]
         var dbfMap: [Int: CardInfo] = [:]
         var nameMap: [String: CardInfo] = [:]
@@ -292,7 +300,10 @@ public final class CardDB: @unchecked Sendable {
         }
 
         let relations = CardRelations(cards: cards, override: relationOverride)
-        let sets = standardSets ?? StandardRotation.loadSets()
+        let pools = formatPools ?? FormatPoolStore.loadPools()
+        let sets = pools.standard.normalizedSets
+        let wildSets = pools.wild.normalizedSets
+        let arenaSets = pools.arena.normalizedSets
         let info = Info(
             cardCount: cards.count,
             source: source,
@@ -300,9 +311,15 @@ public final class CardDB: @unchecked Sendable {
             location: location,
             relationCount: relations.edgeCount,
             relationOverrideApplied: relationOverride != nil,
-            standardSets: sets
+            standardSets: sets,
+            wildSets: wildSets,
+            arenaSets: arenaSets,
+            formatPools: pools
         )
-        return Storage(byID: idMap, byDbf: dbfMap, byName: nameMap, relations: relations, info: info, standardSets: sets)
+        return Storage(
+            byID: idMap, byDbf: dbfMap, byName: nameMap, relations: relations, info: info,
+            standardSets: sets, wildSets: wildSets, arenaSets: arenaSets
+        )
     }
 
     // MARK: - Loading
@@ -352,7 +369,7 @@ public final class CardDB: @unchecked Sendable {
               !cards.isEmpty else { return nil }
         let attrs = try? FileManager.default.attributesOfItem(atPath: cardsURL.path)
         let override = mergedRelationOverride(user: relationsURL.flatMap { loadRelationsOverride(at: $0) })
-        let storage = makeStorage(cards: cards, source: .downloaded, updatedAt: attrs?[.modificationDate] as? Date, location: cardsURL.path, relationOverride: override, standardSets: nil)
+        let storage = makeStorage(cards: cards, source: .downloaded, updatedAt: attrs?[.modificationDate] as? Date, location: cardsURL.path, relationOverride: override, formatPools: nil)
         return CardDB(storage: storage)
     }
 
@@ -362,7 +379,7 @@ public final class CardDB: @unchecked Sendable {
            let cards = try? JSONDecoder().decode([CardInfo].self, from: data), !cards.isEmpty {
             let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
             let override = mergedRelationOverride(user: loadRelationsOverride(at: overrideRelationsURL))
-            let storage = makeStorage(cards: cards, source: .bundled, updatedAt: attrs?[.modificationDate] as? Date, location: url.path, relationOverride: override, standardSets: nil)
+            let storage = makeStorage(cards: cards, source: .bundled, updatedAt: attrs?[.modificationDate] as? Date, location: url.path, relationOverride: override, formatPools: nil)
             return CardDB(storage: storage)
         }
         return CardDB(cards: [])
@@ -443,10 +460,11 @@ public final class CardDB: @unchecked Sendable {
 
     /// 由卡牌文本推断的“发现 / 随机获取 / 抽取”候选池（例如“发现一张自然法术牌”→ 所有自然法术）。
     /// 只收录可收藏、可打出类型、非冒险/战棋专属的卡牌，并按卡名去重。
-    /// `standardOnly = true` 按标准系列筛选；`arenaOnly = true` 按当前竞技场赛季系列筛选。
-    public func relatedPool(of cardID: String, standardOnly: Bool = false, arenaOnly: Bool = false) -> RelatedPoolResult {
-        let (byID, sets) = lock.withLock { (storage.byID, storage.standardSets) }
-        let arenaSets = arenaOnly ? ArenaRotation.loadSets() : []
+    /// `standardOnly` / `wildOnly` / `arenaOnly` 分别按三套环境数据筛选。
+    public func relatedPool(of cardID: String, standardOnly: Bool = false, arenaOnly: Bool = false, wildOnly: Bool = false) -> RelatedPoolResult {
+        let (byID, sets, wildSets, arenaSets) = lock.withLock {
+            (storage.byID, storage.standardSets, storage.wildSets, storage.arenaSets)
+        }
         guard let source = byID[cardID] else { return RelatedPoolResult(cards: [], hidden: 0) }
         let queries = CardEffectSemantics.discoveryQueries(from: source.plainText)
         guard !queries.isEmpty else { return RelatedPoolResult(cards: [], hidden: 0) }
@@ -466,6 +484,7 @@ public final class CardDB: @unchecked Sendable {
             allNames.insert(key)
             if standardOnly && !StandardRotation.isStandard(set: card.set, in: sets) { continue }
             if arenaOnly && !ArenaRotation.isArena(set: card.set, in: arenaSets) { continue }
+            if wildOnly && !wildSets.contains((card.set ?? "").uppercased()) { continue }
             allowedNames.insert(key)
             if let old = chosen[key] {
                 if poolRepresentativeScore(card) > poolRepresentativeScore(old) { chosen[key] = card }
@@ -478,7 +497,7 @@ public final class CardDB: @unchecked Sendable {
             if (lhs.cost ?? 0) != (rhs.cost ?? 0) { return (lhs.cost ?? 0) < (rhs.cost ?? 0) }
             return lhs.name < rhs.name
         }
-        let hidden = (standardOnly || arenaOnly) ? max(0, allNames.count - allowedNames.count) : 0
+        let hidden = (standardOnly || arenaOnly || wildOnly) ? max(0, allNames.count - allowedNames.count) : 0
         return RelatedPoolResult(cards: cards, hidden: hidden)
     }
 
@@ -515,10 +534,11 @@ public final class CardDB: @unchecked Sendable {
     }
 
     /// 某个职业可用的奥秘牌（用于奥秘助手候选）。
-    /// `standardOnly` 按标准系列筛选，`arenaOnly` 按当前竞技场赛季系列筛选，按费用、名称排序。
-    public func secretCards(for heroClass: HeroClass, standardOnly: Bool = false, arenaOnly: Bool = false) -> [CardInfo] {
-        let (byID, sets) = lock.withLock { (storage.byID, storage.standardSets) }
-        let arenaSets = arenaOnly ? ArenaRotation.loadSets() : []
+    /// `standardOnly` / `wildOnly` / `arenaOnly` 分别按三套环境数据筛选，按费用、名称排序。
+    public func secretCards(for heroClass: HeroClass, standardOnly: Bool = false, arenaOnly: Bool = false, wildOnly: Bool = false) -> [CardInfo] {
+        let (byID, sets, wildSets, arenaSets) = lock.withLock {
+            (storage.byID, storage.standardSets, storage.wildSets, storage.arenaSets)
+        }
         let raw = heroClass.rawValue.uppercased()
         return byID.values.filter { card in
             guard card.isSecret else { return false }
@@ -527,6 +547,7 @@ public final class CardDB: @unchecked Sendable {
             guard owns else { return false }
             if standardOnly && !StandardRotation.isStandard(set: card.set, in: sets) { return false }
             if arenaOnly && !ArenaRotation.isArena(set: card.set, in: arenaSets) { return false }
+            if wildOnly && !wildSets.contains((card.set ?? "").uppercased()) { return false }
             return true
         }.sorted { lhs, rhs in
             let lc = lhs.cost ?? 0, rc = rhs.cost ?? 0

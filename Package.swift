@@ -15,6 +15,9 @@ let package = Package(
                 .copy("Resources/cards_zhCN.json"),
                 .copy("Resources/archetypes_zhCN.json"),
                 .copy("Resources/card_relations.json"),
+                .copy("Resources/format_standard.json"),
+                .copy("Resources/format_wild.json"),
+                .copy("Resources/format_arena.json"),
             ]
         ),
         .executableTarget(

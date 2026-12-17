@@ -46,6 +46,7 @@ let checks: [(String, () throws -> Void)] = [
     ("opponentArchetypeGuess", CoreChecks.opponentArchetypeGuess),
     ("p0LocalTrackingDetails", CoreChecks.p0LocalTrackingDetails),
     ("arenaRotationCardPool", CoreChecks.arenaRotationCardPool),
+    ("formatPoolsAreIndependent", CoreChecks.formatPoolsAreIndependent),
     ("realLogSmoke", CoreChecks.realLogSmoke),
 ]
 var failedChecks: [String] = []

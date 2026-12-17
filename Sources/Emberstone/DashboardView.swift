@@ -1247,6 +1247,10 @@ struct CardDatabaseCard: View {
                         .foregroundStyle(Palette.textTertiary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
+                    Text("狂野：\(info.wildSets.count) 个系列 · 竞技场：\(info.arenaSets.count) 个系列（\(info.formatPools.arena.season ?? "—")）")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(Palette.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(alignment: .top, spacing: 8) {
                     Button(model.cardDBUpdating ? "更新中…" : "更新卡牌库") { model.updateCardDatabase() }
@@ -1272,11 +1276,23 @@ struct CardDatabaseCard: View {
                             .padding(.top, 4)
                     }
                 }
+                HStack(alignment: .top, spacing: 8) {
+                    Button(model.formatPoolsUpdating ? "更新中…" : "更新环境数据") { model.updateFormatPools() }
+                        .buttonStyle(SecondaryButtonStyle(height: 30))
+                        .disabled(model.formatPoolsUpdating)
+                    if let msg = model.formatPoolsMessage {
+                        Text(msg)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(msg.hasPrefix("更新失败") ? Palette.gold : Palette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 4)
+                    }
+                }
                 HStack(alignment: .top, spacing: 7) {
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(Palette.accentSoft)
-                    Text("炉石版本更新后点「更新卡牌库」：从 HearthstoneJSON 拉取最新中文卡牌（新卡、平衡改动、退环境），衍生关系与标准系列随之重建；也可在 cards 目录用 card_relations.json / standard_sets.json 微调。离线时继续使用当前卡牌库。「更新对手原型」会从项目仓库 main 读取 archetypes_zhCN.json；用户 cards/archetypes_zhCN.json 覆盖仍然优先。")
+                    Text("炉石版本更新后点「更新卡牌库」：从 HearthstoneJSON 拉取最新中文卡牌（新卡、平衡改动、退环境），衍生关系随之重建；环境数据可单独点「更新环境数据」从项目仓库拉取标准 / 狂野 / 竞技场三套文件，分别校验并热替换。也可在 cards 目录用 card_relations.json、standard_sets.json、wild_sets.json、arena_sets.json 微调；用户覆盖优先。「更新对手原型」读取 archetypes_zhCN.json。离线时继续使用当前数据。")
                         .font(.system(size: 10.5))
                         .foregroundStyle(Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)

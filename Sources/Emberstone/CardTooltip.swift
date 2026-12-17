@@ -165,13 +165,15 @@ struct CardTooltipContent: Equatable {
     let hiddenGenerators: Int
     let standardOnly: Bool
     let arenaOnly: Bool
+    let wildOnly: Bool
 
     static func build(cardID: String, mode: PlayMode) -> CardTooltipContent? {
         let db = CardDB.shared
         guard let card = db.card(id: cardID) else { return nil }
         let standardOnly = mode.filtersDerivedByStandard
         let arenaOnly = mode == .arena
-        let related = db.relatedPool(of: cardID, standardOnly: standardOnly, arenaOnly: arenaOnly)
+        let wildOnly = mode == .wild
+        let related = db.relatedPool(of: cardID, standardOnly: standardOnly, arenaOnly: arenaOnly, wildOnly: wildOnly)
         return CardTooltipContent(
             cardID: cardID,
             mode: mode,
@@ -183,7 +185,8 @@ struct CardTooltipContent: Equatable {
             hiddenRelatedPool: related.hidden,
             hiddenGenerators: db.hiddenGeneratorCount(of: cardID, standardOnly: standardOnly),
             standardOnly: standardOnly,
-            arenaOnly: arenaOnly
+            arenaOnly: arenaOnly,
+            wildOnly: wildOnly
         )
     }
 }
@@ -691,7 +694,7 @@ struct CardTooltipBody: View {
                 .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill((content.mode.filtersDerivedByStandard ? Color(hex: 0x3A86FF) : Color(hex: 0xF7C55A)).opacity(0.16)))
                 .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder((content.mode.filtersDerivedByStandard ? Color(hex: 0x3A86FF) : Color(hex: 0xF7C55A)).opacity(0.35), lineWidth: 0.8))
             }
-            Text(content.standardOnly ? "相关牌按标准筛选" : (content.arenaOnly ? "相关牌按竞技场当前环境筛选" : "显示全部相关牌"))
+            Text(content.standardOnly ? "相关牌按标准筛选" : (content.arenaOnly ? "相关牌按竞技场当前环境筛选" : (content.wildOnly ? "相关牌按狂野环境筛选" : "显示全部相关牌")))
                 .font(.system(size: 8.5, weight: .semibold))
                 .foregroundStyle(TooltipTheme.faint)
                 .lineLimit(1)
@@ -846,6 +849,20 @@ struct CardTooltipBody: View {
                 Text(content.hiddenRelatedPool > 0
                      ? "当前是竞技场：已隐藏 \(content.hiddenRelatedPool) 张不在 \(ArenaRotation.seasonLabel) 系列池里的相关牌；只显示当前竞技场环境。"
                      : "当前是竞技场：相关牌按 \(ArenaRotation.seasonLabel) 的系列池筛选。")
+                    .font(.system(size: 8.5, weight: .medium))
+                    .foregroundStyle(TooltipTheme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 11)
+            .padding(.top, 4)
+        } else if content.wildOnly {
+            HStack(alignment: .top, spacing: 4) {
+                Image(systemName: "info.circle.fill")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(Color(hex: 0xF7C55A))
+                Text(content.hiddenRelatedPool > 0
+                     ? "当前是狂野：已隐藏 \(content.hiddenRelatedPool) 张不在狂野环境中的相关牌。"
+                     : "当前是狂野：相关牌按狂野环境系列池筛选。")
                     .font(.system(size: 8.5, weight: .medium))
                     .foregroundStyle(TooltipTheme.faint)
                     .fixedSize(horizontal: false, vertical: true)

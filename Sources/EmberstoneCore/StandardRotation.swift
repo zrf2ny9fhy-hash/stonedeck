@@ -11,12 +11,9 @@ import Foundation
 ///   卡牌库更新 / 重新载入时会一并重新读取该文件，不需要重新编译。
 public enum StandardRotation {
     /// 2026 年 12 月赛季的标准系列（核心系列 + 活动牌 + 2025 标准年扩展/迷你系列 + 2026 年新扩展）
-    public static let defaultSets: Set<String> = [
-        "CORE", "EVENT",
-        "EMERALD_DREAM", "THE_LOST_CITY", "WONDERS",
-        "TIME_TRAVEL", "CATACLYSM",
-        "ESCAPEFROM_VIOLET_HOLD", "BE",
-    ]
+    public static var defaultSets: Set<String> {
+        FormatPoolStore.defaultPool(for: .standard).normalizedSets
+    }
 
     public static var overrideFileURL: URL { CardDB.overrideDirectory.appendingPathComponent("standard_sets.json") }
 
@@ -43,11 +40,13 @@ public enum StandardRotation {
 /// Perils in Paradise、Core Set、Event Set。
 /// `CORE_HIDDEN` 是核心系列储备（已轮出的旧核心牌），不在当前 Core Set 里，不能算进去。
 public enum ArenaRotation {
-    public static let seasonLabel = "37.0 赛季（2026-10-13 起）"
+    public static var seasonLabel: String {
+        FormatPoolStore.defaultPool(for: .arena).season ?? "37.0 赛季（2026-10-13 起）"
+    }
     public static let verifiedAt = "2026-12-17"
-    public static let defaultSets: Set<String> = [
-        "BE", "TIME_TRAVEL", "TITANS", "WILD_WEST", "ISLAND_VACATION", "CORE", "EVENT",
-    ]
+    public static var defaultSets: Set<String> {
+        FormatPoolStore.defaultPool(for: .arena).normalizedSets
+    }
 
     public static var overrideFileURL: URL { CardDB.overrideDirectory.appendingPathComponent("arena_sets.json") }
 
