@@ -1,7 +1,7 @@
 # stonedeck 对齐 Firestone 功能开发文档（v0.2）
 
 > 版本：v0.2 · 2026-12-17
-> 适用基线：stonedeck **v1.2**（2026-12-17 自测 **45 组 / 3973 条断言通过**）
+> 适用基线：stonedeck **v1.2.1**（2026-12-17 自测 **45 组 / 3977 条断言通过**）
 > 代码范围：`Sources/EmberstoneCore`（解析与快照）+ `Sources/Emberstone`（App/UI）+ `Tests/EmberstoneSelfTest` + `scripts/` + `docs/`
 > 定位：面向 Firestone 功能对齐的可执行开发文档；**本文中的 P1 及之后项目默认尚未实现**，不要当作现状描述。
 
@@ -36,7 +36,7 @@ v0.1 的分层和 A/B/C 拆分基本正确，A1–A12 的 80% 设计可以继续
 | 13 | 后端只给了选型和骨架 | 没有校验/防滥用/限流/重放、raw 数据保留期限、删除入口、schema 版本、样本偏差、实验/回滚 | §4.4 后端规格；§4.12 数据质量与合规 |
 | 14 | 工程验收不足 | 没有历史迁移、资源校验、真实日志回归语料、性能预算、隐私测试、发布前版本一致性检查 | §8–§10 质量与发布门禁 |
 | 15 | 法律/数据授权没有提 | archetype 快照来源、HearthstoneJSON、Firestone 商标/代码/数据不可直接复制 | §8 数据与合规；风险 R1 |
-| 16 | 当前测试命令/基线已变化 | v1.2 为 45 组 / 3973 条断言；`swift run --disable-sandbox EmberstoneSelfTest` 仍可用 | §1.3 更新命令和基线 |
+| 16 | 当前测试命令/基线已变化 | v1.2.1 为 45 组 / 3977 条断言；`swift run --disable-sandbox EmberstoneSelfTest` 仍可用 | §1.3 更新命令和基线 |
 
 ### 0.3 Firestone 功能覆盖矩阵
 
@@ -82,10 +82,11 @@ v0.1 的分层和 A/B/C 拆分基本正确，A1–A12 的 80% 设计可以继续
 - 新增 **D1–D3**：个人分析、rank/赛季曲线、卡组版本合并。
 - 扩展 C18–C24，新增 **C25** 通知/直播模式/可定制化。
 - 增加后端 v2 契约、指标定义、合规、测试、CI、性能、风险登记和开放问题。
+- v1.2.1 修复：BE 系列涉及新版克苏恩的牌（含德鲁伊「奥术封印」）关联到「克苏恩，帝国之眼」BE_013，而不是旧版克苏恩令牌。
 
 ---
 
-## 1. 当前基线（v1.2）
+## 1. 当前基线（v1.2.1）
 
 ### 1.1 现有架构
 
@@ -109,7 +110,7 @@ AppModel ──► OverlayViews / OverlayTabs / EffectsPanel / Dashboard
 
 核心原则仍然是：**Core 层不依赖 AppKit/SwiftUI；UI 只读 GameSnapshot；不能为了 UI 在 View 中重新解析日志。**
 
-### 1.2 P0 实现审计（截至 v1.2）
+### 1.2 P0 实现审计（截至 v1.2.1）
 
 | 项 | 当前状态 | 现有实现 | 残留/需修正 |
 | --- | --- | --- | --- |
@@ -130,7 +131,7 @@ AppModel ──► OverlayViews / OverlayTabs / EffectsPanel / Dashboard
 
 ### 1.3 开发命令、基线与约定
 
-已验证的命令（2026-12-17，v1.2）：
+已验证的命令（2026-12-17，v1.2.1）：
 
 ```bash
 swift build --disable-sandbox
@@ -160,7 +161,7 @@ swift run --disable-sandbox stonedeck --snapshot /tmp/stonedeck-shots
 
 ### F1 逐行时间戳与对局时钟
 
-**现状（v1.2 部分落地）**：`PowerLogParser.feed` 已解析每行当日秒数并记录 `turnStartedAtSeconds`，供 A9 使用；但还没有绝对日期、`gameStartedAt`/`gameEndedAt`、逐事件时间和回放时长。A8/A10/回放仍需 F1 的剩余部分。
+**现状（v1.2.1 部分落地）**：`PowerLogParser.feed` 已解析每行当日秒数并记录 `turnStartedAtSeconds`，供 A9 使用；但还没有绝对日期、`gameStartedAt`/`gameEndedAt`、逐事件时间和回放时长。A8/A10/回放仍需 F1 的剩余部分。
 
 **实现方案**：
 
@@ -762,7 +763,7 @@ Firestone 的战棋能力远不止“解析英雄/对手”，应拆开；**战�
 
 ### 9.1 当前测试基线
 
-- 2026-12-17：**45/45 组，3973 条断言通过**。
+- 2026-12-17：**45/45 组，3977 条断言通过**。
 - 测试入口：
   ```bash
   swift build --disable-sandbox

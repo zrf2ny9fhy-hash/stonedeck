@@ -1741,6 +1741,13 @@ enum CoreChecks {
         expect(Set(db.generatorCards(of: "VAN_CS2_101t").map(\.id)) == Set(parents.map(\.id)), "令牌变体归并到代表卡")
         // CORE 复刻卡通过同名归并拿到原版的令牌：艾瑞达欺诈者 → 入侵的魔蝠（ID 令牌 TTN_843t1）
         expect(db.derivedCards(of: "CORE_TTN_843").contains { $0.name == "入侵的魔蝠" }, "CORE 复刻卡应共享原版的衍生令牌")
+        // 新版本克苏恩：BE 系列提到「克苏恩」的牌应关联「克苏恩，帝国之眼」，不是旧版克苏恩令牌
+        let oathRelated = Set(db.derivedCards(of: "BE_EVENT_106").map(\.id))
+        expect(oathRelated.contains("BE_013"), "奥术封印应关联克苏恩，帝国之眼")
+        expect(!oathRelated.contains("OG_279"), "奥术封印不应再关联早期克苏恩")
+        let cthunSeedRelated = Set(db.derivedCards(of: "BE_014").map(\.id))
+        expect(cthunSeedRelated.contains("BE_013"), "克苏恩的子嗣应关联克苏恩，帝国之眼")
+        expect(!cthunSeedRelated.contains("OG_279"), "克苏恩的子嗣不应关联早期克苏恩")
         // 噪声过滤
         expect(db.derivedCards(of: "CORE_EX1_001").isEmpty, "圣光护卫者不该凭空多出衍生牌")
         for card in ["CORE_SW_066", "TLC_255"] {

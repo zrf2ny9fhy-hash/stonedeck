@@ -321,13 +321,37 @@ public final class CardDB: @unchecked Sendable {
         return try? JSONDecoder().decode(CardRelationOverride.self, from: data)
     }
 
+    private static func bundledRelationsURL() -> URL? {
+        if let url = BundledResource.url(forResource: "card_relations", withExtension: "json") { return url }
+        let fallback = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("Resources/card_relations.json")
+        return FileManager.default.fileExists(atPath: fallback.path) ? fallback : nil
+    }
+
+    /// 随包的基础修正 + 用户手工覆盖；用户的 extra/exclude 与基础修正合并。
+    private static func mergedRelationOverride(user: CardRelationOverride?) -> CardRelationOverride? {
+        let bundled = bundledRelationsURL().flatMap { loadRelationsOverride(at: $0) }
+        guard let bundled else { return user }
+        guard let user else { return bundled }
+        func merge(_ a: [String: [String]]?, _ b: [String: [String]]?) -> [String: [String]]? {
+            var out = a ?? [:]
+            for (key, values) in b ?? [:] { out[key, default: []].append(contentsOf: values) }
+            return out.mapValues { Array(Set($0)) }
+        }
+        return CardRelationOverride(
+            extra: merge(bundled.extra, user.extra),
+            exclude: merge(bundled.exclude, user.exclude)
+        )
+    }
+
     /// 读取一个覆盖/自定义卡牌 JSON（例如下载更新的卡牌库或测试用临时文件），同时可选并入衍生关系覆盖文件。
     public static func loadOverride(cardsURL: URL, relationsURL: URL? = nil) -> CardDB? {
         guard let data = try? Data(contentsOf: cardsURL),
               let cards = try? JSONDecoder().decode([CardInfo].self, from: data),
               !cards.isEmpty else { return nil }
         let attrs = try? FileManager.default.attributesOfItem(atPath: cardsURL.path)
-        let override = relationsURL.flatMap { loadRelationsOverride(at: $0) }
+        let override = mergedRelationOverride(user: relationsURL.flatMap { loadRelationsOverride(at: $0) })
         let storage = makeStorage(cards: cards, source: .downloaded, updatedAt: attrs?[.modificationDate] as? Date, location: cardsURL.path, relationOverride: override, standardSets: nil)
         return CardDB(storage: storage)
     }
@@ -337,7 +361,7 @@ public final class CardDB: @unchecked Sendable {
         if let url = bundledURL(), let data = try? Data(contentsOf: url),
            let cards = try? JSONDecoder().decode([CardInfo].self, from: data), !cards.isEmpty {
             let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
-            let override = loadRelationsOverride(at: overrideRelationsURL)
+            let override = mergedRelationOverride(user: loadRelationsOverride(at: overrideRelationsURL))
             let storage = makeStorage(cards: cards, source: .bundled, updatedAt: attrs?[.modificationDate] as? Date, location: url.path, relationOverride: override, standardSets: nil)
             return CardDB(storage: storage)
         }

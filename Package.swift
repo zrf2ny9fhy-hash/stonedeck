@@ -14,6 +14,7 @@ let package = Package(
             resources: [
                 .copy("Resources/cards_zhCN.json"),
                 .copy("Resources/archetypes_zhCN.json"),
+                .copy("Resources/card_relations.json"),
             ]
         ),
         .executableTarget(
