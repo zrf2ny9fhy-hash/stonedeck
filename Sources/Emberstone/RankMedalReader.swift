@@ -138,7 +138,7 @@ final class RankMedalWatcher {
             defer { self.busy = false }
             guard let guess = await RankMedalCamera.captureAndRecognize() else { return }
             // 置信度不够时不覆盖当前段位，等下一次重试
-            guard guess.digitConfidence >= 0.62, guess.leagueConfidence >= 0.60 else { return }
+            guard guess.digitConfidence >= 0.60, guess.leagueConfidence >= 0.60 else { return }
             // 等待截图期间可能已经换局或用户手动设置了段位
             guard token == self.currentToken, !model.isManualRankLockedForCurrentGame() else { return }
             finishedToken = token

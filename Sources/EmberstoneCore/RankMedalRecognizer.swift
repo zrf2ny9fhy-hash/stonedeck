@@ -179,7 +179,6 @@ public enum RankMedalRecognizer {
                 }
             }
         }
-        guard !candidates.isEmpty else { return nil }
         // 候选排序：分数优先；同分时双位数字 10 与面积更大的候选优先。
         candidates.sort { a, b in
             let sa = a.score + (a.number == 10 ? 0.025 : 0)
@@ -188,7 +187,7 @@ public enum RankMedalRecognizer {
             return a.bbox.area > b.bbox.area
         }
         guard let best = candidates.first else { return nil }
-        guard best.score >= 0.62, best.margin >= 0.035 else { return nil }
+        guard best.score >= 0.60, best.margin >= 0.03 else { return nil }
 
         // 5) 联赛颜色：取数字框左右/下方翼片主色（避开上方英雄原画）
         let lh = best.bbox.maxY - best.bbox.minY + 1
@@ -236,7 +235,7 @@ public enum RankMedalRecognizer {
 
     // MARK: - Digit classification
 
-    private struct DigitScore {
+    struct DigitScore {
         var digit: Int
         var score: Double
         var margin: Double
@@ -332,6 +331,18 @@ public enum RankMedalRecognizer {
         return union > 0 ? Double(inter) / Double(union) : 0
     }
 
+    /// 不膨胀的原始 IoU。膨胀后的 IoU 对小字号的粗笔画过宽容：
+    /// 真实截图里 7 的顶横很宽、底部没有 2 的底横，但膨胀后会与 2 几乎打平。
+    /// 原始形状 IoU 让这类结构差异更明显。
+    private static func rawIoU(_ a: [Bool], _ b: [Bool]) -> Double {
+        var inter = 0, union = 0
+        for i in 0..<(gridW * gridH) {
+            if a[i] && b[i] { inter += 1 }
+            if a[i] || b[i] { union += 1 }
+        }
+        return union > 0 ? Double(inter) / Double(union) : 0
+    }
+
     /// 模板：系统字体渲染 0–9（多种粗体字体取平均，抵消字体差异）。
     private static let templates: [[Bool]] = buildTemplates()
 
@@ -380,11 +391,13 @@ public enum RankMedalRecognizer {
         return normalize(glyph: mask, w: size, h: size)
     }
 
-    private static func bestDigit(for norm: [Bool]) -> DigitScore? {
+    static func bestDigit(for norm: [Bool]) -> DigitScore? {
         guard templates.count == 10 else { return nil }
         var scored: [(Int, Double)] = []
         for d in 0...9 {
-            scored.append((d, iou(norm, templates[d])))
+            let raw = rawIoU(norm, templates[d])
+            let dilated = iou(norm, templates[d])
+            scored.append((d, raw * 0.7 + dilated * 0.3))
         }
         scored.sort { $0.1 > $1.1 }
         guard scored.count >= 2 else { return nil }
