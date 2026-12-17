@@ -26,7 +26,10 @@ struct DeckDetailView: View {
     let target: DeckDetailTarget
 
     @Environment(\.dismiss) private var dismiss
+    /// 点击固定住的卡牌（停留显示，直到点另一张或点别处）
     @State private var selectedCardID: String?
+    /// 鼠标当前悬停的卡牌（未点击时移走即消失；已固定时移走回落到固定牌）
+    @State private var hoveredCardID: String?
     @State private var copied = false
     @State private var copyReset: DispatchWorkItem?
     @State private var showVariantEditor = false
@@ -37,6 +40,14 @@ struct DeckDetailView: View {
         self.model = model
         self.target = target
         self._selectedCardID = State(initialValue: initialSelectedCardID)
+    }
+
+    /// 当前要在右侧唯一详情位显示的卡牌：悬停优先（预览），否则显示点击固定的卡牌。
+    private var activeCardID: String? { hoveredCardID ?? selectedCardID }
+
+    private func dismissCardPreview() {
+        selectedCardID = nil
+        hoveredCardID = nil
     }
 
     /// 竞技场单轮目标（非竞技场为 nil）。
@@ -215,6 +226,9 @@ struct DeckDetailView: View {
             .padding(.horizontal, 18)
             .padding(.top, 30)
             .padding(.bottom, 14)
+            // 点击卡牌以外的空白 / 标题等区域：取消固定的卡牌详情（悬停预览由移出卡牌自动消失）
+            .contentShape(Rectangle())
+            .onTapGesture { dismissCardPreview() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .environment(\.colorScheme, .dark)
@@ -264,7 +278,7 @@ struct DeckDetailView: View {
         }
         return isHistoryOnly
             ? "\(displayDeck.heroClass?.displayName ?? "未知职业") · 历史战绩卡组 · \(bracketContext.map { "段位：\($0)" } ?? "全部段位")"
-            : "\(displayDeck.heroClass?.displayName ?? "未知职业") · \(displayDeck.totalCards) 张 · 点击卡牌查看详情\(bracketContext.map { " · 段位：\($0)" } ?? "")"
+            : "\(displayDeck.heroClass?.displayName ?? "未知职业") · \(displayDeck.totalCards) 张 · 悬停预览 / 点击固定卡牌详情\(bracketContext.map { " · 段位：\($0)" } ?? "")"
     }
 
     private var winRateCard: some View {
@@ -546,7 +560,7 @@ struct DeckDetailView: View {
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundStyle(Palette.textPrimary)
                 Spacer(minLength: 0)
-                Text("两列排布 · 点击卡牌查看详情")
+                Text("两列排布 · 悬停预览，点击固定")
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(Palette.textTertiary)
             }
@@ -558,30 +572,49 @@ struct DeckDetailView: View {
                 ], alignment: .leading, spacing: 5) {
                     ForEach(rows) { row in
                         // 注意：TrackerRowView 自身带 onTapGesture（用于局内点牌），会把外层 Button 的点击吞掉，
-                        // 所以这里不要用 Button 包，而是直接用 onRowTap 处理点击；enableHover 打开后悬停也会弹出卡牌详情。
+                        // 所以这里不要用 Button 包，而是直接用 onRowTap 处理点击。
+                        // 卡牌详情统一只显示在右侧详情位：悬停在此处预览（移走消失），点击固定（点另一张切换、点别处消失）；
+                        // 不再弹出局内那种独立悬浮卡牌窗，避免同一张牌出现两个详情。
                         TrackerRowView(
                             row: row,
                             mode: playMode,
-                            enableHover: true,
+                            enableHover: false,
                             onRowTap: {
-                                if let id = row.cardID { selectedCardID = id }
+                                if let id = row.cardID {
+                                    selectedCardID = id
+                                    hoveredCardID = nil
+                                }
                             }
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 4, style: .continuous)
                                 .strokeBorder(
-                                    selectedCardID == row.cardID ? Palette.accent.opacity(0.85) : Color.clear,
-                                    lineWidth: 1
+                                    rowCardBorder(row),
+                                    lineWidth: selectedCardID == row.cardID ? 1.4 : 1
                                 )
                                 .allowsHitTesting(false)
                         )
                         .contentShape(Rectangle())
+                        .onHover { inside in
+                            if inside {
+                                if let id = row.cardID { hoveredCardID = id }
+                            } else if hoveredCardID == row.cardID {
+                                hoveredCardID = nil
+                            }
+                        }
                     }
                 }
                 .padding(.vertical, 2)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func rowCardBorder(_ row: TrackerRowModel) -> Color {
+        guard let id = row.cardID else { return Color.clear }
+        if selectedCardID == id { return Palette.accent.opacity(0.9) }
+        if hoveredCardID == id { return Palette.accent.opacity(0.45) }
+        return Color.clear
     }
 
     // MARK: - Arena run detail（套牌牌表 + 本轮对阵胜率 + 本轮详细对局）
@@ -591,20 +624,20 @@ struct DeckDetailView: View {
     private func arenaSidePanel(_ run: ArenaRun) -> some View {
         ScrollView(.vertical, showsIndicators: true) {
             VStack(alignment: .leading, spacing: 8) {
-                if let selectedCardID, let content = CardTooltipContent.build(cardID: selectedCardID, mode: playMode) {
+                if let cardID = activeCardID, let content = CardTooltipContent.build(cardID: cardID, mode: playMode) {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
                             Image(systemName: "rectangle.stack.fill")
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundStyle(Palette.accentSoft)
-                            Text(CardDB.shared.displayName(for: selectedCardID))
+                            Text(CardDB.shared.displayName(for: cardID))
                                 .font(.system(size: 12.5, weight: .bold))
                                 .foregroundStyle(Palette.textPrimary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
                             Spacer(minLength: 0)
                             Button {
-                                self.selectedCardID = nil
+                                dismissCardPreview()
                             } label: {
                                 HStack(spacing: 2) {
                                     Image(systemName: "chevron.left")
@@ -626,7 +659,19 @@ struct DeckDetailView: View {
                         }
                         CardTooltipBody(content: content, interactiveRelated: false)
                             .frame(width: 306)
+                        if selectedCardID == cardID {
+                            Text("已固定显示 · 点另一张切换，点别处或「返回对阵」取消")
+                                .font(.system(size: 9))
+                                .foregroundStyle(Palette.textTertiary)
+                        } else if hoveredCardID == cardID {
+                            Text("悬停预览 · 点击卡牌可固定显示")
+                                .font(.system(size: 9))
+                                .foregroundStyle(Palette.textTertiary)
+                        }
                     }
+                    // 点详情区域本身不触发「点别处消失」
+                    .contentShape(Rectangle())
+                    .onTapGesture { }
                 } else {
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 6) {
@@ -650,7 +695,7 @@ struct DeckDetailView: View {
                             Image(systemName: "hand.tap.fill")
                                 .font(.system(size: 8.5, weight: .semibold))
                                 .foregroundStyle(Palette.accentSoft)
-                            Text("点击左侧任意卡牌，在这里查看卡图与完整卡牌详情")
+                            Text("悬停左侧卡牌即可预览，点击固定显示；点另一张切换，点别处消失")
                                 .font(.system(size: 9.5, weight: .medium))
                                 .foregroundStyle(Palette.textTertiary)
                             Spacer(minLength: 0)
@@ -665,6 +710,8 @@ struct DeckDetailView: View {
         }
         .frame(width: 330)
         .frame(maxHeight: .infinity, alignment: .top)
+        .contentShape(Rectangle())
+        .onTapGesture { }
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x101825)))
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -891,19 +938,22 @@ struct DeckDetailView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 7) {
-            if let selectedCardID, let content = CardTooltipContent.build(cardID: selectedCardID, mode: playMode) {
+            if let cardID = activeCardID, let content = CardTooltipContent.build(cardID: cardID, mode: playMode) {
                 HStack(spacing: 6) {
-                    Text(CardDB.shared.displayName(for: selectedCardID))
+                    Text(CardDB.shared.displayName(for: cardID))
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(Palette.textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                     Spacer(minLength: 0)
-                    Button("关闭") { self.selectedCardID = nil }
+                    Button("关闭") { dismissCardPreview() }
                         .buttonStyle(.plain)
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(Palette.textTertiary)
                 }
+                Text(selectedCardID == cardID ? "已固定 · 点另一张切换，点别处消失" : "悬停预览 · 点击固定")
+                    .font(.system(size: 9))
+                    .foregroundStyle(Palette.textTertiary)
                 CardTooltipBody(content: content, interactiveRelated: false)
                     .frame(width: 276)
                     .frame(maxHeight: .infinity, alignment: .top)
@@ -923,7 +973,7 @@ struct DeckDetailView: View {
                     Image(systemName: "hand.tap.fill")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(Palette.accentSoft)
-                    Text("点击左侧任意卡牌，查看卡图与完整卡牌详情")
+                    Text("悬停左侧卡牌即可预览，点击固定显示；点另一张切换，点别处消失")
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(Palette.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -933,6 +983,8 @@ struct DeckDetailView: View {
         .padding(10)
         .frame(width: 300, alignment: .topLeading)
         .frame(maxHeight: .infinity, alignment: .top)
+        .contentShape(Rectangle())
+        .onTapGesture { }
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x101825)))
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
