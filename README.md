@@ -1,12 +1,12 @@
-# stonedeck v2.0.15
+# stonedeck v2.0.16
 
 > macOS 端的炉石传说记牌器，仿照 Firestone 的「局内悬浮记牌器」体验，用原生 Swift / SwiftUI 独立实现。
 > 默认只读取炉石自己写出的 `Power.log`、`Decks.log` 与 `Arena.log`，不读写游戏内存、不注入、不模拟任何操作；可选开启屏幕录制，仅用于识别选牌页当前卡组名称、套牌编辑器右侧套牌列表（不保存、不上传截图）。
 
 ## 下载
 
-- 最新版：[GitHub Releases · stonedeck v2.0.15](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（macOS 14+，公开仓库，所有人可直接下载）
-- 直接下载：[stonedeck-v2.0.15-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v2.0.15/stonedeck-v2.0.15-macOS.zip)
+- 最新版：[GitHub Releases · stonedeck v2.0.16](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（macOS 14+，公开仓库，所有人可直接下载）
+- 直接下载：[stonedeck-v2.0.16-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v2.0.16/stonedeck-v2.0.16-macOS.zip)
 - 解压后把 `stonedeck.app` 拖进「应用程序」；首次打开如果被 Gatekeeper 拦截，右键选择「打开」。只需要保留一个 `stonedeck.app`，不要复制多份。
 
 ![双面板悬浮记牌器](docs/screenshots/overlay_duo.png)
@@ -149,12 +149,13 @@ Firestone 是 Windows 上（Overwolf 平台）非常流行的炉石伴侣，核�
 - **客户端竞技场战绩图标统一（v2.0.9）**：控制台每条 `英雄（胜-负）` 后也使用与记牌器相同的 `ArenaCompactScoreBadge`（金色翅膀胜场数字 + 3 个失败方格，黑边白心数字）。
 - **标准/狂野实时段位移位放大（v2.0.10）**：记牌器的标准/狂野实时段位从顶端标题栏移到「来自炉石」后，和竞技场实时成绩同一位置；段位徽章由 22pt 放大到 28pt，悬停仍提示本局记录段位与对应统计分组。
 - **竞技场胜场底图去 0（v2.0.11）**：清理 `arena_wins_wings.png` 中烘死的旧数字 0（补成金色盾牌底纹）；胜场数字全部由 `ArenaOutlinedNumber` 按当前胜场动态绘制，黑边白心，不会再透出旧 0。
-- **竞技场重选同步修复（v2.0.15）**：借鉴 Firestone 用实时 `currentDeck` 作为套牌权威源（[arena-draft-manager.service.ts](https://github.com/Zero-to-Heroes/firestone/blob/master/libs/arena/common/src/lib/services/arena-draft-manager.service.ts)）：选完 5 张新牌后用上一份完整 30 张 + 新选牌显示暂态 35 张，弃牌期间用 `Decks.log` 的 `Finished Editing Deck` 最终 30 张替换，并禁止编辑器 OCR 的可见半截列表覆盖它。另修复 `CHANGE_ENTITY` 变形后 `TAG_CHANGE` 括号里的旧 `cardId` 覆盖新身份（如历战无面者→星辰的学生）导致牌库补全校验失败、显示大量未知卡牌的问题。
-- **排位星数与酒馆战棋分数（v2.0.15）**：客户端段位徽记改用无星版资源（不再显示图里烘死的三颗星）；天梯选牌页在段位数字上方读取亮金色已得星数（0–3 颗），标准/狂野分别保存，并只在记牌器我方标题的段位徽章旁显示实时 `1★`。用户确认「你的等级 996」实际是**酒馆战棋**的等级积分：已清掉旧版误存的 `arenaRating`（「竞技场战绩」卡片不再显示 996），改写入独立 `battlegroundsRating` 并在客户端新增的「酒馆战棋」卡片中显示；记牌器不显示。中心 OCR 裁剪高度扩到 0.70H，避免裁掉「996」。修复手动选择具体段位时二级子菜单在鼠标移过去前消失的问题：改为同一级菜单按联赛分组，直接列出 1–10 级。
-- **天梯选牌页段位实时识别（v2.0.15）**：不再只在已有段位级数相同时补星数。用选牌页专用窄裁剪（`x 0.35–0.85 / y 0.02–0.50`；0.70H 中央大裁剪会把 5 漏掉）+ 字号过滤（段位数字 OCR 框高 ≥0.04，排除牌表的小数字）+ Vision 数字 + 徽章颜色联赛分类（`RankMedalRecognizer.leagueForLobby`）+ 数字上方亮星计数，直接识别完整 `联赛 + 级数 + 星数`（示例截图识别为「铂金 5 · 1★」），更新当前记录模式（标准/狂野各自独立）的段位簿。修复客户端停留在旧「铂金10」而屏幕实际为「铂金5」时不更新的问题。
-- **选牌页段位优先于对局内小徽章（v2.0.15）**：实测对局内徽章很小、受背景光影响，`RankMedalWatcher` 曾在金棕色棋盘上把铂金5误判成青铜5（hue 38.4 / sat .57 / val .53 → 现有色相分类器返回 bronze 0.70），并把刚读到的铂金5与星数覆盖掉。现在只要该天梯已有选牌页识别出的星数（包含完整联赛+级数），对局内 `RankMedalWatcher` 就不再改写；回到选牌页会重新校准。
-- **酒馆战棋分数独立识别（v2.0.15）**：新增 `battlegroundsRating` 与独立持久化键；screen OCR 在确认的「酒馆战棋/战棋/Battlegrounds」页面读取「你的等级 996」写入 `酒馆战棋分数 996`，与 `竞技场等级`、标准/狂野段位完全分开，不再混用。主控制台新增一张「酒馆战棋」卡片（`BattlegroundsScoreCard`，类似「竞技场战绩」的 CardShell）显示酒馆战棋分数，记牌器仍不显示。进入对应页面自动重扫；值相同不写、变了才更新。
-- **竞技场牌表 30 张不再被后续 28 张日志覆盖（v2.0.15）**：弃牌完成时 `Decks.log` 的 `Finished Editing Deck` 是 30 张完整牌表并已写入 `arenaDecks`；之后 `Arena.log` 的 `OnChoicesAndContents` 会反复给出 28 张（与 30 张 final code 对比缺 4 级多 2 张，实测就是弃牌阶段后的错误列表）。现在 `applyArenaDraftSnapshot` 优先采用已保存的 30 张权威记录（重启后读新日志同样生效），`Arena.log` 的 28 张只在没有最终记录时作为选牌占位，不再把记牌器张数盖回 28。
+- **竞技场重选同步修复（v2.0.16）**：借鉴 Firestone 用实时 `currentDeck` 作为套牌权威源（[arena-draft-manager.service.ts](https://github.com/Zero-to-Heroes/firestone/blob/master/libs/arena/common/src/lib/services/arena-draft-manager.service.ts)）：选完 5 张新牌后用上一份完整 30 张 + 新选牌显示暂态 35 张，弃牌期间用 `Decks.log` 的 `Finished Editing Deck` 最终 30 张替换，并禁止编辑器 OCR 的可见半截列表覆盖它。另修复 `CHANGE_ENTITY` 变形后 `TAG_CHANGE` 括号里的旧 `cardId` 覆盖新身份（如历战无面者→星辰的学生）导致牌库补全校验失败、显示大量未知卡牌的问题。
+- **客户端段位标题显示实时星数（v2.0.16）**：主控制台「记录胜率」卡片右上角的 `标准 · 铂金 4` 标题后追加当前星数，显示为 `标准 · 铂金 4 · 1★`；传说不显示星数。星数来自已经按选牌页/对战页多重参考识别并持久化的 `rankStarsByLadder`，与记牌器我方徽章旁的数字同源。
+- **排位星数与酒馆战棋分数（v2.0.16）**：客户端段位徽记改用无星版资源（不再显示图里烘死的三颗星）；天梯选牌页在段位数字上方读取亮金色已得星数（0–3 颗），标准/狂野分别保存，并只在记牌器我方标题的段位徽章旁显示实时 `1★`。用户确认「你的等级 996」实际是**酒馆战棋**的等级积分：已清掉旧版误存的 `arenaRating`（「竞技场战绩」卡片不再显示 996），改写入独立 `battlegroundsRating` 并在客户端新增的「酒馆战棋」卡片中显示；记牌器不显示。中心 OCR 裁剪高度扩到 0.70H，避免裁掉「996」。修复手动选择具体段位时二级子菜单在鼠标移过去前消失的问题：改为同一级菜单按联赛分组，直接列出 1–10 级。
+- **天梯选牌页段位实时识别（v2.0.16）**：不再只在已有段位级数相同时补星数。用选牌页专用窄裁剪（`x 0.35–0.85 / y 0.02–0.50`；0.70H 中央大裁剪会把 5 漏掉）+ 字号过滤（段位数字 OCR 框高 ≥0.04，排除牌表的小数字）+ Vision 数字 + 徽章颜色联赛分类（`RankMedalRecognizer.leagueForLobby`）+ 数字上方亮星计数，直接识别完整 `联赛 + 级数 + 星数`（示例截图识别为「铂金 5 · 1★」），更新当前记录模式（标准/狂野各自独立）的段位簿。修复客户端停留在旧「铂金10」而屏幕实际为「铂金5」时不更新的问题。
+- **选牌页段位优先于对局内小徽章（v2.0.16）**：实测对局内徽章很小、受背景光影响，`RankMedalWatcher` 曾在金棕色棋盘上把铂金5误判成青铜5（hue 38.4 / sat .57 / val .53 → 现有色相分类器返回 bronze 0.70），并把刚读到的铂金5与星数覆盖掉。现在只要该天梯已有选牌页识别出的星数（包含完整联赛+级数），对局内 `RankMedalWatcher` 就不再改写；回到选牌页会重新校准。
+- **酒馆战棋分数独立识别（v2.0.16）**：新增 `battlegroundsRating` 与独立持久化键；screen OCR 在确认的「酒馆战棋/战棋/Battlegrounds」页面读取「你的等级 996」写入 `酒馆战棋分数 996`，与 `竞技场等级`、标准/狂野段位完全分开，不再混用。主控制台新增一张「酒馆战棋」卡片（`BattlegroundsScoreCard`，类似「竞技场战绩」的 CardShell）显示酒馆战棋分数，记牌器仍不显示。进入对应页面自动重扫；值相同不写、变了才更新。
+- **竞技场牌表 30 张不再被后续 28 张日志覆盖（v2.0.16）**：弃牌完成时 `Decks.log` 的 `Finished Editing Deck` 是 30 张完整牌表并已写入 `arenaDecks`；之后 `Arena.log` 的 `OnChoicesAndContents` 会反复给出 28 张（与 30 张 final code 对比缺 4 级多 2 张，实测就是弃牌阶段后的错误列表）。现在 `applyArenaDraftSnapshot` 优先采用已保存的 30 张权威记录（重启后读新日志同样生效），`Arena.log` 的 28 张只在没有最终记录时作为选牌占位，不再把记牌器张数盖回 28。
 - **记录胜率（D2 段位 + 职业/卡组下钻）**：卡片顶部与第一行先选**段位**（下拉 6 个选项，由低到高：钻五以下 / 钻五到传说 / 传说 10000 开外 / 传说 10000–5000 / 传说 5000–500 / 传说 500 以内），新结束的对局会记入所选段位；当前精确段位（如铂金 9）属于哪个分组，就自动记入哪个分组。第一行显示全部炉石职业（战士、萨满祭司、潜行者、圣骑士、猎人、德鲁伊、术士、法师、牧师、恶魔猎手、死亡骑士，各带该段位场次）；点职业显示**该职业在当前段位的总胜率**与该职业下**各卡组胜率**；点击卡组打开**卡组详情**，显示该卡组在当前段位/模式下的**对战总胜率**与**对阵全职业分别的胜率**（没交手过的职业显示 —）。旧版本里没记段位的对局不会混入任何段位，卡片会提示「另有 N 场旧对局未记录段位」，可一键归入当前选中段位（手动操作，不自动猜测）。「最近对局」仍可按段位筛选并与模式筛选叠加；**局内悬浮窗仍只显示「套牌胜率 + 对阵本局对手职业胜率」两行**，不受段位影响
 - **记牌器记录当前段位并同步到客户端段位胜率**：每局**开局时**锁定要记录的段位（对局中途改段位不会改写正在进行的这局；自动识别到精确段位后会更新本局锁定）；**只有天梯（`GT_RANKED`）对局记入段位**，竞技场 / 乱斗 / 休闲 / 好友 / 练习按未记段位处理。悬浮窗我方标题栏显示当前记录段位小徽章（如「钻5-传」「500内」，悬停有完整说明）；菜单栏新增「记录段位」子菜单可直接切换，主控制台「记录胜率」卡片里的段位下拉与它同步。对局结束时写入历史 `rankBracketRaw`，立刻归类到对应段位，并同步进客户端「记录胜率」卡片的职业 / 卡组 / 段位胜率、卡组详情的总胜率与对阵全职业胜率，以及「最近对局」的段位筛选
 - **卡组版本合并（D3）**：同一副牌改了牌、或在炉石里另存/新建了一套（卡组 ID 变了）时，在卡组详情页点「合并其他版本…」，勾选同一副牌的其它版本并命名版本组；合并后卡组详情、累计胜率、对阵职业、段位统计都会把组内所有版本一起计算，历史记录仍保留原始卡组身份，点「拆分」恢复各自独立统计；旧历史没有卡组 ID 时按版本组内成员名兜底匹配。同一卡组身份不会同时属于多个版本组（合并时自动从旧组移出，旧组不足 2 个版本自动解散）；版本组保存在本机 `deck_variant_groups.json`，可改名、可移除单个版本
@@ -174,7 +175,7 @@ Firestone 是 Windows 上（Overwolf 平台）非常流行的炉石伴侣，核�
 
 ## 快速开始
 
-1. 把 `dist/stonedeck.app`（或解压 zip 得到的 `stonedeck.app`）安装到固定位置，推荐 `/Applications/stonedeck.app`。也可以运行 `scripts/install_local_app.sh [App或zip]`：它会覆盖安装到固定路径并打开；以后更新继续用同一个脚本即可。版本 v2.0.15。
+1. 把 `dist/stonedeck.app`（或解压 zip 得到的 `stonedeck.app`）安装到固定位置，推荐 `/Applications/stonedeck.app`。也可以运行 `scripts/install_local_app.sh [App或zip]`：它会覆盖安装到固定路径并打开；以后更新继续用同一个脚本即可。版本 v2.0.16。
    菜单栏会出现火焰图标，同时打开主控制台。
 2. **先看效果**：点击主页的「**开始演示对局**」。约 3 秒后屏幕左右两边各出现一块窄面板（左对手、右我方），完整播放一局 21 回合的圣骑士 vs 法师演示对局并循环重播。演示使用真实的日志解析链路。
 3. **接入真实炉石**：
@@ -198,7 +199,7 @@ stonedeck 的左右面板和全局效果面板是**独立于炉石的悬浮窗�
 4. 炉石尽量使用**窗口模式 / 无边框窗口**，关闭或移开 stonedeck 主控制台、聊天软件和其它私人窗口；把左右面板和全局效果面板摆到炉石画面内、对齐好位置。
 5. 插件本身没有音频；直播声音仍由直播姬的麦克风/系统音频源负责。若桌面还有其他窗口，可在直播姬里裁剪或换一份干净的桌面场景。
 
-> 悬浮窗现在带有窗口标题：`stonedeck 我方`、`stonedeck 对手`、`stonedeck 全局效果`；直播姬的窗口捕捉列表里可以看到它们（`stonedeck v2.0.15` 是主控制台，不是悬浮窗）。但只捕获 `Hearthstone` 窗口仍然拍不到插件；要一个源同时拍炉石和插件，还是请用**显示器捕获**。若坚持用窗口捕获，需要把炉石窗口和这三个悬浮窗分别加为窗口源，再手动排版；一般不如显示器捕获方便。
+> 悬浮窗现在带有窗口标题：`stonedeck 我方`、`stonedeck 对手`、`stonedeck 全局效果`；直播姬的窗口捕捉列表里可以看到它们（`stonedeck v2.0.16` 是主控制台，不是悬浮窗）。但只捕获 `Hearthstone` 窗口仍然拍不到插件；要一个源同时拍炉石和插件，还是请用**显示器捕获**。若坚持用窗口捕获，需要把炉石窗口和这三个悬浮窗分别加为窗口源，再手动排版；一般不如显示器捕获方便。
 
 如果当前直播姬版本不支持「显示器捕获」或不支持排除直播姬窗口，可以改用 OBS Studio：添加「显示器捕获」+ 裁剪到炉石区域，再用 B站推流码开播；OBS 里同样可以把 stonedeck 的悬浮窗口一起捕获。
 
@@ -271,7 +272,7 @@ EMBER_REAL_LOG=/path/to/Power.log swift run --disable-sandbox EmberstoneSelfTest
 
 ## 项目结构
 
-> 对外产品名、App、可执行产品和版本为 stonedeck v2.0.15；内部 Swift target 和数据目录仍沿用 `Emberstone` / `EmberstoneCore`，用于兼容已有用户数据、偏好与旧版本升级。
+> 对外产品名、App、可执行产品和版本为 stonedeck v2.0.16；内部 Swift target 和数据目录仍沿用 `Emberstone` / `EmberstoneCore`，用于兼容已有用户数据、偏好与旧版本升级。
 
 ```
 Package.swift
@@ -320,7 +321,7 @@ Tests/EmberstoneSelfTest/         # 核心自测可执行目标（Check.swift / 
 scripts/package_app.sh            # 打包脚本（固定 Apple Development 签名并校验 designated requirement）
 scripts/install_local_app.sh      # 安装/更新到固定路径；旧 ad-hoc 授权可一次性 --reset-screen-permission
 docs/screenshots/                 # 界面预览图
-dist/                             # 构建产物：stonedeck.app 与 stonedeck-v2.0.15-macOS.zip
+dist/                             # 构建产物：stonedeck.app 与 stonedeck-v2.0.16-macOS.zip
 ```
 
 ## 设计要点

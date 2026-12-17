@@ -996,6 +996,9 @@ struct RankBracketCard: View {
 
     private var rankHeaderText: String {
         if let pos = model.currentRankPosition {
+            if let stars = model.currentRankStars, pos.league != .legend {
+                return "\(model.activeRankLadder.title) · \(pos.title) · \(stars)★"
+            }
             return "\(model.activeRankLadder.title) · \(pos.title)"
         }
         return "\(model.activeRankLadder.title) · \(bracket.title)"
