@@ -141,6 +141,9 @@ public final class GameLogState {
     /// 上几局从可靠线索学到的本地账号（GameAccountId hi/lo），用于下一局直接锁定我方。
     public var preferredLocalAccountHi: Int?
     public var preferredLocalAccountLo: Int?
+    /// 本局双方曾达到的最大法力（可用水晶）/ 最大生命（最大生命值）峰值，键为玩家实体 ID。
+    public var peakManaByPlayer: [Int: Int] = [:]
+    public var peakHealthByPlayer: [Int: Int] = [:]
     public enum LocalIdentitySource: String, Sendable {
         case preferredAccount
         case namedPlayer

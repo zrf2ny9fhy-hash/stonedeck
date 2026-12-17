@@ -1966,6 +1966,163 @@ enum CoreChecks {
 // MARK: - Real log smoke test support
 
 extension CoreChecks {
+
+    // MARK: - P0 局内追踪细节
+
+    /// 对手卡组原型推测：内置原型表可加载；打分、证据阈值、领先分差与模式限制。
+    static func opponentArchetypeGuess() {
+        let bundled = OpponentArchetypeStore.shared
+        expect(!bundled.isEmpty, "应能加载内置原型表 archetypes_zhCN.json")
+        expect(bundled.contains { $0.format == "standard" && $0.heroClass == .mage })
+        expect(bundled.allSatisfy { $0.totalCards == 30 || $0.totalCards == 40 })
+
+        func map(_ list: [(String, Int)]) -> [String: Int] {
+            var m: [String: Int] = [:]
+            for (id, count) in list { m[id, default: 0] += count }
+            return m
+        }
+        let a = OpponentArchetype(id: "test:a", archetypeId: "a", name: "测试法师A", heroClassCode: "MAGE", format: "standard", cards: map(DemoScript.opponentDeckList))
+        let b = OpponentArchetype(id: "test:b", archetypeId: "b", name: "测试法师B", heroClassCode: "MAGE", format: "standard", cards: map(DemoScript.localDeckList))
+        let played = DemoScript.opponentDeckList.flatMap { Array(repeating: $0.0, count: $0.1) }
+        let db = CardDB.shared
+
+        let guess = OpponentDeckDetector.detect(playedCardIDs: played, heroClass: .mage, mode: .standard, archetypes: [a, b], cardDB: db)
+        expect(guess?.name == "测试法师A")
+        expect((guess?.evidenceCount ?? 0) >= 4)
+        expect((guess?.confidence ?? 0) > 0.9)
+        expect((guess?.excessCount ?? 1) == 0)
+
+        // 证据不足（< 4 张）不猜
+        expect(OpponentDeckDetector.detect(playedCardIDs: Array(played.prefix(2)), heroClass: .mage, mode: .standard, archetypes: [a, b], cardDB: db) == nil)
+        // 竞技场 / 乱斗等模式不猜
+        expect(OpponentDeckDetector.detect(playedCardIDs: played, heroClass: .mage, mode: .arena, archetypes: [a, b], cardDB: db) == nil)
+        // 职业不符不猜
+        expect(OpponentDeckDetector.detect(playedCardIDs: played, heroClass: .warrior, mode: .standard, archetypes: [a, b], cardDB: db) == nil)
+        // 同名原型并列最佳时仍可猜（不按分差淘汰）
+        let a2 = OpponentArchetype(id: "test:a2", archetypeId: "a2", name: "测试法师A", heroClassCode: "MAGE", format: "standard", cards: map(DemoScript.opponentDeckList))
+        expect(OpponentDeckDetector.detect(playedCardIDs: played, heroClass: .mage, mode: .standard, archetypes: [a, a2], cardDB: db)?.name == "测试法师A")
+        // 幸运币 / 衍生物（不可收藏）不计入证据
+        let coinsOnly = Array(repeating: "GAME_005", count: 10)
+        expect(OpponentDeckDetector.detect(playedCardIDs: coinsOnly, heroClass: .mage, mode: .standard, archetypes: [a, b], cardDB: db) == nil)
+    }
+
+    /// P0 快照细节：对手手牌元数据、奥秘候选、计数器、峰值、随从入场顺序。
+    static func p0LocalTrackingDetails() throws {
+        func line(_ payload: String) -> String {
+            "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)"
+        }
+        let parser = PowerLogParser()
+        parser.setPreferredLocalAccount(hi: 1, lo: 20)
+        parser.feed([
+            line("CREATE_GAME"),
+            line("    GameEntity EntityID=1"),
+            line("        tag=TURN value=5"),
+            line("        tag=STEP value=MAIN_READY"),
+            line("        tag=STATE value=RUNNING"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=20]"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=10]"),
+            line("    FULL_ENTITY - Creating ID=6 CardID=HERO_04"),
+            line("        tag=ZONE value=PLAY"),
+            line("        tag=CONTROLLER value=1"),
+            line("        tag=CARDTYPE value=HERO"),
+            line("        tag=HEALTH value=30"),
+            line("    FULL_ENTITY - Creating ID=7 CardID=HERO_08"),
+            line("        tag=ZONE value=PLAY"),
+            line("        tag=CONTROLLER value=2"),
+            line("        tag=CARDTYPE value=HERO"),
+            line("        tag=HEALTH value=30"),
+            line("TAG_CHANGE Entity=[name=我 id=2 zone=PLAY zonePos=0 cardId= player=1] tag=HERO_ENTITY value=6"),
+            line("TAG_CHANGE Entity=[name=你 id=3 zone=PLAY zonePos=0 cardId= player=2] tag=HERO_ENTITY value=7"),
+            // 对手手牌：冰风雪人第 5 回合从牌库抽到，+2/+2 且已锻造
+            line("FULL_ENTITY - Creating ID=50 CardID=CORE_CS2_182"),
+            line("    tag=ZONE value=DECK"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("    tag=ATK value=4"),
+            line("    tag=HEALTH value=5"),
+            line("TAG_CHANGE Entity=50 tag=ZONE value=HAND"),
+            line("TAG_CHANGE Entity=50 tag=ATK value=6"),
+            line("TAG_CHANGE Entity=50 tag=HEALTH value=7"),
+            line("TAG_CHANGE Entity=50 tag=FORGED value=1"),
+            // 对手连续打出两个随从（入场顺序 1、2）
+            line("FULL_ENTITY - Creating ID=60 CardID=CORE_CS2_182"),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("    tag=ATK value=4"),
+            line("    tag=HEALTH value=5"),
+            line("TAG_CHANGE Entity=60 tag=ZONE value=PLAY"),
+            line("TAG_CHANGE Entity=60 tag=ZONE_POSITION value=1"),
+            line("FULL_ENTITY - Creating ID=61 CardID=CORE_CS2_189"),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("    tag=ATK value=3"),
+            line("    tag=HEALTH value=2"),
+            line("TAG_CHANGE Entity=61 tag=ZONE value=PLAY"),
+            line("TAG_CHANGE Entity=61 tag=ZONE_POSITION value=2"),
+            // 对手一个未揭晓的奥秘 + 一个本局已经触发过的奥秘（法术反制）
+            line("FULL_ENTITY - Creating ID=70 CardID="),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=SPELL"),
+            line("TAG_CHANGE Entity=70 tag=ZONE value=SECRET"),
+            line("FULL_ENTITY - Creating ID=71 CardID=CORE_EX1_287"),
+            line("    tag=ZONE value=HAND"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=SPELL"),
+            line("TAG_CHANGE Entity=71 tag=ZONE value=SECRET"),
+            line("TAG_CHANGE Entity=71 tag=ZONE value=GRAVEYARD"),
+            // 计数器与峰值
+            line("TAG_CHANGE Entity=3 tag=CORPSES value=7"),
+            line("TAG_CHANGE Entity=7 tag=SPELLPOWER value=2"),
+            line("TAG_CHANGE Entity=2 tag=FATIGUE value=1"),
+            line("TAG_CHANGE Entity=2 tag=RESOURCES value=4"),
+            line("TAG_CHANGE Entity=2 tag=RESOURCES_USED value=1"),
+            line("TAG_CHANGE Entity=7 tag=HEALTH value=36"),
+        ])
+        guard let snap = parser.snapshot() else { fail("应生成快照"); return }
+
+        // A2 对手手牌元数据
+        guard let handCard = snap.opponentKnownHand.first(where: { $0.id == 50 }) else { fail("对手已知手牌应包含 ID 50"); return }
+        expect(handCard.drawnTurn == 5, "抽牌回合应为 5，实际 \(String(describing: handCard.drawnTurn))")
+        expect(handCard.buffAttack == 2)
+        expect(handCard.buffHealth == 2)
+        expect(handCard.isForged, "FORGED=1 应标记为已锻造")
+
+        // A6 随从入场顺序
+        let oppBoard = snap.opponentBoard.sorted { ($0.playOrder ?? 99) < ($1.playOrder ?? 99) }
+        expect(oppBoard.count == 2)
+        expect(oppBoard.first?.playOrder == 1, "第一个打出的随从入场顺序应为 1")
+        expect(oppBoard.last?.playOrder == 2, "第二个打出的随从入场顺序应为 2")
+
+        // A3 奥秘候选：有未揭晓奥秘时按法师给出候选；已触发过的法术反制被排除
+        expect(!snap.secretCandidates.isEmpty, "有未揭晓奥秘时应有候选列表")
+        expect(snap.secretCandidates.allSatisfy { !$0.cardID.isEmpty })
+        let blocked = snap.secretCandidates.first(where: { $0.cardID == "CORE_EX1_287" })
+        expect(blocked != nil, "候选里应包含已触发过的法术反制（标记为排除）")
+        expect(blocked?.isExcluded == true)
+        expect(blocked?.reason != nil)
+        expect(snap.secretCandidates.contains { !$0.isExcluded }, "应还有至少一个可能候选")
+        // 没有未揭晓奥秘的卡组不应产生候选
+        expect(SecretHelper.candidates(heroClass: .warrior, standardOnly: true, cardDB: .shared).isEmpty)
+
+        // A4 计数器
+        expect(snap.localCounters.contains { $0.id == "fatigue" && $0.text == "下抽疲劳 +2" }, "疲劳 1 应显示下抽疲劳 +2")
+        expect(snap.opponentCounters.contains { $0.id == "corpses" && $0.text == "尸体 7" })
+        expect(snap.opponentCounters.contains { $0.id == "spellpower" && $0.text == "法强 +2" })
+        expect(snap.opponentCounters.contains { $0.id == "graveyard" && $0.text == "墓地 1" })
+        expect(!snap.localCounters.contains { $0.id == "corpses" }, "没有尸体标签时不应显示 0")
+
+        // A5 峰值：本地可用法力峰 4，对手最大生命峰 36
+        expect(snap.localPeaks.peakMana == 4, "本地法力峰值应为 4，实际 \(snap.localPeaks.peakMana)")
+        expect(snap.opponentPeaks.peakHealth == 36, "对手生命峰值应为 36，实际 \(snap.opponentPeaks.peakHealth)")
+        expect(snap.localPeaks.peakHealth == 30)
+
+        // A1 证据不足时不显示对手原型推测
+        expect(snap.opponentDeckGuess == nil)
+    }
+
     /// 用真实的 Power.log 做冒烟测试：EMBER_REAL_LOG=/path/to/Power.log swift run EmberstoneSelfTest
     static func realLogSmoke() throws {
         guard let path = ProcessInfo.processInfo.environment["EMBER_REAL_LOG"], !path.isEmpty else { return }

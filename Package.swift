@@ -11,7 +11,10 @@ let package = Package(
     targets: [
         .target(
             name: "EmberstoneCore",
-            resources: [.copy("Resources/cards_zhCN.json")]
+            resources: [
+                .copy("Resources/cards_zhCN.json"),
+                .copy("Resources/archetypes_zhCN.json"),
+            ]
         ),
         .executableTarget(
             name: "Emberstone",

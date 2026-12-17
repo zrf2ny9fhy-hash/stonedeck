@@ -35,11 +35,15 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/$PRODUCT_NAME" "$APP/Contents/MacOS/$APP_NAME"
 cp "$WORK/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
-RES_BUNDLE="$BIN_DIR/Emberstone_EmberstoneCore.bundle"
+RES_BUNDLE="$BIN_DIR/stonedeck_EmberstoneCore.bundle"
 if [[ ! -d "$RES_BUNDLE" ]]; then
-  echo "找不到资源包：$RES_BUNDLE" >&2
+  RES_BUNDLE="$BIN_DIR/Emberstone_EmberstoneCore.bundle"
+fi
+if [[ ! -d "$RES_BUNDLE" ]]; then
+  echo "找不到资源包：$BIN_DIR/stonedeck_EmberstoneCore.bundle" >&2
   exit 1
 fi
+# 资源包放进标准 Contents/Resources 位置（Bundle.module 在 .app 内会按 bundleURL 找到它）。
 cp -R "$RES_BUNDLE" "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<PLIST

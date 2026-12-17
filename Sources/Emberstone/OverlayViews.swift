@@ -27,6 +27,12 @@ struct TrackerPanelView: View {
                 TrackerDeckPreviewContent(model: model, deck: preview)
             } else if let snap = model.snapshot {
                 TrackerHeroHeader(model: model, snapshot: snap, side: side)
+                if model.showCounters, countersVisible(snapshot: snap) {
+                    TrackerCountersStrip(
+                        counters: side == .local ? snap.localCounters : snap.opponentCounters,
+                        peaks: side == .local ? snap.localPeaks : snap.opponentPeaks
+                    )
+                }
                 if side == .local {
                     // Firestone 风格战绩统计表：套牌胜率 + 对阵各职业（固定在我方面板顶部）
                     TrackerStatsBlock(stats: model.winStats())
@@ -113,10 +119,17 @@ struct TrackerPanelView: View {
         let panelMax = userSize?.height ?? max(240, visible - 56)
         // 英雄头：对手去掉 ID 行后 60；我方面板还有自己的 BattleTag/ID 行与法力水晶栏 → 89
         var fixed: CGFloat = 24 + (side == .local ? 89 : 60)
+        if model.showCounters, countersVisible(snapshot: snap) { fixed += TrackerCountersStrip.height }
         if side == .local { fixed += TrackerStatsBlock.height(rowCount: model.winStats().rowCount) }
         if side == .local && snap.phase == .ended { fixed += 24 }
         if snap.phase == .mulligan { fixed += 22 }
         return max(120, panelMax - fixed)
+    }
+
+    private func countersVisible(snapshot snap: GameSnapshot) -> Bool {
+        let counters = side == .local ? snap.localCounters : snap.opponentCounters
+        let peaks = side == .local ? snap.localPeaks : snap.opponentPeaks
+        return !counters.isEmpty || peaks.peakMana > 0 || peaks.peakHealth > 0
     }
 }
 
@@ -467,6 +480,17 @@ struct TrackerHeroHeader: View {
                                 .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.green.opacity(0.16)))
                                 .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.green.opacity(0.34), lineWidth: 0.8))
                         }
+                        if side == .opponent, let guess = snapshot.opponentDeckGuess, !guess.name.isEmpty {
+                            Text("疑似 \(guess.name)")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(Color(hex: 0xB99CFF))
+                                .padding(.horizontal, 4)
+                                .frame(height: 13)
+                                .fixedSize()
+                                .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Color(hex: 0xB99CFF).opacity(0.16)))
+                                .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Color(hex: 0xB99CFF).opacity(0.34), lineWidth: 0.8))
+                                .help("根据对手已亮出的 \(guess.evidenceCount) 张牌推测（\(Int((guess.confidence * 100).rounded()))% 吻合），只是猜测，不是确定卡组")
+                        }
                     }
                     Text(subtitle)
                         .font(.system(size: 9.5, weight: .semibold))
@@ -757,6 +781,87 @@ struct TrackerStatStrip: View {
             }
         }
         .frame(height: 21)
+        .background(TrackerTheme.statBar)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(TrackerTheme.rowLine).frame(height: 1)
+        }
+    }
+}
+
+// MARK: - Counters strip（局内紧凑计数器条）
+
+/// 悬浮窗头部统计条下方的紧凑计数器条：法力/生命峰值 + 疲劳/尸体/法强/墓地等。
+/// 内容超出宽度时在条内横向滚动，点左侧小箭头可收起。
+struct TrackerCountersStrip: View {
+    static let height: CGFloat = 20
+
+    private struct Chip: Identifiable {
+        let id: String
+        let text: String
+        let tint: Color
+    }
+
+    let counters: [CounterInfo]
+    let peaks: PlayerPeaks
+    @State private var collapsed = false
+
+    private var chips: [Chip] {
+        var out: [Chip] = []
+        if peaks.peakMana > 0 {
+            out.append(Chip(id: "peakMana", text: "法力峰 \(peaks.peakMana)", tint: Color(hex: 0x62B8FF)))
+        }
+        if peaks.peakHealth > 0 {
+            out.append(Chip(id: "peakHealth", text: "生命峰 \(peaks.peakHealth)", tint: Palette.green))
+        }
+        for counter in counters {
+            out.append(Chip(id: counter.id, text: counter.text, tint: Self.tint(for: counter.id)))
+        }
+        return out
+    }
+
+    private static func tint(for id: String) -> Color {
+        switch id {
+        case "fatigue": return Color(hex: 0xFF8B7A)
+        case "corpses": return Color(hex: 0xB99CFF)
+        case "spellpower": return Color(hex: 0x62B8FF)
+        case "excavate": return Palette.gold
+        default: return TrackerTheme.textDim
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Button(action: { collapsed.toggle() }) {
+                Image(systemName: collapsed ? "chevron.right" : "chevron.down")
+                    .font(.system(size: 7, weight: .heavy))
+                    .foregroundStyle(TrackerTheme.textFaint)
+                    .frame(width: 13, height: Self.height)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(collapsed ? "展开计数器" : "收起计数器")
+            if collapsed {
+                Text("计数器 \(chips.count)")
+                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                    .foregroundStyle(TrackerTheme.textFaint)
+                Spacer(minLength: 0)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        ForEach(chips) { chip in
+                            Text(chip.text)
+                                .font(.system(size: 9, weight: .bold, design: .rounded))
+                                .foregroundStyle(chip.tint)
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                    }
+                    .padding(.trailing, 5)
+                }
+            }
+        }
+        .padding(.leading, 3)
+        .frame(height: Self.height)
         .background(TrackerTheme.statBar)
         .overlay(alignment: .bottom) {
             Rectangle().fill(TrackerTheme.rowLine).frame(height: 1)

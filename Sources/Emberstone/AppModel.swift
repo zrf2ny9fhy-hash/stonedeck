@@ -233,6 +233,13 @@ final class AppModel: ObservableObject {
             if !isPreview { UserDefaults.standard.set(showGlobalEffectsPanel, forKey: "showGlobalEffectsPanel") }
         }
     }
+    /// 紧凑计数器条（法力/生命峰值、疲劳、尸体、法强、墓地等）。默认开启。
+    @Published var showCounters: Bool = (UserDefaults.standard.object(forKey: "showCounters") as? Bool) ?? true {
+        didSet {
+            guard oldValue != showCounters else { return }
+            if !isPreview { UserDefaults.standard.set(showCounters, forKey: "showCounters") }
+        }
+    }
     /// 全局效果小面板是否折叠到标题栏（最小化）；位置不变，再次点击按钮恢复展开高度。
     @Published var globalEffectsPanelMinimized: Bool = (UserDefaults.standard.object(forKey: "globalEffectsPanelMinimized") as? Bool) ?? false {
         didSet {

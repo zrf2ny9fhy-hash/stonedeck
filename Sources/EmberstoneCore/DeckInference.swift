@@ -127,7 +127,13 @@ extension GameSnapshot {
             globalEffects: globalEffects,
             copyEvents: copyEvents,
             burnedCards: burnedCards,
-            tornCards: tornCards
+            tornCards: tornCards,
+            opponentDeckGuess: opponentDeckGuess,
+            localCounters: localCounters,
+            opponentCounters: opponentCounters,
+            localPeaks: localPeaks,
+            opponentPeaks: opponentPeaks,
+            secretCandidates: secretCandidates
         )
     }
 }

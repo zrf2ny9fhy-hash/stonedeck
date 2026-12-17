@@ -308,7 +308,7 @@ public final class CardDB: @unchecked Sendable {
     // MARK: - Loading
 
     private static func bundledURL() -> URL? {
-        if let url = Bundle.module.url(forResource: "cards_zhCN", withExtension: "json") { return url }
+        if let url = BundledResource.url(forResource: "cards_zhCN", withExtension: "json") { return url }
         // 兜底：工作目录下的资源（方便在未打包环境运行）
         let fallback = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -487,6 +487,25 @@ public final class CardDB: @unchecked Sendable {
         default: setRank = 0
         }
         return setRank * 1000 + (100 - (card.cost ?? 99))
+    }
+
+    /// 某个职业可用的奥秘牌（用于奥秘助手候选）。
+    /// `standardOnly = true` 时只保留标准系列合法版本，按费用、名称排序。
+    public func secretCards(for heroClass: HeroClass, standardOnly: Bool = false) -> [CardInfo] {
+        let (byID, sets) = lock.withLock { (storage.byID, storage.standardSets) }
+        let raw = heroClass.rawValue.uppercased()
+        return byID.values.filter { card in
+            guard card.isSecret else { return false }
+            let owns = (card.cardClass ?? "").uppercased() == raw
+                || (card.classes ?? []).contains { $0.uppercased() == raw }
+            guard owns else { return false }
+            if standardOnly && !StandardRotation.isStandard(set: card.set, in: sets) { return false }
+            return true
+        }.sorted { lhs, rhs in
+            let lc = lhs.cost ?? 0, rc = rhs.cost ?? 0
+            if lc != rc { return lc < rc }
+            return lhs.name < rhs.name
+        }
     }
 
     /// 能生成 / 召唤 / 变形出这张卡的卡牌（令牌反查；同名衍生牌会归并到正规卡牌）。

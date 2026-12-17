@@ -32,6 +32,8 @@ struct TrackerRowModel: Identifiable {
     /// 当前鼠标悬停在游戏里的卡牌：匹配行高亮，其余行压暗。
     var highlighted: Bool = false
     var dimmed: Bool = false
+    /// 随从入场顺序（第几个从手牌打出），显示为名字后的极小序号徽章
+    var orderBadge: Int? = nil
 }
 
 struct TrackerSectionData: Identifiable {
@@ -249,6 +251,18 @@ struct TrackerRowView: View {
                     .lineLimit(1)
                     .padding(.leading, 5)
                     .shadow(color: Self.textShadow, radius: 1.1, x: 0, y: 0.5)
+                if let order = row.orderBadge {
+                    Text("\(order)")
+                        .font(.system(size: 8, weight: .heavy, design: .rounded))
+                        .foregroundStyle(TrackerTheme.textDim)
+                        .padding(.horizontal, 3)
+                        .frame(minWidth: 12, minHeight: 12)
+                        .background(Circle().fill(TrackerTheme.badgeFill.opacity(0.9)))
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.6))
+                        .padding(.leading, 3)
+                        .fixedSize()
+                        .help("入场顺序：第 \(order) 个从手牌打出")
+                }
                 if let flag = row.flag {
                     Text(flag)
                         .font(.system(size: 8.5, weight: .bold))
@@ -648,6 +662,7 @@ enum TrackerRows {
             var tooltip = "\(m.name)\n攻击 \(m.attack) · 生命 \(hp)"
             if !badges.isEmpty { tooltip += "\n\(badges.joined(separator: " · "))" }
             if m.exhausted { tooltip += " · 本回合已攻击/疲惫" }
+            if let order = m.playOrder { tooltip += "\n入场顺序：第 \(order) 个从手牌打出" }
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { tooltip += "\n\(text)" }
             let attackColors: [Color] = m.exhausted
                 ? [Color(hex: 0x6B7790), Color(hex: 0x404A62)]
@@ -665,7 +680,8 @@ enum TrackerRows {
                 muted: m.exhausted && badges.isEmpty,
                 artTint: rarityArtTint(info?.rarity),
                 tileText: "\(m.attack)",
-                tileColors: attackColors
+                tileColors: attackColors,
+                orderBadge: m.playOrder
             )
         }
     }
@@ -761,6 +777,7 @@ enum TrackerRows {
         var handRows: [TrackerRowModel] = []
         for item in snap.opponentKnownHand {
             let info = db.card(id: item.cardID)
+            let meta = handMetaText(item)
             handRows.append(TrackerRowModel(
                 id: "opp-hand-\(item.id)",
                 cost: item.cost,
@@ -768,7 +785,9 @@ enum TrackerRows {
                 name: item.name,
                 flag: item.isCoin ? "后手" : "已知",
                 flagTint: item.isCoin ? Palette.gold : Palette.blue,
-                tooltip: cardTooltip(name: item.name, cost: item.cost, rarity: item.rarity ?? info?.rarity, text: item.text ?? info?.text),
+                trailing: meta.isEmpty ? nil : meta,
+                trailingTint: TrackerTheme.textDim,
+                tooltip: cardTooltip(name: item.name, cost: item.cost, rarity: item.rarity ?? info?.rarity, text: item.text ?? info?.text) + handMetaTooltip(item),
                 artTint: rarityArtTint(item.rarity ?? info?.rarity)
             ))
         }
@@ -841,7 +860,48 @@ enum TrackerRows {
         sections.append(TrackerSectionData(id: "opp-hand", title: "手牌中", count: snap.opponent.handCount, rows: handRows))
         sections.append(TrackerSectionData(id: "opp-board", title: "场面", count: snap.opponentBoard.count, rows: boardRows(snap.opponentBoard, idPrefix: "opp-board")))
         sections.append(TrackerSectionData(id: "opp-other", title: "其他", count: snap.opponentPlayed.count + snap.opponentSecrets.count, rows: otherRows))
+
+        // 奥秘助手：还有未揭晓的奥秘时列出候选（按职业 / 模式筛过）
+        if !snap.secretCandidates.isEmpty {
+            let possible = snap.secretCandidates.filter { !$0.isExcluded }.count
+            let rows: [TrackerRowModel] = snap.secretCandidates.map { cand in
+                let info = db.card(id: cand.cardID)
+                var tip = cardTooltip(name: cand.name, cost: cand.cost, rarity: info?.rarity, text: info?.text)
+                tip += cand.isExcluded
+                    ? "\n\n已排除：\(cand.reason ?? "与已知信息不符")"
+                    : "\n\n对手当前未揭晓奥秘的候选之一（按职业与模式筛选），只是候选，不是确定答案。"
+                return TrackerRowModel(
+                    id: "opp-secret-cand-\(cand.cardID)",
+                    cost: cand.cost,
+                    cardID: cand.cardID,
+                    name: cand.name,
+                    flag: cand.isExcluded ? "排除" : "可能",
+                    flagTint: cand.isExcluded ? TrackerTheme.textFaint : Palette.gold,
+                    tooltip: tip,
+                    muted: cand.isExcluded,
+                    artTint: cand.isExcluded ? Color(hex: 0x5A667E) : Color(hex: 0x3F7FE8)
+                )
+            }
+            sections.append(TrackerSectionData(id: "opp-secret-candidates", title: "奥秘候选", count: possible, rows: rows))
+        }
         return sections
+    }
+
+    /// 对手已知手牌的紧凑元数据：「T3 · +2/+1 · 锻造」
+    private static func handMetaText(_ item: HandCardItem) -> String {
+        var parts: [String] = []
+        if let turn = item.drawnTurn { parts.append("T\(turn)") }
+        if item.buffAttack != 0 || item.buffHealth != 0 { parts.append("+\(item.buffAttack)/+\(item.buffHealth)") }
+        if item.isForged { parts.append("锻造") }
+        return parts.joined(separator: " · ")
+    }
+
+    private static func handMetaTooltip(_ item: HandCardItem) -> String {
+        var parts: [String] = []
+        if let turn = item.drawnTurn { parts.append("第 \(turn) 回合抽到") }
+        if item.buffAttack != 0 || item.buffHealth != 0 { parts.append("手牌增益 +\(item.buffAttack)/+\(item.buffHealth)") }
+        if item.isForged { parts.append("已锻造") }
+        return parts.isEmpty ? "" : "\n\n" + parts.joined(separator: " · ")
     }
 
     private static func statusTint(_ status: String) -> Color {

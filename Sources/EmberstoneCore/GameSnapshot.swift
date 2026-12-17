@@ -126,6 +126,13 @@ public struct HandCardItem: Identifiable, Hashable, Sendable {
     public let rarity: String?
     public let text: String?
     public let isCoin: Bool
+    /// 从牌库抽到这张牌时的回合（起手牌 / 日志没给时为 nil）
+    public let drawnTurn: Int?
+    /// 手牌里相对基础版本的攻击力 / 生命值增益（0 表示没有增益）
+    public let buffAttack: Int
+    public let buffHealth: Int
+    /// 是否已锻造（`FORGED` 标签）
+    public let isForged: Bool
 }
 
 /// 「对战开始时」效果：一张带 START_OF_GAME_KEYWORD 的牌触发，可能把一张隐藏牌放进某个牌库。
@@ -237,6 +244,32 @@ public struct MinionInfo: Identifiable, Hashable, Sendable {
     public let exhausted: Bool
     public let cardText: String?
     public let zonePosition: Int
+    /// 该随从是从手牌打出的第几张（按玩家各自计数，1 起）；不是从手牌打出的（召唤/衍生）时为 nil
+    public let playOrder: Int?
+}
+
+/// 局内紧凑计数器条的一条计数（例如「下抽疲劳 +3」「尸体 5」）。
+public struct CounterInfo: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let text: String
+
+    public init(id: String, text: String) {
+        self.id = id
+        self.text = text
+    }
+}
+
+/// 对局内曾达到的最大资源峰值（只增不减）。
+public struct PlayerPeaks: Equatable, Sendable {
+    public let peakMana: Int
+    public let peakHealth: Int
+
+    public init(peakMana: Int, peakHealth: Int) {
+        self.peakMana = peakMana
+        self.peakHealth = peakHealth
+    }
+
+    public static let zero = PlayerPeaks(peakMana: 0, peakHealth: 0)
 }
 
 public struct PlayerSnapshot: Identifiable, Equatable, Sendable {
@@ -318,6 +351,16 @@ public struct GameSnapshot: Equatable, Sendable {
     public let burnedCards: [CardLossInfo]
     /// 被卡牌效果直接撕掉/摧毁的牌库牌。
     public let tornCards: [CardLossInfo]
+    /// 对手卡组的原型推测（证据不足 / 模式不支持时为 nil）
+    public var opponentDeckGuess: OpponentDeckGuess? = nil
+    /// 我方 / 对手的紧凑计数器条（疲劳、尸体、法强、墓地等；没有内容时为空）
+    public var localCounters: [CounterInfo] = []
+    public var opponentCounters: [CounterInfo] = []
+    /// 双方本局曾达到的最大法力 / 生命峰值
+    public var localPeaks: PlayerPeaks = .zero
+    public var opponentPeaks: PlayerPeaks = .zero
+    /// 对手有未揭晓奥秘时的可能候选（候选，非确切答案）
+    public var secretCandidates: [SecretCandidate] = []
 
     public var remainingCount: Int { remainingDeck.reduce(0) { $0 + $1.count } }
     public var generatedCount: Int { generatedInDeck.reduce(0) { $0 + $1.count } }
@@ -349,6 +392,7 @@ public enum GameSnapshotBuilder {
 
         let phase = resolvePhase(state: state, gameEntity: gameEntity, local: localEntity)
         let turn = state.currentTurn
+        let mode = PlayMode.resolve(gameType: state.gameTypeRaw, formatType: state.formatTypeRaw)
 
         let localHero = heroEntity(for: localEntity, state: state)
         let opponentHero = heroEntity(for: opponentEntity, state: state)
@@ -438,7 +482,23 @@ public enum GameSnapshotBuilder {
         }
         secrets.sort { ($0.turn, $0.id) < ($1.turn, $1.id) }
 
-        // 场面随从
+        // 奥秘助手：对手还有未揭晓的奥秘时，按职业 / 模式 / 已打出牌给出候选
+        let secretCandidates = makeSecretCandidates(
+            state: state, oppID: oppID, heroClass: cardDB.heroClass(forCardID: opponentHero?.cardID) ?? .neutral,
+            mode: mode, played: played, cardDB: cardDB
+        )
+
+        // 场面随从：先按 playEvents 计算每个随从「第几个从手牌打出」（按玩家各自计数）
+        var playOrderByEntity: [Int: Int] = [:]
+        var playSeqByPlayer: [Int: Int] = [:]
+        for ev in state.playEvents {
+            guard let e = state.entities[ev.entityID] else { continue }
+            let type = e.cardType ?? ""
+            guard type == "MINION" || type == "LOCATION" else { continue }
+            let seq = (playSeqByPlayer[ev.playerEntityID] ?? 0) + 1
+            playSeqByPlayer[ev.playerEntityID] = seq
+            playOrderByEntity[ev.entityID] = seq
+        }
         var localBoard: [MinionInfo] = []
         var oppBoard: [MinionInfo] = []
         for e in state.entities.values where e.zone == .play {
@@ -461,7 +521,7 @@ public enum GameSnapshotBuilder {
                 deathrattle: e.tagBool("DEATHRATTLE"),
                 reborn: e.tagBool("REBORN")
             )
-            let m = MinionInfo(id: e.id, cardID: cid, name: cardDB.displayName(for: cid), attack: atk, health: max(0, maxHP - dmg), maxHealth: maxHP, keywords: kw, exhausted: e.tagBool("EXHAUSTED"), cardText: info?.text, zonePosition: e.zonePosition)
+            let m = MinionInfo(id: e.id, cardID: cid, name: cardDB.displayName(for: cid), attack: atk, health: max(0, maxHP - dmg), maxHealth: maxHP, keywords: kw, exhausted: e.tagBool("EXHAUSTED"), cardText: info?.text, zonePosition: e.zonePosition, playOrder: playOrderByEntity[e.id])
             if owner == localID { localBoard.append(m) } else { oppBoard.append(m) }
         }
         localBoard.sort { ($0.zonePosition, $0.id) < ($1.zonePosition, $1.id) }
@@ -654,6 +714,31 @@ public enum GameSnapshotBuilder {
 
         let result = resolveResult(local: localEntity, opponent: opponentEntity, phase: phase)
 
+        // 对手卡组原型推测（只在内置/覆盖原型表里有数据时生效；证据不足时自动为 nil）
+        let deckGuess: OpponentDeckGuess? = {
+            guard phase != .ended else { return nil }
+            return OpponentDeckDetector.detect(
+                playedCardIDs: played.map(\.cardID),
+                knownHandCardIDs: oppKnownHand.filter { !$0.isCoin }.map(\.cardID),
+                knownDeckCardIDs: opponentKnownDeck.map(\.cardID),
+                heroClass: oppSnap.heroClass,
+                mode: mode,
+                cardDB: cardDB
+            )
+        }()
+
+        // 紧凑计数器条 + 峰值
+        let localCounters = makeCounters(playerEntity: localEntity, hero: localHero, state: state, ownerID: localID)
+        let opponentCounters = makeCounters(playerEntity: opponentEntity, hero: opponentHero, state: state, ownerID: oppID)
+        let localPeaks = PlayerPeaks(
+            peakMana: max(state.peakManaByPlayer[localID] ?? 0, localSnap.maxMana),
+            peakHealth: max(state.peakHealthByPlayer[localID] ?? 0, localSnap.maxHealth)
+        )
+        let opponentPeaks = PlayerPeaks(
+            peakMana: max(state.peakManaByPlayer[oppID] ?? 0, oppSnap.maxMana),
+            peakHealth: max(state.peakHealthByPlayer[oppID] ?? 0, oppSnap.maxHealth)
+        )
+
         return GameSnapshot(
             phase: phase,
             turn: turn,
@@ -673,7 +758,7 @@ public enum GameSnapshotBuilder {
             opponentSecrets: secrets,
             localBoard: localBoard,
             opponentBoard: oppBoard,
-            mode: PlayMode.resolve(gameType: state.gameTypeRaw, formatType: state.formatTypeRaw),
+            mode: mode,
             gameCreatedToken: state.gameCreatedToken ?? "",
             localInitialDeckRevealed: state.revealedInitialDeckCards(),
             opponentKnownDeck: opponentKnownDeck,
@@ -681,7 +766,13 @@ public enum GameSnapshotBuilder {
             globalEffects: globalEffects,
             copyEvents: copyEvents,
             burnedCards: burnedCards,
-            tornCards: tornCards
+            tornCards: tornCards,
+            opponentDeckGuess: deckGuess,
+            localCounters: localCounters,
+            opponentCounters: opponentCounters,
+            localPeaks: localPeaks,
+            opponentPeaks: opponentPeaks,
+            secretCandidates: secretCandidates
         )
     }
 
@@ -811,13 +902,97 @@ public enum GameSnapshotBuilder {
             guard let cid = state.effectiveCardID(for: e), !cid.isEmpty else { continue }
             let info = cardDB.card(id: cid)
             let cost = e.tagInt("COST") ?? info?.cost ?? 0
-            items.append(HandCardItem(id: e.id, cardID: cid, name: cardDB.displayName(for: cid), cost: cost, rarity: info?.rarity, text: info?.text, isCoin: cid == "GAME_005" || cid.hasSuffix("GAME_005")))
+            // 手牌里的随从：当前 ATK / HEALTH 标签相对卡牌基础值的正增益（日志里被 buff 后会直接写在这两个标签上）
+            let buffAttack: Int = {
+                guard let cur = e.tagInt("ATK"), let base = info?.attack else { return 0 }
+                return max(0, cur - base)
+            }()
+            let buffHealth: Int = {
+                guard let cur = e.tagInt("HEALTH"), let base = info?.health else { return 0 }
+                return max(0, cur - base)
+            }()
+            let forged = e.tagBool("FORGED") || e.tagBool("FORGE")
+            items.append(HandCardItem(
+                id: e.id,
+                cardID: cid,
+                name: cardDB.displayName(for: cid),
+                cost: cost,
+                rarity: info?.rarity,
+                text: info?.text,
+                isCoin: cid == "GAME_005" || cid.hasSuffix("GAME_005"),
+                drawnTurn: e.drawnAtTurn,
+                buffAttack: buffAttack,
+                buffHealth: buffHealth,
+                isForged: forged
+            ))
         }
         return items.sorted { lhs, rhs in
             if lhs.isCoin != rhs.isCoin { return !lhs.isCoin }
             if lhs.cost != rhs.cost { return lhs.cost < rhs.cost }
             return (lhs.name, lhs.id) < (rhs.name, rhs.id)
         }
+    }
+
+    /// 对手有尚未揭晓的奥秘时，生成候选列表；没有未揭晓的奥秘时返回空。
+    private static func makeSecretCandidates(
+        state: GameLogState,
+        oppID: Int,
+        heroClass: HeroClass,
+        mode: PlayMode,
+        played: [PlayedCardInfo],
+        cardDB: CardDB
+    ) -> [SecretCandidate] {
+        guard heroClass != .neutral else { return [] }
+        var unknownActive = false
+        var excluded = Set<String>()   // 本局已经触发过 / 已确认在场上的奥秘
+        for e in state.entities.values where e.everSecret && ownerEntityID(of: e, state: state) == oppID {
+            let cid = state.effectiveCardID(for: e) ?? ""
+            if e.zone == .secret {
+                if cid.isEmpty {
+                    unknownActive = true
+                } else {
+                    excluded.insert(cid)
+                }
+            } else if !cid.isEmpty {
+                excluded.insert(cid)
+            }
+        }
+        guard unknownActive else { return [] }
+        let playedTexts = played.compactMap { cardDB.card(id: $0.cardID)?.plainText }
+        return SecretHelper.candidates(
+            heroClass: heroClass,
+            standardOnly: mode == .standard,
+            playedTexts: playedTexts,
+            excludedCardIDs: excluded,
+            cardDB: cardDB
+        )
+    }
+
+    /// 紧凑计数器条：疲劳 / 尸体 / 法强 / 墓地 / 挖宝（字段缺失或为 0 时不显示）。
+    private static func makeCounters(playerEntity: Entity, hero: Entity?, state: GameLogState, ownerID: Int) -> [CounterInfo] {
+        var out: [CounterInfo] = []
+        let fatigue = playerEntity.tagInt("FATIGUE") ?? 0
+        if fatigue > 0 {
+            out.append(CounterInfo(id: "fatigue", text: "下抽疲劳 +\(fatigue + 1)"))
+        }
+        if let corpses = playerEntity.tagInt("CORPSES"), corpses > 0 {
+            out.append(CounterInfo(id: "corpses", text: "尸体 \(corpses)"))
+        }
+        let spellPower = max(hero?.tagInt("SPELLPOWER") ?? 0, playerEntity.tagInt("SPELLPOWER") ?? 0)
+        if spellPower != 0 {
+            out.append(CounterInfo(id: "spellpower", text: spellPower > 0 ? "法强 +\(spellPower)" : "法强 \(spellPower)"))
+        }
+        let excavate = max(hero?.tagInt("EXCAVATE") ?? 0, playerEntity.tagInt("EXCAVATE") ?? 0)
+        if excavate > 0 {
+            out.append(CounterInfo(id: "excavate", text: "挖宝 \(excavate)"))
+        }
+        let grave = state.entities.values.filter {
+            $0.zone == .graveyard && ownerEntityID(of: $0, state: state) == ownerID && isPlayableCard($0)
+        }.count
+        if grave > 0 {
+            out.append(CounterInfo(id: "graveyard", text: "墓地 \(grave)"))
+        }
+        return out
     }
 
     private static func makePlayerSnapshot(entity: Entity, isLocal: Bool, hero: Entity?, state: GameLogState, cardDB: CardDB, handCount: Int, turn: Int) -> PlayerSnapshot {
@@ -844,6 +1019,10 @@ public enum GameSnapshotBuilder {
         }.count
 
         let name = state.playerNames[entity.id] ?? (isLocal ? "你" : "对手")
+
+        // 记录本局曾达到的最大法力 / 生命峰值（只增不减）
+        state.peakManaByPlayer[entity.id] = max(state.peakManaByPlayer[entity.id] ?? 0, maxMana)
+        state.peakHealthByPlayer[entity.id] = max(state.peakHealthByPlayer[entity.id] ?? 0, maxHealth)
 
         return PlayerSnapshot(
             id: entity.id,

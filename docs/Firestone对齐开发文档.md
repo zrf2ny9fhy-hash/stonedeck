@@ -22,6 +22,8 @@
 
 因此本文只给出**真正的缺口**的细则。编号沿用原清单，方便对照。
 
+> **实施进度（2026-12-17）**：P0 阶段已完成 —— A1 对手原型推测、A2 对手手牌元数据、A3 奥秘候选助手、A4 计数器条、A5 最大法力/生命峰值、A6 随从入场顺序均已实现并在自测 / 演示冒烟 / 离屏截图中验证。相关代码：`OpponentArchetypes.swift`、`SecretHelper.swift`、`GameSnapshot.swift`、`OverlayTabs.swift`、`OverlayViews.swift`、`DashboardView.swift`，原型数据见 `Resources/archetypes_zhCN.json`。下一阶段：P1（A8–A10）。
+
 ---
 
 ## 1. 架构速览（改动前必读）
@@ -83,7 +85,7 @@ AppModel.handle(snapshot:) ──► applyDisplaySnapshot() ──► OverlayVie
 
 ## 2. A 组：局内追踪细节（纯本地实现）
 
-### A1 · 对手卡组 archetype 推测
+### A1 · 对手卡组 archetype 推测（✅ 已实现）
 
 - **目标**：对手已打出的牌足够多时，在对手面板显示「疑似卡组」，而非只显示职业。
 - **日志依据**：`opponentPlayed`（已有）、`opponentKnownHand`、`opponentKnownDeck` 中的卡牌 ID；`snapshot.opponent.heroClass`。
@@ -97,7 +99,7 @@ AppModel.handle(snapshot:) ──► applyDisplaySnapshot() ──► OverlayVie
 - **验收**：演示对局里给对手已知牌序列，断言输出正确 archetype；证据不足时断言为 nil；展开/收起状态不随每帧快照重置。
 - **风险**：内置 archetype 表需要随版本更新（沿用卡牌库更新卡片下载同一通道）；误判代价高，宁可不显示。
 
-### A2 · 对手手牌抽牌回合 / 增益 / 锻造
+### A2 · 对手手牌抽牌回合 / 增益 / 锻造（✅ 已实现）
 
 - **目标**：对手已知手牌上显示「T3 入手」「+2/+1」「已锻造」等元数据。
 - **日志依据**：`Entity.drawnAtTurn` 已在 `FULL_ENTITY` / `ZONE` 变化时记录；增益来自 `TAG_CHANGE` 的 `ATK` / `HEALTH`；锻造看 `FORGED` 或锻造相关标签（以真实日志为准，先抓样本再定标签名）。
@@ -107,7 +109,7 @@ AppModel.handle(snapshot:) ──► applyDisplaySnapshot() ──► OverlayVie
 - **验收**：`CoreChecks` 里构造合成日志，断言抽牌回合随区域变化正确、buff 只计实际变化、锻造标记不误伤普通牌。
 - **风险**：`TAG_CHANGE` 的 tag 名随版本变化，必须用真实日志样本确认；日志没给的信息（缺失的起始值）宁可留空。
 
-### A3. 奥秘助手（候选 + 排除）
+### A3. 奥秘助手（候选 + 排除）（✅ 已实现）
 
 > 注意：项目 README 已明确「奥秘列表按模式限制」尚未做，当前只有「奥秘及触发状态」的展示。
 
@@ -119,7 +121,7 @@ AppModel.handle(snapshot:) ──► applyDisplaySnapshot() ──► OverlayVie
 - **验收**：标准模式法师候选不为空、狂野候选 ⊇ 标准候选；已触发后候选减少；`StandardRotation` 更新后候选随之变化。
 - **风险**：候选≠确定，UI 必须标注「候选，非确切」。
 
-### A4. 自定义计数器 widget（疲劳以外的项）
+### A4. 自定义计数器 widget（疲劳以外的项）（✅ 已实现）
 
 - **目标**：场攻已有；补齐尸体、法术强度、挖宝等，做成可折叠紧凑条。
 - **数据依据**：`Entity.tags` 中的 `CORPSES`、`SPELLPOWER`、`EXCAVATE`（tag 名以真实日志确认）；疲劳复用 `PlayerSnapshot.fatigue`。
@@ -128,7 +130,7 @@ AppModel.handle(snapshot:) ──► applyDisplaySnapshot() ──► OverlayVie
 - **验收**：不同模式切换时 widget 不越界；数值随 `TAG_CHANGE` 实时更新；关闭开关后不再计算（省 CPU）。
 - **风险**：字段缺失时不要显示 0，显示 `—`。
 
-### A5 · 最大法力 / 生命 widget
+### A5 · 最大法力 / 生命 widget（✅ 已实现）
 
 - **目标**：显示对局中双方曾达到的最大法力 / 生命（Firestone 的 max resources）。
 - **数据**：`PlayerSnapshot.mana/maxMana/health/maxHealth` 已有当前值；在 `GameLogState` 增加峰值字典 `peakManaByPlayer`、`peakHealthByPlayer`，在 `handleTagChange` 里比较更新。
@@ -136,7 +138,7 @@ AppModel.handle(snapshot:) ──► applyDisplaySnapshot() ──► OverlayVie
 - **UI**：复用 A4 的 `TrackerCountersStrip`，同一 widget 内分组显示，避免再开新面板。
 - **验收**：法力被回调（如「过载/返还法力」）后峰值不下降；回合结束快照与实时一致。
 
-### A6 · 随从入场顺序
+### A6 · 随从入场顺序（✅ 已实现）
 
 - **目标**：场面随从左下角显示入场序号，便于判断亡语触发顺序。
 - **数据**：`PlayEvent`（entityID、playerEntityID、turn）已记录；`MinionInfo` 加 `playOrder: Int?`。

@@ -42,6 +42,8 @@ let checks: [(String, () throws -> Void)] = [
     ("playModeAndStandardFilter", CoreChecks.playModeAndStandardFilter),
     ("learnedDeckAndPartialCompletion", CoreChecks.learnedDeckAndPartialCompletion),
     ("externalCardsDecode", CoreChecks.externalCardsDecode),
+    ("opponentArchetypeGuess", CoreChecks.opponentArchetypeGuess),
+    ("p0LocalTrackingDetails", CoreChecks.p0LocalTrackingDetails),
     ("realLogSmoke", CoreChecks.realLogSmoke),
 ]
 var failedChecks: [String] = []

@@ -684,6 +684,18 @@ struct OverlayControlCard: View {
                 }
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
+                        Text("显示计数器条")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Palette.textPrimary)
+                        Text("悬浮窗头部显示法力/生命峰值与疲劳、尸体、法强、墓地等计数")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Palette.textSecondary)
+                    }
+                    Spacer(minLength: 4)
+                    AccentSwitch(isOn: $model.showCounters)
+                }
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text("显示全局效果面板")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(Palette.textPrimary)
