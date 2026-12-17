@@ -279,6 +279,13 @@ struct TrackerTitleBar: View {
         }
     }
 
+    /// 计时器只在实时对局的 playing 阶段显示；它占用品牌文字的位置以适配窄面板。
+    private var turnTimerStart: Double? {
+        guard !model.isShowingDeckPreview, let snap = model.snapshot, snap.phase == .playing,
+              !model.isDemoRunning else { return nil }
+        return snap.turnStartedAtSeconds
+    }
+
     var body: some View {
         HStack(spacing: 5) {
             // 左上角关闭键：收起左右两块悬浮面板（本局有效，下一局自动恢复）
@@ -306,10 +313,14 @@ struct TrackerTitleBar: View {
                     .font(.system(size: 7, weight: .bold))
                     .foregroundStyle(.white)
             }
-            Text("stonedeck")
-                .font(.system(size: 10.5, weight: .heavy))
-                .foregroundStyle(TrackerTheme.text)
-                .help(AppVersion.title)
+            if let turnStart = turnTimerStart {
+                TurnTimerChip(turnStartedAtSeconds: turnStart)
+            } else {
+                Text("stonedeck")
+                    .font(.system(size: 10.5, weight: .heavy))
+                    .foregroundStyle(TrackerTheme.text)
+                    .help(AppVersion.title)
+            }
             Rectangle()
                 .fill(Color.white.opacity(0.16))
                 .frame(width: 1, height: 10)
@@ -339,6 +350,42 @@ struct TrackerTitleBar: View {
         .overlay(alignment: .bottom) {
             Rectangle().fill(TrackerTheme.rowLine).frame(height: 1)
         }
+    }
+}
+
+/// 标题栏里的回合计时：只显示当前行动方本回合已经过的时间。
+private struct TurnTimerChip: View {
+    let turnStartedAtSeconds: Double
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            if let text = Self.elapsedText(startSeconds: turnStartedAtSeconds, now: context.date) {
+                Text(text)
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .foregroundStyle(Palette.accentSoft)
+                    .padding(.horizontal, 4)
+                    .frame(height: 14)
+                    .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.accent.opacity(0.14)))
+                    .help("本回合已用时间（按炉石日志时间计算）")
+                    .accessibilityLabel("本回合已用时间")
+            }
+        }
+    }
+
+    static func elapsedText(startSeconds: Double, now: Date) -> String? {
+        let cal = Calendar.current
+        let parts = cal.dateComponents([.hour, .minute, .second, .nanosecond], from: now)
+        let hour = parts.hour ?? 0
+        let minute = parts.minute ?? 0
+        let second = parts.second ?? 0
+        let nano = parts.nanosecond ?? 0
+        let nowSeconds = Double(hour * 3600 + minute * 60 + second) + Double(nano) / 1_000_000_000
+        var delta = nowSeconds - startSeconds
+        if delta < 0 { delta += 86_400 }
+        // 超过 1 小时说明不是当前实时回合（例如回放/旧日志），宁可隐藏也不显示错误计时。
+        guard delta >= 0, delta < 3600 else { return nil }
+        let total = Int(delta.rounded(.down))
+        return String(format: "%d:%02d", total / 60, total % 60)
     }
 }
 

@@ -158,6 +158,8 @@ public final class GameLogState {
     public var buildNumberRaw: String?
     /// CREATE_GAME 那一行的时间戳部分；同一局在日志回放/重启后不变，用来去重战绩。
     public var gameCreatedToken: String?
+    /// 当前回合开始的当日时间（秒）；由 GameEntity 的 STEP=MAIN_READY 事件记录。
+    public var turnStartedAtSeconds: Double?
     /// 实体第一次被揭示出的卡牌 ID：初始牌库实体用它保留「原始卡牌」（即使后来被变形/替换）
     public var firstRevealedCardID: [Int: String] = [:]
     /// 已触发的「对战开始时」效果。
@@ -309,6 +311,8 @@ public final class PowerLogParser {
     private var sawGameStatePower = false
     /// 当前正在处理的原始日志行时间戳（CREATE_GAME 时作为该局的稳定标识）。
     private var currentLineTimestampToken = ""
+    /// 当前日志行时间换算成当日秒数；用于回合计时等时间事件。
+    private var currentLineSeconds: Double?
     /// 正在读取的 `META_DATA - Meta=BURNED_CARD` 的 Info 行。
     private var pendingBurnInfoCount = 0
     private var pendingBurnEntityIDs: [Int] = []
@@ -359,6 +363,7 @@ public final class PowerLogParser {
         guard !payload.isEmpty else { return }
         linesProcessed += 1
         currentLineTimestampToken = Self.timestampToken(in: line)
+        currentLineSeconds = Self.timestampSeconds(currentLineTimestampToken)
         process(payload)
     }
 
@@ -380,6 +385,15 @@ public final class PowerLogParser {
             if part.contains(":") { return String(part) }
         }
         return ""
+    }
+
+    private static func timestampSeconds(_ token: String) -> Double? {
+        let parts = token.split(separator: ":")
+        guard parts.count == 3,
+              let hour = Int(parts[0]),
+              let minute = Int(parts[1]),
+              let second = Double(parts[2]) else { return nil }
+        return Double(hour * 3600 + minute * 60) + second
     }
 
     public func snapshot(cardDB: CardDB = .shared) -> GameSnapshot? {
@@ -868,6 +882,14 @@ public final class PowerLogParser {
         }
         if tag == "HERO_ENTITY" || tag == "CURRENT_PLAYER" || tag == "TURN" {
             e.tags[tag] = value
+            return
+        }
+        if tag == "STEP" {
+            e.tags[tag] = value
+            if e.id == game.gameEntityID, value.uppercased() == "MAIN_READY",
+               let seconds = currentLineSeconds {
+                game.turnStartedAtSeconds = seconds
+            }
             return
         }
         e.tags[tag] = value

@@ -566,6 +566,28 @@ enum CoreChecks {
         expect(!snap.tornCards.contains { $0.cardID == "TEST_BURN" }, "爆牌不应重复出现在撕牌中")
     }
 
+    /// 回合开始日志时间：每个 MAIN_READY 重置，快照给标题栏计时使用。
+    static func snapshotTracksTurnStartTime() throws {
+        func line(_ payload: String, _ time: String) -> String {
+            "D \(time) GameState.DebugPrintPower() - \(payload)"
+        }
+        let parser = PowerLogParser()
+        parser.setPreferredLocalAccount(hi: 1, lo: 20)
+        parser.feed([
+            line("CREATE_GAME", "12:00:00.0000000"),
+            line("    GameEntity EntityID=1", "12:00:00.0000000"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=20]", "12:00:00.0000000"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=10]", "12:00:00.0000000"),
+            line("TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY", "12:00:10.5000000"),
+        ])
+        guard let first = parser.snapshot() else { fail("应生成回合开始快照"); return }
+        expect(abs((first.turnStartedAtSeconds ?? -1) - 43_210.5) < 0.01)
+
+        parser.feed([line("TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY", "12:01:20.2500000")])
+        guard let second = parser.snapshot() else { fail("应生成下一回合快照"); return }
+        expect(abs((second.turnStartedAtSeconds ?? -1) - 43_280.25) < 0.01)
+    }
+
     /// 快照层：对战开始时→对手牌库已知牌、复制事件、全局效果、对手已知手牌。
     static func snapshotTracksEffectsAndKnownDeck() throws {
         func line(_ payload: String) -> String {

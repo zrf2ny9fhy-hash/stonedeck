@@ -1,12 +1,12 @@
-# stonedeck v1.1
+# stonedeck v1.2
 
 > macOS 端的炉石传说记牌器，仿照 Firestone 的「局内悬浮记牌器」体验，用原生 Swift / SwiftUI 独立实现。
 > 默认只读取炉石自己写出的 `Power.log` 与 `Decks.log`，不读写游戏内存、不注入、不模拟任何操作；可选开启屏幕录制，仅用于识别选牌页当前卡组的名称（不保存、不上传截图）。
 
 ## 下载
 
-- 最新版：[GitHub Releases · stonedeck v1.1](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（macOS 14+，公开仓库，所有人可直接下载）
-- 直接下载：[stonedeck-v1.1-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v1.1/stonedeck-v1.1-macOS.zip)
+- 最新版：[GitHub Releases · stonedeck v1.2](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（macOS 14+，公开仓库，所有人可直接下载）
+- 直接下载：[stonedeck-v1.2-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v1.2/stonedeck-v1.2-macOS.zip)
 - 解压后把 `stonedeck.app` 拖进「应用程序」；首次打开如果被 Gatekeeper 拦截，右键选择「打开」。只需要保留一个 `stonedeck.app`，不要复制多份。
 
 ![双面板悬浮记牌器](docs/screenshots/overlay_duo.png)
@@ -24,6 +24,7 @@ Firestone 是 Windows 上（Overwolf 平台）非常流行的炉石伴侣，核�
 - **竞技场菜单跟随**：进入竞技场模式（如「地下竞技场」）且已经有一套可用的竞技场套牌时，悬浮窗自动切换到这套牌（来自最近一次竞技场开局）；正在选英雄/选牌、或还没有可用竞技场套牌时先隐藏插件，不显示旧套牌
 - **鼠标悬停联动 + 抽牌渐显**：对局中鼠标指向我方手牌或场面卡牌时，记牌器里同一张牌高亮并做“亮→暗”呼吸效果，其余牌压暗；抽到的新手牌以渐显/渐变进入手牌列表。还会按卡牌文本做语义联动：如「喉魔异教徒」的单向费用光环会高亮牌库中受影响的法术牌，牌库里的来源不会反向联动手牌法术；共享「淤泥桶」等 token 词条的牌则双向互相高亮。悬停来源既可以是游戏里的手牌/场面，也可以是记牌器里的某一行。悬停识别与选牌跟随共用同一个屏幕录制授权按钮
 - **完整回合计数**：先手和后手各完成一次自己的回合才算一个完整回合；悬浮窗标题、结算条和历史战绩中的“回合”都按这个口径显示（例如先手/后手都行动过一遍是第 1 回合，下一轮先手开始时是第 2 回合）
+- **回合计时器**：标题栏显示当前行动方本回合已用时间（按炉石日志时间计算，每次进入新的 MAIN_READY 回合清零）；对局中途启动时按日志中的回合开始时间继续计时，旧日志/回放/演示不显示异常计时
 - **自动隐藏 / 直播模式 / 重新打开 / 退出**：切到其它应用、系统桌面概览（Mission Control / 显示桌面）时悬浮面板自动隐藏；打开**直播模式**后切到 B站直播姬等直播软件时仍保留悬浮窗，方便显示器捕获一起直播；关闭主界面后再次点击 Dock/App 图标会重新打开；Dock 图标右键菜单里的应用级退出已合并为单个**强制退出**（macOS 自带的系统级“退出”项由系统追加，无法移除）；stonedeck 处于前台时按 ⌘Q 也会强制退出
 - **只运行一个 stonedeck**：新版本启动时会自动关闭同 bundle id 的旧副本，避免复制出来的多个 App 各自弹出一套悬浮窗
 - 内置**演示对局**：没有启动炉石也能看到完整效果（按真实 `Power.log` 行格式实时写入临时日志，走的是和真实对局完全相同的解析链路）
@@ -119,7 +120,7 @@ Firestone 是 Windows 上（Overwolf 平台）非常流行的炉石伴侣，核�
 
 ## 快速开始
 
-1. 打开 `dist/stonedeck.app`（或解压 `dist/stonedeck-v1.1-macOS.zip` 后拖动到「应用程序」）。版本 v1.1。
+1. 打开 `dist/stonedeck.app`（或解压 `dist/stonedeck-v1.2-macOS.zip` 后拖动到「应用程序」）。版本 v1.2。
    菜单栏会出现火焰图标，同时打开主控制台。
 2. **先看效果**：点击主页的「**开始演示对局**」。约 3 秒后屏幕左右两边各出现一块窄面板（左对手、右我方），完整播放一局 21 回合的圣骑士 vs 法师演示对局并循环重播。演示使用真实的日志解析链路。
 3. **接入真实炉石**：
@@ -143,7 +144,7 @@ stonedeck 的左右面板和全局效果面板是**独立于炉石的悬浮窗�
 4. 炉石尽量使用**窗口模式 / 无边框窗口**，关闭或移开 stonedeck 主控制台、聊天软件和其它私人窗口；把左右面板和全局效果面板摆到炉石画面内、对齐好位置。
 5. 插件本身没有音频；直播声音仍由直播姬的麦克风/系统音频源负责。若桌面还有其他窗口，可在直播姬里裁剪或换一份干净的桌面场景。
 
-> 悬浮窗现在带有窗口标题：`stonedeck 我方`、`stonedeck 对手`、`stonedeck 全局效果`；直播姬的窗口捕捉列表里可以看到它们（`stonedeck v1.1` 是主控制台，不是悬浮窗）。但只捕获 `Hearthstone` 窗口仍然拍不到插件；要一个源同时拍炉石和插件，还是请用**显示器捕获**。若坚持用窗口捕获，需要把炉石窗口和这三个悬浮窗分别加为窗口源，再手动排版；一般不如显示器捕获方便。
+> 悬浮窗现在带有窗口标题：`stonedeck 我方`、`stonedeck 对手`、`stonedeck 全局效果`；直播姬的窗口捕捉列表里可以看到它们（`stonedeck v1.2` 是主控制台，不是悬浮窗）。但只捕获 `Hearthstone` 窗口仍然拍不到插件；要一个源同时拍炉石和插件，还是请用**显示器捕获**。若坚持用窗口捕获，需要把炉石窗口和这三个悬浮窗分别加为窗口源，再手动排版；一般不如显示器捕获方便。
 
 如果当前直播姬版本不支持「显示器捕获」或不支持排除直播姬窗口，可以改用 OBS Studio：添加「显示器捕获」+ 裁剪到炉石区域，再用 B站推流码开播；OBS 里同样可以把 stonedeck 的悬浮窗口一起捕获。
 
@@ -178,7 +179,7 @@ stonedeck 的左右面板和全局效果面板是**独立于炉石的悬浮窗�
 要求：macOS 14+、Xcode Command Line Tools（Swift 6 工具链即可，不需要完整 Xcode）。
 
 ```bash
-# 运行核心自测（卡组解析、自动检测与牌库补全、未导入卡组的自动学习、衍生关系与标准/狂野筛选、发现/获取池与牌库底文本、牌库底跟踪、单向费用光环/共享词条语义联动、完整回合换算、胜率统计汇总、对战开始时/复制/全局效果/莫格莱尼与灵魂献祭整局效果、撕牌/爆牌、选牌页 OCR 名称匹配、日志解析、模式识别、演示对局端到端、日志定位与配置合并、真实日志格式兼容性、完整卡牌库解码、对手原型推测与 P0 局内追踪细节等 44 组 / 3971 条断言）
+# 运行核心自测（卡组解析、自动检测与牌库补全、未导入卡组的自动学习、衍生关系与标准/狂野筛选、发现/获取池与牌库底文本、牌库底跟踪、单向费用光环/共享词条语义联动、完整回合换算、胜率统计汇总、对战开始时/复制/全局效果/莫格莱尼与灵魂献祭整局效果、撕牌/爆牌、选牌页 OCR 名称匹配、日志解析、模式识别、演示对局端到端、日志定位与配置合并、真实日志格式兼容性、完整卡牌库解码、对手原型推测与 P0 局内追踪细节、回合计时等 45 组 / 3973 条断言）
 swift run --disable-sandbox EmberstoneSelfTest
 
 # 开发时直接运行 App（可加 --demo 自动开始演示，--no-dashboard 只显示悬浮窗）
@@ -212,7 +213,7 @@ EMBER_REAL_LOG=/path/to/Power.log swift run --disable-sandbox EmberstoneSelfTest
 
 ## 项目结构
 
-> 对外产品名、App、可执行产品和版本为 stonedeck v1.1；内部 Swift target 和数据目录仍沿用 `Emberstone` / `EmberstoneCore`，用于兼容已有用户数据、偏好与旧版本升级。
+> 对外产品名、App、可执行产品和版本为 stonedeck v1.2；内部 Swift target 和数据目录仍沿用 `Emberstone` / `EmberstoneCore`，用于兼容已有用户数据、偏好与旧版本升级。
 
 ```
 Package.swift
@@ -258,7 +259,7 @@ Sources/
 Tests/EmberstoneSelfTest/         # 核心自测可执行目标（Check.swift / CoreChecks.swift / main.swift）
 scripts/package_app.sh            # 打包脚本
 docs/screenshots/                 # 界面预览图
-dist/                             # 构建产物：stonedeck.app 与 stonedeck-v1.1-macOS.zip
+dist/                             # 构建产物：stonedeck.app 与 stonedeck-v1.2-macOS.zip
 ```
 
 ## 设计要点

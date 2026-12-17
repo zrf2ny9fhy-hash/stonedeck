@@ -121,6 +121,7 @@ extension GameSnapshot {
             opponentBoard: opponentBoard,
             mode: mode,
             gameCreatedToken: gameCreatedToken,
+            turnStartedAtSeconds: turnStartedAtSeconds,
             localInitialDeckRevealed: localInitialDeckRevealed,
             opponentKnownDeck: opponentKnownDeck,
             startOfGameEffects: startOfGameEffects,

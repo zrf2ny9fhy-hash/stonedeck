@@ -1,7 +1,7 @@
 # stonedeck 对齐 Firestone 功能开发文档（v0.2）
 
 > 版本：v0.2 · 2026-12-17
-> 适用基线：stonedeck **v1.1**（`main` / `v1.1`，2026-12-17 自测 **44 组 / 3971 条断言通过**）
+> 适用基线：stonedeck **v1.2**（2026-12-17 自测 **45 组 / 3973 条断言通过**）
 > 代码范围：`Sources/EmberstoneCore`（解析与快照）+ `Sources/Emberstone`（App/UI）+ `Tests/EmberstoneSelfTest` + `scripts/` + `docs/`
 > 定位：面向 Firestone 功能对齐的可执行开发文档；**本文中的 P1 及之后项目默认尚未实现**，不要当作现状描述。
 
@@ -36,7 +36,7 @@ v0.1 的分层和 A/B/C 拆分基本正确，A1–A12 的 80% 设计可以继续
 | 13 | 后端只给了选型和骨架 | 没有校验/防滥用/限流/重放、raw 数据保留期限、删除入口、schema 版本、样本偏差、实验/回滚 | §4.4 后端规格；§4.12 数据质量与合规 |
 | 14 | 工程验收不足 | 没有历史迁移、资源校验、真实日志回归语料、性能预算、隐私测试、发布前版本一致性检查 | §8–§10 质量与发布门禁 |
 | 15 | 法律/数据授权没有提 | archetype 快照来源、HearthstoneJSON、Firestone 商标/代码/数据不可直接复制 | §8 数据与合规；风险 R1 |
-| 16 | 当前测试命令/基线已变化 | v1.1 为 44 组 / 3971 条断言；`swift run --disable-sandbox EmberstoneSelfTest` 仍可用 | §1.3 更新命令和基线 |
+| 16 | 当前测试命令/基线已变化 | v1.2 为 45 组 / 3973 条断言；`swift run --disable-sandbox EmberstoneSelfTest` 仍可用 | §1.3 更新命令和基线 |
 
 ### 0.3 Firestone 功能覆盖矩阵
 
@@ -56,7 +56,7 @@ v0.1 的分层和 A/B/C 拆分基本正确，A1–A12 的 80% 设计可以继续
 | 随从入场顺序 | ◐ | A6.1：当前仅手牌打出顺序 |
 | 协同高亮/相关牌/悬停手牌联动 | ✅ | A7/A11/A12 |
 | 关键牌回顾 | ❌ | **A8** |
-| 回合计时器 | ❌ | **A9** |
+| 回合计时器 | ✅ | A9；以日志时间显示，异常旧日志/回放不显示 |
 | 发现/抽到统计 | ❌ | **A10 + B19** |
 | 换牌统计/建议 | ❌ | **B14**（依赖 F3） |
 | 天梯环境/卡组胜率、段位筛选 | ❌ | **B13**（rank 阻塞） |
@@ -85,7 +85,7 @@ v0.1 的分层和 A/B/C 拆分基本正确，A1–A12 的 80% 设计可以继续
 
 ---
 
-## 1. 当前基线（v1.1）
+## 1. 当前基线（v1.2）
 
 ### 1.1 现有架构
 
@@ -109,7 +109,7 @@ AppModel ──► OverlayViews / OverlayTabs / EffectsPanel / Dashboard
 
 核心原则仍然是：**Core 层不依赖 AppKit/SwiftUI；UI 只读 GameSnapshot；不能为了 UI 在 View 中重新解析日志。**
 
-### 1.2 P0 实现审计（截至 v1.1）
+### 1.2 P0 实现审计（截至 v1.2）
 
 | 项 | 当前状态 | 现有实现 | 残留/需修正 |
 | --- | --- | --- | --- |
@@ -121,7 +121,7 @@ AppModel ──► OverlayViews / OverlayTabs / EffectsPanel / Dashboard
 | A6 入场顺序 | ◐ | `MinionInfo.playOrder` 来自 `playEvents`（只记录手牌→PLAY） | 召唤/衍生/开局随从为 nil；无 `~` 兜底；A6.1 |
 | A7 协同高亮 | ✅ | `CardEffectSemantics` + `CardHoverWatcher` | 新语义规则持续补充 |
 | A8 关键牌 | ❌ | 无 | 见 §3.2 |
-| A9 回合计时 | ❌ | 无；当前没有事件时间戳 | F1 + A9 |
+| A9 回合计时 | ✅ 基础版 | `GameLogState.turnStartedAtSeconds` 由 GameEntity `STEP=MAIN_READY` 记录；标题栏 TimelineView 显示当前回合已用时间 | F1 完整绝对日期/跨会话时间仍待做；A9 计时器本身已交付 |
 | A10 发现记录 | ❌ | 读取了 choices 行但未保存；未区分发现 | F3 + A10 |
 | A11 生成/发现池 | ◐ | 候选池 UI 已做；无概率 | 概率只显示已知计数，不伪造 |
 | A12 手牌悬停联动 | ✅ | 屏幕 OCR + CardHoverWatcher | 权限、性能继续回归 |
@@ -130,7 +130,7 @@ AppModel ──► OverlayViews / OverlayTabs / EffectsPanel / Dashboard
 
 ### 1.3 开发命令、基线与约定
 
-已验证的命令（2026-12-17，v1.1）：
+已验证的命令（2026-12-17，v1.2）：
 
 ```bash
 swift build --disable-sandbox
@@ -160,7 +160,7 @@ swift run --disable-sandbox stonedeck --snapshot /tmp/stonedeck-shots
 
 ### F1 逐行时间戳与对局时钟
 
-**现状问题**：`PowerLogParser.feed` 只用时间戳生成 `gameCreatedToken` 做去重；没有保存 `turnStartedAt`、`gameStartedAt`，没有事件时间。A9 无法实现，A8 只有 TURN 序号，回放没有真实时长。
+**现状（v1.2 部分落地）**：`PowerLogParser.feed` 已解析每行当日秒数并记录 `turnStartedAtSeconds`，供 A9 使用；但还没有绝对日期、`gameStartedAt`/`gameEndedAt`、逐事件时间和回放时长。A8/A10/回放仍需 F1 的剩余部分。
 
 **实现方案**：
 
@@ -297,7 +297,7 @@ public struct ChoiceRecord: Codable, Hashable, Sendable {
   {
     "schema": 1,
     "generatedAt": "2026-12-17T00:00:00Z",
-    "minimumAppVersion": "1.1",
+    "minimumAppVersion": "1.2",
     "files": [
       {"name": "archetypes_zhCN.json", "sha256": "…", "url": "https://…", "required": false}
     ]
@@ -363,12 +363,10 @@ public struct ChoiceRecord: Codable, Hashable, Sendable {
 - **验收**：演示局至少一张关键牌；对局只出现一次的同牌合并；无关键牌不破高度；真实日志覆盖对手/我方。
 - **风险**：主观名单和版本更新；资源数据授权；F1 未完成时回合/时间不准。
 
-### 3.3 A9 回合计时器
+### 3.3 A9 回合计时器（✅ 基础版已实现）
 
-- 依赖 F1。Core 只产出 `turnStartedAt`（以及可选的 `currentPlayer`），App 层计时。
-- UI：标题栏当前行动方 + `mm:ss`；非当前玩家或未知时间显示 `—`；离开前台暂停刷新。
-- 计时语义与显示必须标注“日志时间”，不保证与服务器毫秒一致。
-- 验收见 F1；增加“演示时钟不进真实布局”测试。
+- 当前实现：GameEntity `STEP=MAIN_READY` 记录当日秒数；标题栏 `TimelineView` 显示当前行动方本回合已用时间；异常超过 1 小时的旧日志/回放自动隐藏，演示不显示。Core 测试覆盖 `MAIN_READY` 重置。
+- 剩余：F1 的绝对日期/逐事件时间；离开前台暂停刷新；计时显式开关（若需要）。计时语义“日志时间”，不保证与服务器毫秒一致。
 
 ### 3.4 A10 发现/选择记录（本地）
 
@@ -432,7 +430,7 @@ public struct ChoiceRecord: Codable, Hashable, Sendable {
   "match_id": "uuid-v4",
   "client": {
     "app": "stonedeck-macos",
-    "app_version": "1.1",
+    "app_version": "1.2",
     "game_build": "258741",
     "game_type": "GT_RANKED",
     "format": "FT_STANDARD"
@@ -718,7 +716,7 @@ Firestone 的战棋能力远不止“解析英雄/对手”，应拆开；**战�
 | 阶段 | 内容 | 规模 | 退出条件 |
 | --- | --- | --- | --- |
 | P0.1 | P0 残留：A1.1/A3.1/A4.1/A6.1 标出取舍；文档/测试校准 | S/M | 残留进入待办或完成；自测保持全绿 |
-| P1 | F1/F2/F3 基础；F4 资源清单（先本地）；F5 rank/模式数据 spike；A9、A10、A8 | L | 44+ 组装甲；时间/choice 有合成测试；真实日志验证 |
+| P1 | F1/F2/F3 基础；F4 资源清单（先本地）；F5 rank/模式数据 spike；A9 已完成，继续 A10、A8 | L | 45+ 组装甲；时间/choice 有合成测试；真实日志验证 |
 | P1.5 | A13 对手牌表导入；D1 个人分析；D3 卡组版本合并；A14 首批 5 张动态效果（可选） | M/L | 本地功能可用；旧历史迁移通过；无假概率 |
 | P2 | B 后端 mock → opt-in 上传；B14/B15/B19；rank 来源实现（若 F5 通过）；B13/B16 只在 rank 可用时做 | L/XL | 契约测试、隐私评审、离线回退、样本阈值 |
 | P3 | C19 Arena；C18 BG 本地 MVP；C20 Duels 本地/样本 | L/XL | 数据源 spike 通过；模式隔离；演示/日志测试 |
@@ -764,7 +762,7 @@ Firestone 的战棋能力远不止“解析英雄/对手”，应拆开；**战�
 
 ### 9.1 当前测试基线
 
-- 2026-12-17：**44/44 组，3971 条断言通过**。
+- 2026-12-17：**45/45 组，3973 条断言通过**。
 - 测试入口：
   ```bash
   swift build --disable-sandbox

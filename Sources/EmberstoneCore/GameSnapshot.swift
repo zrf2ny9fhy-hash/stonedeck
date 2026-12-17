@@ -336,6 +336,8 @@ public struct GameSnapshot: Equatable, Sendable {
     public let mode: PlayMode
     /// CREATE_GAME 时间戳，用于跨重启识别同一局、避免历史战绩重复。
     public let gameCreatedToken: String
+    /// 当前行动方回合开始的日志当日时间（秒）；用于标题栏回合计时。
+    public let turnStartedAtSeconds: Double?
     /// 我方初始牌库 30 个卡位里已经揭示出来的牌（卡牌 ID → 张数）。
     /// 这些牌可以确定来自你的卡组（不是衍生/幸运币），用于「未导入卡组时自动学习卡组」。
     public let localInitialDeckRevealed: [String: Int]
@@ -760,6 +762,7 @@ public enum GameSnapshotBuilder {
             opponentBoard: oppBoard,
             mode: mode,
             gameCreatedToken: state.gameCreatedToken ?? "",
+            turnStartedAtSeconds: state.turnStartedAtSeconds,
             localInitialDeckRevealed: state.revealedInitialDeckCards(),
             opponentKnownDeck: opponentKnownDeck,
             startOfGameEffects: startEffects,
