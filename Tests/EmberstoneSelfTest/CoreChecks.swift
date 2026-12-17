@@ -2271,6 +2271,36 @@ extension CoreChecks {
                 for: .wild, destination: custom
             )
         }
+
+        // 衍生牌 / 生成来源也必须跟随各自环境，而不是只筛 relatedPool。
+        let cardsJSON = """
+        [
+          {"id":"TST_STD_PARENT","name":"标准召唤者","type":"SPELL","collectible":true,"set":"STD","childIds":["TST_STD_TOKEN"]},
+          {"id":"TST_STD_TOKEN","name":"标准衍生","type":"MINION","collectible":false,"set":"STD"},
+          {"id":"TST_WILD_PARENT","name":"狂野召唤者","type":"SPELL","collectible":true,"set":"WILD","childIds":["TST_WILD_TOKEN"]},
+          {"id":"TST_WILD_TOKEN","name":"狂野衍生","type":"MINION","collectible":false,"set":"WILD"},
+          {"id":"TST_ARENA_PARENT","name":"竞技场召唤者","type":"SPELL","collectible":true,"set":"ARENA","childIds":["TST_ARENA_TOKEN"]},
+          {"id":"TST_ARENA_TOKEN","name":"竞技场衍生","type":"MINION","collectible":false,"set":"ARENA"}
+        ]
+        """
+        let customCards = try JSONDecoder().decode([CardInfo].self, from: Data(cardsJSON.utf8))
+        let customPools = FormatPools(
+            standard: FormatPool(season: "测试标准", sets: ["STD"]),
+            wild: FormatPool(season: "测试狂野", sets: ["STD", "WILD", "ARENA"]),
+            arena: FormatPool(season: "测试竞技场", sets: ["ARENA"])
+        )
+        let customDB = CardDB(cards: customCards, formatPools: customPools)
+        expect(customDB.derivedCards(of: "TST_STD_PARENT", standardOnly: true).contains { $0.id == "TST_STD_TOKEN" })
+        expect(customDB.derivedCards(of: "TST_STD_PARENT", arenaOnly: true).isEmpty)
+        expect(customDB.derivedCards(of: "TST_WILD_PARENT", standardOnly: true).isEmpty)
+        expect(customDB.derivedCards(of: "TST_WILD_PARENT", wildOnly: true).contains { $0.id == "TST_WILD_TOKEN" })
+        expect(customDB.derivedCards(of: "TST_ARENA_PARENT", arenaOnly: true).contains { $0.id == "TST_ARENA_TOKEN" })
+        expect(customDB.derivedCards(of: "TST_ARENA_PARENT", standardOnly: true).isEmpty)
+        expect(customDB.generatorCards(of: "TST_WILD_TOKEN", standardOnly: true).isEmpty)
+        expect(customDB.generatorCards(of: "TST_WILD_TOKEN", wildOnly: true).contains { $0.id == "TST_WILD_PARENT" })
+        expect(customDB.generatorCards(of: "TST_ARENA_TOKEN", arenaOnly: true).contains { $0.id == "TST_ARENA_PARENT" })
+        expect(customDB.hiddenDerivedCount(of: "TST_WILD_PARENT", standardOnly: true) == 1)
+        expect(customDB.hiddenGeneratorCount(of: "TST_WILD_TOKEN", standardOnly: true) == 1)
     }
 
     /// 用真实的 Power.log 做冒烟测试：EMBER_REAL_LOG=/path/to/Power.log swift run EmberstoneSelfTest

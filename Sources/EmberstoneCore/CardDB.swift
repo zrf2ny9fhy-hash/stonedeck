@@ -263,6 +263,10 @@ public final class CardDB: @unchecked Sendable {
         self.storage = Self.makeStorage(cards: cards, source: .custom, updatedAt: nil, location: nil, relationOverride: nil, formatPools: nil)
     }
 
+    public init(cards: [CardInfo], formatPools: FormatPools) {
+        self.storage = Self.makeStorage(cards: cards, source: .custom, updatedAt: nil, location: nil, relationOverride: nil, formatPools: formatPools)
+    }
+
     private init(storage: Storage) {
         self.storage = storage
     }
@@ -427,30 +431,36 @@ public final class CardDB: @unchecked Sendable {
     public func info() -> Info { lock.withLock { storage.info } }
 
     /// 某张卡牌的衍生牌（它会生成 / 召唤 / 变形出的牌），已去重并按费用排序。
-    /// `standardOnly = true`（标准模式）时：
-    /// - 同名衍生令牌有标准系列合法版本时换用标准版本（如「树人」优先标准系列的令牌）；
-    /// - 父卡本身是标准合法牌时，它生成的令牌都保留（令牌随父卡可用，如核心「作战动员」→ 白银之手新兵）；
-    /// - 父卡不是标准牌（狂野专属）时，只保留标准系列 / 通用令牌系列的衍生牌，其余隐藏（数量见 `hiddenDerivedCount`）。
-    public func derivedCards(of cardID: String, standardOnly: Bool = false) -> [CardInfo] {
-        let (rels, byID, sets) = lock.withLock { (storage.relations, storage.byID, storage.standardSets) }
-        let parentIsStandard = StandardRotation.isStandard(set: byID[cardID]?.set, in: sets)
+    /// `standardOnly` / `wildOnly` / `arenaOnly` 分别按三套环境数据筛选：
+    /// - 同名衍生令牌有该环境合法的版本时换用该版本；
+    /// - 父卡本身是该环境合法牌时，它生成的令牌都保留；
+    /// - 父卡不在该环境时，只保留该环境 / 通用令牌系列的衍生牌（隐藏数量见 `hiddenDerivedCount`）。
+    public func derivedCards(of cardID: String, standardOnly: Bool = false, arenaOnly: Bool = false, wildOnly: Bool = false) -> [CardInfo] {
+        let (rels, byID, pools) = lock.withLock { (storage.relations, storage.byID, storage.info.formatPools) }
+        let filtered = standardOnly || arenaOnly || wildOnly
+        let parentAllowed = Self.passesFormatFilter(
+            set: byID[cardID]?.set, standardOnly: standardOnly, arenaOnly: arenaOnly,
+            wildOnly: wildOnly, pools: pools
+        )
         var picked: [CardInfo] = []
         for cid in rels.derivedIDs(of: cardID) {
             guard let card = byID[cid] else { continue }
-            if !standardOnly {
+            if !filtered {
                 picked.append(card)
                 continue
             }
             let isToken = card.collectible != true
-            // 同名令牌换用标准合法的版本
-            if let stdAlt = rels.variantsByName[card.name]?.compactMap({ byID[$0] }).first(where: { StandardRotation.isStandard(set: $0.set, in: sets) }) {
-                picked.append(stdAlt)
+            // 同名令牌换用该环境合法的版本
+            if let alt = rels.variantsByName[card.name]?.compactMap({ byID[$0] }).first(where: {
+                Self.passesFormatFilter(set: $0.set, standardOnly: standardOnly, arenaOnly: arenaOnly, wildOnly: wildOnly, pools: pools)
+            }) {
+                picked.append(alt)
                 continue
             }
-            if StandardRotation.isStandard(set: card.set, in: sets) {
+            if Self.passesFormatFilter(set: card.set, standardOnly: standardOnly, arenaOnly: arenaOnly, wildOnly: wildOnly, pools: pools) {
                 picked.append(card)
-            } else if isToken, parentIsStandard || CardRelations.universalTokenSets.contains((card.set ?? "").uppercased()) {
-                // 令牌随标准父卡可用；或属于通用令牌系列
+            } else if isToken, parentAllowed || CardRelations.universalTokenSets.contains((card.set ?? "").uppercased()) {
+                // 令牌随该环境的父卡可用；或属于通用令牌系列
                 picked.append(card)
             }
         }
@@ -557,27 +567,29 @@ public final class CardDB: @unchecked Sendable {
     }
 
     /// 能生成 / 召唤 / 变形出这张卡的卡牌（令牌反查；同名衍生牌会归并到正规卡牌）。
-    /// `standardOnly = true` 时只保留标准系列合法的来源卡。
-    public func generatorCards(of cardID: String, standardOnly: Bool = false) -> [CardInfo] {
-        let (rels, byID, sets) = lock.withLock { (storage.relations, storage.byID, storage.standardSets) }
+    /// 按所选环境筛选合法的来源卡。
+    public func generatorCards(of cardID: String, standardOnly: Bool = false, arenaOnly: Bool = false, wildOnly: Bool = false) -> [CardInfo] {
+        let (rels, byID, pools) = lock.withLock { (storage.relations, storage.byID, storage.info.formatPools) }
         let cards = rels.generatorIDs(of: cardID).compactMap { byID[$0] }
-        guard standardOnly else { return cards }
-        return cards.filter { StandardRotation.isStandard(set: $0.set, in: sets) }
+        guard standardOnly || arenaOnly || wildOnly else { return cards }
+        return cards.filter {
+            Self.passesFormatFilter(set: $0.set, standardOnly: standardOnly, arenaOnly: arenaOnly, wildOnly: wildOnly, pools: pools)
+        }
     }
 
-    /// 按标准模式筛选后被隐藏的衍生牌数量（不含被同名标准版本替换的）
-    public func hiddenDerivedCount(of cardID: String, standardOnly: Bool) -> Int {
-        guard standardOnly else { return 0 }
+    /// 按环境筛选后被隐藏的衍生牌数量（不含被同名版本替换的）。
+    public func hiddenDerivedCount(of cardID: String, standardOnly: Bool, arenaOnly: Bool = false, wildOnly: Bool = false) -> Int {
+        guard standardOnly || arenaOnly || wildOnly else { return 0 }
         let all = derivedCards(of: cardID, standardOnly: false)
-        let shown = derivedCards(of: cardID, standardOnly: true)
+        let shown = derivedCards(of: cardID, standardOnly: standardOnly, arenaOnly: arenaOnly, wildOnly: wildOnly)
         return max(0, all.count - shown.count)
     }
 
-    /// 按标准模式筛选后被隐藏的生成来源数量
-    public func hiddenGeneratorCount(of cardID: String, standardOnly: Bool) -> Int {
-        guard standardOnly else { return 0 }
+    /// 按环境筛选后被隐藏的生成来源数量。
+    public func hiddenGeneratorCount(of cardID: String, standardOnly: Bool, arenaOnly: Bool = false, wildOnly: Bool = false) -> Int {
+        guard standardOnly || arenaOnly || wildOnly else { return 0 }
         let all = generatorCards(of: cardID, standardOnly: false)
-        let shown = generatorCards(of: cardID, standardOnly: true)
+        let shown = generatorCards(of: cardID, standardOnly: standardOnly, arenaOnly: arenaOnly, wildOnly: wildOnly)
         return max(0, all.count - shown.count)
     }
 
@@ -632,6 +644,17 @@ public final class CardDB: @unchecked Sendable {
             }
         }
         return String(out)
+    }
+
+    private static func passesFormatFilter(
+        set: String?, standardOnly: Bool, arenaOnly: Bool, wildOnly: Bool, pools: FormatPools
+    ) -> Bool {
+        guard standardOnly || arenaOnly || wildOnly else { return true }
+        guard let set = set?.uppercased(), !set.isEmpty else { return false }
+        if standardOnly && !pools.standard.normalizedSets.contains(set) { return false }
+        if arenaOnly && !pools.arena.normalizedSets.contains(set) { return false }
+        if wildOnly && !pools.wild.normalizedSets.contains(set) { return false }
+        return true
     }
 }
 

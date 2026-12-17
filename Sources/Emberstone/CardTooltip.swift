@@ -166,6 +166,7 @@ struct CardTooltipContent: Equatable {
     let standardOnly: Bool
     let arenaOnly: Bool
     let wildOnly: Bool
+    let poolSeason: String?
 
     static func build(cardID: String, mode: PlayMode) -> CardTooltipContent? {
         let db = CardDB.shared
@@ -173,20 +174,23 @@ struct CardTooltipContent: Equatable {
         let standardOnly = mode.filtersDerivedByStandard
         let arenaOnly = mode == .arena
         let wildOnly = mode == .wild
+        let format: CardFormat? = standardOnly ? .standard : (arenaOnly ? .arena : (wildOnly ? .wild : nil))
+        let poolSeason: String? = format.flatMap { db.info().formatPools.pool(for: $0).season }
         let related = db.relatedPool(of: cardID, standardOnly: standardOnly, arenaOnly: arenaOnly, wildOnly: wildOnly)
         return CardTooltipContent(
             cardID: cardID,
             mode: mode,
             card: card,
-            derived: db.derivedCards(of: cardID, standardOnly: standardOnly),
+            derived: db.derivedCards(of: cardID, standardOnly: standardOnly, arenaOnly: arenaOnly, wildOnly: wildOnly),
             relatedPool: related.cards,
-            generators: db.generatorCards(of: cardID, standardOnly: standardOnly),
-            hiddenDerived: db.hiddenDerivedCount(of: cardID, standardOnly: standardOnly),
+            generators: db.generatorCards(of: cardID, standardOnly: standardOnly, arenaOnly: arenaOnly, wildOnly: wildOnly),
+            hiddenDerived: db.hiddenDerivedCount(of: cardID, standardOnly: standardOnly, arenaOnly: arenaOnly, wildOnly: wildOnly),
             hiddenRelatedPool: related.hidden,
-            hiddenGenerators: db.hiddenGeneratorCount(of: cardID, standardOnly: standardOnly),
+            hiddenGenerators: db.hiddenGeneratorCount(of: cardID, standardOnly: standardOnly, arenaOnly: arenaOnly, wildOnly: wildOnly),
             standardOnly: standardOnly,
             arenaOnly: arenaOnly,
-            wildOnly: wildOnly
+            wildOnly: wildOnly,
+            poolSeason: poolSeason
         )
     }
 }
@@ -694,7 +698,7 @@ struct CardTooltipBody: View {
                 .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill((content.mode.filtersDerivedByStandard ? Color(hex: 0x3A86FF) : Color(hex: 0xF7C55A)).opacity(0.16)))
                 .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder((content.mode.filtersDerivedByStandard ? Color(hex: 0x3A86FF) : Color(hex: 0xF7C55A)).opacity(0.35), lineWidth: 0.8))
             }
-            Text(content.standardOnly ? "相关牌按标准筛选" : (content.arenaOnly ? "相关牌按竞技场当前环境筛选" : (content.wildOnly ? "相关牌按狂野环境筛选" : "显示全部相关牌")))
+            Text(content.standardOnly ? "卡池按标准筛选" : (content.arenaOnly ? "卡池按竞技场当前环境筛选" : (content.wildOnly ? "卡池按狂野环境筛选" : "显示全部卡牌")))
                 .font(.system(size: 8.5, weight: .semibold))
                 .foregroundStyle(TooltipTheme.faint)
                 .lineLimit(1)
@@ -833,7 +837,7 @@ struct CardTooltipBody: View {
                     .font(.system(size: 8.5, weight: .bold))
                     .foregroundStyle(Color(hex: 0x7CC4FF))
                 Text(content.hiddenDerived + content.hiddenRelatedPool + content.hiddenGenerators > 0
-                     ? "当前是标准模式：已隐藏 \(content.hiddenDerived + content.hiddenRelatedPool + content.hiddenGenerators) 张狂野专属卡牌；切到狂野/乱斗可见全部。"
+                     ? "当前是标准模式：已隐藏 \(content.hiddenDerived + content.hiddenRelatedPool + content.hiddenGenerators) 张不在标准系列池里的卡牌；切到乱斗等无环境池模式可见全部。"
                      : "当前是标准模式：只显示标准系列合法的衍生牌、相关牌与来源。")
                     .font(.system(size: 8.5, weight: .medium))
                     .foregroundStyle(TooltipTheme.faint)
@@ -846,9 +850,9 @@ struct CardTooltipBody: View {
                 Image(systemName: "info.circle.fill")
                     .font(.system(size: 8.5, weight: .bold))
                     .foregroundStyle(Color(hex: 0xF7C55A))
-                Text(content.hiddenRelatedPool > 0
-                     ? "当前是竞技场：已隐藏 \(content.hiddenRelatedPool) 张不在 \(ArenaRotation.seasonLabel) 系列池里的相关牌；只显示当前竞技场环境。"
-                     : "当前是竞技场：相关牌按 \(ArenaRotation.seasonLabel) 的系列池筛选。")
+                Text(content.hiddenDerived + content.hiddenRelatedPool + content.hiddenGenerators > 0
+                     ? "当前是竞技场：已隐藏 \(content.hiddenDerived + content.hiddenRelatedPool + content.hiddenGenerators) 张不在 \(content.poolSeason ?? "当前") 系列池里的卡牌；只显示当前竞技场环境。"
+                     : "当前是竞技场：衍生牌、相关牌与来源按 \(content.poolSeason ?? "当前") 的系列池筛选。")
                     .font(.system(size: 8.5, weight: .medium))
                     .foregroundStyle(TooltipTheme.faint)
                     .fixedSize(horizontal: false, vertical: true)
@@ -860,9 +864,9 @@ struct CardTooltipBody: View {
                 Image(systemName: "info.circle.fill")
                     .font(.system(size: 8.5, weight: .bold))
                     .foregroundStyle(Color(hex: 0xF7C55A))
-                Text(content.hiddenRelatedPool > 0
-                     ? "当前是狂野：已隐藏 \(content.hiddenRelatedPool) 张不在狂野环境中的相关牌。"
-                     : "当前是狂野：相关牌按狂野环境系列池筛选。")
+                Text(content.hiddenDerived + content.hiddenRelatedPool + content.hiddenGenerators > 0
+                     ? "当前是狂野：已隐藏 \(content.hiddenDerived + content.hiddenRelatedPool + content.hiddenGenerators) 张不在狂野环境中的卡牌。"
+                     : "当前是狂野：衍生牌、相关牌与来源按狂野环境系列池筛选。")
                     .font(.system(size: 8.5, weight: .medium))
                     .foregroundStyle(TooltipTheme.faint)
                     .fixedSize(horizontal: false, vertical: true)
