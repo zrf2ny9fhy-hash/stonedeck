@@ -197,6 +197,9 @@ final class AppModel: ObservableObject {
             guard oldValue != followSelectedDeck else { return }
             if !isPreview { UserDefaults.standard.set(followSelectedDeck, forKey: "followSelectedDeck") }
             if !followSelectedDeck && !highlightHoveredCard { deckFollowNotice = nil }
+            if followSelectedDeck, !isPreview, !CGPreflightScreenCaptureAccess() {
+                DispatchQueue.main.async { [weak self] in self?.requestScreenCaptureAuthorization() }
+            }
         }
     }
     /// 选牌跟随的提示（例如需要屏幕录制权限）。
@@ -208,6 +211,9 @@ final class AppModel: ObservableObject {
             if !isPreview { UserDefaults.standard.set(highlightHoveredCard, forKey: "highlightHoveredCard") }
             if !highlightHoveredCard { clearHoveredGameCard() }
             if !highlightHoveredCard && !followSelectedDeck { deckFollowNotice = nil }
+            if highlightHoveredCard, !isPreview, !CGPreflightScreenCaptureAccess() {
+                DispatchQueue.main.async { [weak self] in self?.requestScreenCaptureAuthorization() }
+            }
         }
     }
     /// 当前鼠标悬停的炉石手牌/场面卡牌（由屏幕识别联动设置）。
@@ -403,9 +409,12 @@ final class AppModel: ObservableObject {
             formatRefreshTimer = formatTimer
             Task { @MainActor [weak self] in self?.refreshFormatPools(manual: false) }
         }
-        // 启动时不弹系统权限框，只在控制台显示明确按钮；用户点击后才请求屏幕录制。
+        // 启动时确需屏幕识别且未授权时，向系统发起一次真正的屏幕录制申请。
         if !preview, followSelectedDeck || highlightHoveredCard, !CGPreflightScreenCaptureAccess() {
             deckFollowNotice = ScreenAccessCopy.permissionNotice
+            Task { @MainActor [weak self] in
+                self?.requestScreenCaptureAuthorization()
+            }
         }
     }
 
@@ -835,7 +844,7 @@ final class AppModel: ObservableObject {
         if !recentlyDrawnHandIDs.isEmpty { recentlyDrawnHandIDs.removeAll() }
     }
 
-    /// 仅在用户点击控制台按钮时才会请求屏幕录制权限，避免每次启动都自动弹系统授权窗。
+    /// 控制台按钮和首次需要屏幕识别时都会调用；macOS 负责只在必要时弹出授权窗口/加入系统设置列表。
     func requestScreenCaptureAuthorization() {
         if CGRequestScreenCaptureAccess() {
             deckFollowNotice = nil

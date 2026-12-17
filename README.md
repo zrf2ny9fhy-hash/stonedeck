@@ -1,12 +1,12 @@
-# stonedeck v1.10.1
+# stonedeck v1.10.2
 
 > macOS 端的炉石传说记牌器，仿照 Firestone 的「局内悬浮记牌器」体验，用原生 Swift / SwiftUI 独立实现。
 > 默认只读取炉石自己写出的 `Power.log`、`Decks.log` 与 `Arena.log`，不读写游戏内存、不注入、不模拟任何操作；可选开启屏幕录制，仅用于识别选牌页当前卡组名称、套牌编辑器右侧套牌列表（不保存、不上传截图）。
 
 ## 下载
 
-- 最新版：[GitHub Releases · stonedeck v1.10.1](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（macOS 14+，公开仓库，所有人可直接下载）
-- 直接下载：[stonedeck-v1.10.1-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v1.10.1/stonedeck-v1.10.1-macOS.zip)
+- 最新版：[GitHub Releases · stonedeck v1.10.2](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（macOS 14+，公开仓库，所有人可直接下载）
+- 直接下载：[stonedeck-v1.10.2-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v1.10.2/stonedeck-v1.10.2-macOS.zip)
 - 解压后把 `stonedeck.app` 拖进「应用程序」；首次打开如果被 Gatekeeper 拦截，右键选择「打开」。只需要保留一个 `stonedeck.app`，不要复制多份。
 
 ![双面板悬浮记牌器](docs/screenshots/overlay_duo.png)
@@ -22,6 +22,7 @@ Firestone 是 Windows 上（Overwolf 平台）非常流行的炉石伴侣，核�
 - **对局结束回到自己的套牌详情**：结算画面约 25 秒后自动切回「仅显示自己套牌详情」的界面（对手面板收起）；如果 `Power.log` 达到 10MB 被截断、日志没读到终局，会在检测到截断标记/选牌页时回到最后一副套牌，不会一直卡在上一局的结束画面
 - **选牌页跟随**：在炉石选牌页点选任意收藏卡组，控制台「炉石卡组」里的「已选」标记和悬浮窗的整套牌预览都会同步切换；预览直接列出整套牌，不再重复显示「牌库中 (30)」分节头；控制台在需要时显示「授权屏幕录制」按钮，点击后才请求权限（不会每次启动自动弹）
 - **套牌编辑器跟随**：标准/狂野组牌时，屏幕识别读取右侧当前套牌列表、牌名与张数，右侧预览实时刷新（「套牌编辑中」），无需等保存或开始匹配；死亡骑士用炉石官方鲜血菱形 / 冰霜圆形 / 邪恶方形图标显示顶部实际符文槽（可手动调整的符文组合也跟随），读不到时回退为卡牌需求
+- **首次屏幕识别自动申请权限**：启动或开启「自动跟随炉石选牌 / 组牌」「鼠标悬停卡牌联动」且尚未授权时，会主动调用 macOS 屏幕录制申请，stonedeck 会直接出现在系统设置列表；未授权时控制台仍保留「授权屏幕录制」按钮
 - **竞技场选牌实时跟随**：开启 `Arena.log`（`[Arena]`）后，从 `Client chooses` 与 `Draft deck contains card` 实时重建当前已选牌；三选一期间右侧显示「竞技场选牌中 · 已选 N 张」，选满后切换为新套牌；若旧配置缺少 Arena 段，启动新版会自动补上并提示重启炉石
 - **鼠标悬停联动 + 抽牌渐显**：对局中鼠标指向我方手牌或场面卡牌时，记牌器里同一张牌高亮并做“亮→暗”呼吸效果，其余牌压暗；抽到的新手牌以渐显/渐变进入手牌列表。还会按卡牌文本做语义联动：如「喉魔异教徒」的单向费用光环会高亮牌库中受影响的法术牌，牌库里的来源不会反向联动手牌法术；共享「淤泥桶」等 token 词条的牌则双向互相高亮。悬停来源既可以是游戏里的手牌/场面，也可以是记牌器里的某一行。悬停识别与选牌跟随共用同一个屏幕录制授权按钮
 - **完整回合计数**：先手和后手各完成一次自己的回合才算一个完整回合；悬浮窗标题、结算条和历史战绩中的“回合”都按这个口径显示（例如先手/后手都行动过一遍是第 1 回合，下一轮先手开始时是第 2 回合）
@@ -134,7 +135,7 @@ Firestone 是 Windows 上（Overwolf 平台）非常流行的炉石伴侣，核�
 
 ## 快速开始
 
-1. 把 `dist/stonedeck.app`（或解压 zip 得到的 `stonedeck.app`）安装到固定位置，推荐 `/Applications/stonedeck.app`。也可以运行 `scripts/install_local_app.sh [App或zip]`：它会覆盖安装到固定路径并打开；以后更新继续用同一个脚本即可。版本 v1.10.1。
+1. 把 `dist/stonedeck.app`（或解压 zip 得到的 `stonedeck.app`）安装到固定位置，推荐 `/Applications/stonedeck.app`。也可以运行 `scripts/install_local_app.sh [App或zip]`：它会覆盖安装到固定路径并打开；以后更新继续用同一个脚本即可。版本 v1.10.2。
    菜单栏会出现火焰图标，同时打开主控制台。
 2. **先看效果**：点击主页的「**开始演示对局**」。约 3 秒后屏幕左右两边各出现一块窄面板（左对手、右我方），完整播放一局 21 回合的圣骑士 vs 法师演示对局并循环重播。演示使用真实的日志解析链路。
 3. **接入真实炉石**：
@@ -158,7 +159,7 @@ stonedeck 的左右面板和全局效果面板是**独立于炉石的悬浮窗�
 4. 炉石尽量使用**窗口模式 / 无边框窗口**，关闭或移开 stonedeck 主控制台、聊天软件和其它私人窗口；把左右面板和全局效果面板摆到炉石画面内、对齐好位置。
 5. 插件本身没有音频；直播声音仍由直播姬的麦克风/系统音频源负责。若桌面还有其他窗口，可在直播姬里裁剪或换一份干净的桌面场景。
 
-> 悬浮窗现在带有窗口标题：`stonedeck 我方`、`stonedeck 对手`、`stonedeck 全局效果`；直播姬的窗口捕捉列表里可以看到它们（`stonedeck v1.10.1` 是主控制台，不是悬浮窗）。但只捕获 `Hearthstone` 窗口仍然拍不到插件；要一个源同时拍炉石和插件，还是请用**显示器捕获**。若坚持用窗口捕获，需要把炉石窗口和这三个悬浮窗分别加为窗口源，再手动排版；一般不如显示器捕获方便。
+> 悬浮窗现在带有窗口标题：`stonedeck 我方`、`stonedeck 对手`、`stonedeck 全局效果`；直播姬的窗口捕捉列表里可以看到它们（`stonedeck v1.10.2` 是主控制台，不是悬浮窗）。但只捕获 `Hearthstone` 窗口仍然拍不到插件；要一个源同时拍炉石和插件，还是请用**显示器捕获**。若坚持用窗口捕获，需要把炉石窗口和这三个悬浮窗分别加为窗口源，再手动排版；一般不如显示器捕获方便。
 
 如果当前直播姬版本不支持「显示器捕获」或不支持排除直播姬窗口，可以改用 OBS Studio：添加「显示器捕获」+ 裁剪到炉石区域，再用 B站推流码开播；OBS 里同样可以把 stonedeck 的悬浮窗口一起捕获。
 
@@ -227,7 +228,7 @@ EMBER_REAL_LOG=/path/to/Power.log swift run --disable-sandbox EmberstoneSelfTest
 
 ## 项目结构
 
-> 对外产品名、App、可执行产品和版本为 stonedeck v1.10.1；内部 Swift target 和数据目录仍沿用 `Emberstone` / `EmberstoneCore`，用于兼容已有用户数据、偏好与旧版本升级。
+> 对外产品名、App、可执行产品和版本为 stonedeck v1.10.2；内部 Swift target 和数据目录仍沿用 `Emberstone` / `EmberstoneCore`，用于兼容已有用户数据、偏好与旧版本升级。
 
 ```
 Package.swift
@@ -276,7 +277,7 @@ Tests/EmberstoneSelfTest/         # 核心自测可执行目标（Check.swift / 
 scripts/package_app.sh            # 打包脚本（固定 Apple Development 签名并校验 designated requirement）
 scripts/install_local_app.sh      # 安装/更新到固定路径；旧 ad-hoc 授权可一次性 --reset-screen-permission
 docs/screenshots/                 # 界面预览图
-dist/                             # 构建产物：stonedeck.app 与 stonedeck-v1.10.1-macOS.zip
+dist/                             # 构建产物：stonedeck.app 与 stonedeck-v1.10.2-macOS.zip
 ```
 
 ## 设计要点
