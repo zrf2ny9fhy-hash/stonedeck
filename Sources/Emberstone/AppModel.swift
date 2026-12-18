@@ -2671,7 +2671,9 @@ final class AppModel: ObservableObject {
             let bracket = ladder.flatMap { rankBracketsByLadder[$0.rawValue] } ?? (ladder == nil ? currentRankBracket : .belowDiamond5)
             currentGameRankPosition = pos
             currentGameRankBracket = ranked ? (pos?.bracket ?? bracket) : nil
-            currentGameRankStars = fresh?.stars
+            // 本局开始时优先用大厅刚确认的星数；大厅这一帧没读出星数（或超过 60 秒）时沿用段位簿里该天梯最近一次星数，
+            // 对局内左下角徽章本身不显示星星，不能在开局就把已保存的星数清成 nil。
+            currentGameRankStars = fresh?.stars ?? ladder.flatMap { rankStarsByLadder[$0.rawValue] }
         }
     }
 

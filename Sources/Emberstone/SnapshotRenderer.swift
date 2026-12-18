@@ -448,12 +448,10 @@ enum SnapshotRenderer {
                 logConfigEnabled: true,
                 isDemo: false
             )
-            let effectCounters = GlobalEffectsCounterBuilder.build(snapshot: snap)
-            let effectHeight = GlobalEffectsPanelMetrics.naturalHeight(for: effectCounters)
             render(
                 GlobalEffectsPanelView(model: effectsModel)
-                    .frame(width: GlobalEffectsPanelMetrics.width, height: effectHeight),
-                size: CGSize(width: GlobalEffectsPanelMetrics.width, height: effectHeight),
+                    .frame(width: GlobalEffectsPanelMetrics.width, height: GlobalEffectsPanelMetrics.height),
+                size: CGSize(width: GlobalEffectsPanelMetrics.width, height: GlobalEffectsPanelMetrics.height),
                 name: "global_effects",
                 dir: dir
             )
@@ -487,6 +485,23 @@ enum SnapshotRenderer {
             let view = TrackerPanelView(model: bottomModel, side: .local)
             let height = fittingHeight(view, width: TrackerTheme.width)
             render(view, size: CGSize(width: TrackerTheme.width, height: height), name: "overlay_deck_bottom", dir: dir)
+        }
+
+        // 洗入牌库预览：第三道阿古斯传送门被洗入我方牌库，应计入「牌库中」数量与列表。
+        if let insertedSnap = makeInsertedPortalPreviewSnapshot() {
+            let insertedModel = AppModel(preview: true)
+            insertedModel.setPreviewState(
+                snapshot: insertedSnap,
+                deckTitle: "自定义 恶魔猎手",
+                decks: [],
+                history: [],
+                logStatus: .tracking,
+                logConfigEnabled: true,
+                isDemo: false
+            )
+            let view = TrackerPanelView(model: insertedModel, side: .local)
+            let height = fittingHeight(view, width: TrackerTheme.width)
+            render(view, size: CGSize(width: TrackerTheme.width, height: height), name: "overlay_deck_inserted", dir: dir)
         }
 
         print("渲染完成：\(dir.path)")
@@ -554,6 +569,64 @@ enum SnapshotRenderer {
             line("TAG_CHANGE Entity=2 tag=FATIGUE value=3"),
             line("TAG_CHANGE Entity=3 tag=FATIGUE value=1"),
             line("TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY"),
+        ])
+        return parser.snapshot()
+    }
+
+    /// 洗入牌库预览：初始 4 张牌 + 触发效果创建并洗入我方牌库的第三道阿古斯传送门（TIME_020t4）。
+    /// 「牌库中」应显示 5 张（传送门带「生成」角标），牌库计数为 5。
+    private static func makeInsertedPortalPreviewSnapshot() -> GameSnapshot? {
+        func line(_ payload: String) -> String {
+            "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)"
+        }
+        let parser = PowerLogParser()
+        parser.setPreferredLocalAccount(hi: 1, lo: 20)
+        parser.feed([
+            line("CREATE_GAME"),
+            line("    GameEntity EntityID=1"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=20]"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=10]"),
+            line("FULL_ENTITY - Creating ID=4 CardID=HERO_08"),
+            line("    tag=ZONE value=PLAY"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=HERO"),
+            line("    tag=HEALTH value=30"),
+            line("FULL_ENTITY - Creating ID=5 CardID=HERO_08"),
+            line("    tag=ZONE value=PLAY"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=HERO"),
+            line("    tag=HEALTH value=30"),
+            line("FULL_ENTITY - Creating ID=100 CardID=CATA_526"),
+            line("    tag=ZONE value=DECK"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("    tag=COST value=2"),
+            line("FULL_ENTITY - Creating ID=101 CardID=END_004"),
+            line("    tag=ZONE value=DECK"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("    tag=COST value=2"),
+            line("FULL_ENTITY - Creating ID=102 CardID=TLC_255"),
+            line("    tag=ZONE value=DECK"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("    tag=COST value=7"),
+            line("FULL_ENTITY - Creating ID=103 CardID=TLC_902"),
+            line("    tag=ZONE value=DECK"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=MINION"),
+            line("    tag=COST value=2"),
+            line("TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY"),
+            line("TAG_CHANGE Entity=GameEntity tag=TURN value=8"),
+            // 非初始牌：效果触发时把第三道阿古斯传送门洗入我方牌库。
+            line("BLOCK_START BlockType=TRIGGER Entity=[entityName=奔逃的愤怒卫士 id=155 zone=PLAY zonePos=1 cardId=TIME_020t4t player=2] EffectCardId=List TriggerKeyword=TAG_NOT_SET"),
+            line("FULL_ENTITY - Creating ID=110 CardID=TIME_020t4"),
+            line("    tag=ZONE value=SETASIDE"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=SPELL"),
+            line("    tag=COST value=0"),
+            line("TAG_CHANGE Entity=110 tag=ZONE value=DECK"),
+            line("BLOCK_END"),
         ])
         return parser.snapshot()
     }

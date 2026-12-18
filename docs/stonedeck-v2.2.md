@@ -205,6 +205,8 @@ Power.log / Decks.log / Arena.log → 解析器 → GameSnapshot → 牌表补�
 
 ### 8.8 v2.2.5 全局效果面板照搬 Firestone grouped-counters
 
+> 注：用户要求全局效果「先改回之前的版本」，v2.2.6 已回退本节改动，恢复 v2.2.4 的列表式面板；以下记录仅作历史留存。
+
 依据：用户提供的 UI 图库 `In_game_deck_tracker_and_overlays/011_e32f2946.png`（「You can also decide to regroup all counters into a single compact widget」）与 Firestone 仓库固定提交 `0a30f06` 的 `libs/app/view/src/lib/counters/` 源码（`grouped-counters.component.scss`、`grouped-counters-side.component.scss`、`grouped-counters-element.component.scss`、`grouped-counters.component.ts`）。
 
 | 部位 | Firestone 源码 / 截图 | 本地实现 |
@@ -221,3 +223,14 @@ Power.log / Decks.log / Arena.log → 解析器 → GameSnapshot → 牌表补�
 | 空态 | Firestone 无计数器时隐藏整个 widget | 保留紧凑空态：「等待对局开始…」/「本局暂无全局影响」+ 一行范围说明（避免开关打开却看不到面板） |
 
 验证：`swift build` 通过；自测 80/80 组、4,825 条断言通过；重导 `global_effects.png`（300×336pt @2x，6 行我方 / 1 行对手）确认两列配色、40pt 行高、圆形卡图、标题与折叠箭头外观与图库 011 一致。
+
+### 8.9 v2.2.6：亮星识别 / 洗入牌库计数 / 全局效果回退
+
+| 问题 | 原因 | 修正 |
+| --- | --- | --- |
+| 铂金 2 两颗星未识别 | 选牌页 OCR 回退里 `RankStarRecognizer` 把搜索区内所有符合尺寸的亮金色连通域都当星统计，大厅的金色边框/文字会让计数 >3 直接返回 nil；且数字高度门槛 0.04（相对 0.48H 裁剪）偏高，大厅徽章偏小时整条被跳过 | `RankStarRecognizer.countFilledStars` 改为同行聚类：搜索区扩为数字上方 1.4～5.2 个数字高度、左右 ±3.2；金色连通域按相对数字高度的星形尺寸过滤后按中心高度聚类（±0.38 dH），每簇取靠近数字中心的 1～3 颗且重心在 ±1.6 dH 内、星距合理；完全无金色元素返回 0，有金色元素但无星形簇返回 nil（不误写 0 星）。`DeckSelectionWatcher` 回退路径改为围绕数字框裁局部图（上 5.4 / 左右 3.0 / 下 1.4 个数字高）后再做亮星与联赛颜色判定，字号门槛降到 0.022 |
+| 对局中段位有、星数没有 | 对局内左下角徽章画面本身不显示星星；`captureGameRankIfNeeded` 开局把 `currentGameRankStars = fresh?.stars`，大厅这一帧没读出星数就成 nil，即使段位簿里已有星数也不显示 | 改为 `fresh?.stars ?? ladder.flatMap { rankStarsByLadder[$0.rawValue] }`，开局沿用该天梯最近一次识别的星数 |
+| 洗入的传送门不计入牌库 | `generatedInDeck`（非初始且仍在牌库的牌）被单独放在「生成与洗入」分区，`牌库中` 数量 = `deckCount - bottomTotal - generatedCount`，列表也不含它 | `localSections` 把 `generatedInDeck` 行并入 `deck` 分区（保留「生成」角标），`牌库中` 数量改为 `local.deckCount - bottomTotal`；移除单独的 `deck-generated` 分区；新增快照 `overlay_deck_inserted`（4 张初始牌 + 第三道阿古斯传送门）确认显示「牌库中 (5)」且传送门在列表内 |
+| 全局效果面板 | 用户要求先改回之前的版本 | `EffectsPanelView.swift`、`WindowControllers.swift`、`SnapshotRenderer.swift` 与 `docs/screenshots/global_effects.png` 回退到 v2.2.4（列表式面板、旧窗口尺寸逻辑），§8.8 标注已回退 |
+
+验证：`swift build` 通过；自测 80/80 组、4,827 条断言通过（新增装饰噪点/仅装饰返回 nil 用例）；快照 `overlay_deck_inserted.png` 显示「牌库中 (5)」且传送门带「生成」角标；`global_effects.png` 恢复 300×380 旧版列表布局。

@@ -204,15 +204,37 @@ final class DeckSelectionWatcher {
                             guard let text = observation.topCandidates(1).first?.string else { continue }
                             let compact = text.trimmingCharacters(in: .whitespacesAndNewlines)
                             guard let tier = Int(compact), (1...10).contains(tier),
-                                  // 段位数字在裁剪后的 OCR 框里约 0.06～0.10 高；牌表上的法力值/其它小数字约 0.02，
-                                  // 不先按字号过滤会把「2」等随缘数字也当成段位。
-                                  observation.boundingBox.height >= 0.04,
-                                  let stars = RankStarRecognizer.countFilledStars(
-                                      image: rankImage, digitBox: observation.boundingBox
-                                  ) else { continue }
+                                  // 段位数字在裁剪后的 OCR 框里约 0.03～0.10 高；牌表上的法力值/其它小数字约 0.02。
+                                  // 放宽到 0.022 并用局部裁剪做亮星/颜色判定，避免大厅徽章偏小时整条被跳过。
+                                  observation.boundingBox.height >= 0.022 else { continue }
+                            let imgW = CGFloat(rankImage.width), imgH = CGFloat(rankImage.height)
+                            let box = observation.boundingBox
+                            let bx = box.minX * imgW
+                            let byTop = (1 - box.maxY) * imgH
+                            let bw = box.width * imgW
+                            let bh = box.height * imgH
+                            guard bh >= 12, bw >= 5 else { continue }
+                            // 只在数字框周围裁一小块（上扩 5.4 个数字高、左右各 3 个、下扩 1.4 个）：
+                            // 让亮星搜索 / 联赛颜色采样以数字为尺度，并把大厅金色边框、标题文字排除在外。
+                            let lx0 = max(0, floor(bx - bh * 3.0))
+                            let lx1 = min(imgW, ceil(bx + bw + bh * 3.0))
+                            let ly0 = max(0, floor(byTop - bh * 5.4))
+                            let ly1 = min(imgH, ceil(byTop + bh * 1.4))
+                            guard lx1 - lx0 > 16, ly1 - ly0 > 16 else { continue }
+                            let localRect = CGRect(x: lx0, y: ly0, width: lx1 - lx0, height: ly1 - ly0)
+                            guard let localImage = rankImage.cropping(to: localRect) else { continue }
+                            let localBox = CGRect(
+                                x: (bx - lx0) / localRect.width,
+                                y: 1 - ((byTop - ly0) + bh) / localRect.height,
+                                width: bw / localRect.width,
+                                height: bh / localRect.height
+                            )
+                            guard let stars = RankStarRecognizer.countFilledStars(
+                                image: localImage, digitBox: localBox
+                            ) else { continue }
                             // 选牌页的徽章比方角小徽章大很多；数字由 Vision OCR，颜色用同一套联赛分类器。
                             let color = RankMedalRecognizer.leagueForLobby(
-                                image: rankImage, digitBox: observation.boundingBox
+                                image: localImage, digitBox: localBox
                             )
                             let colorConfidence = color?.confidence ?? 0
                             let league = colorConfidence >= 0.55

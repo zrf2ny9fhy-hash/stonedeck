@@ -795,7 +795,9 @@ enum TrackerRows {
     private static func localSections(_ snap: GameSnapshot, recentHandIDs: Set<Int> = []) -> [TrackerSectionData] {
         let db = CardDB.shared
 
-        // 牌库中：剩余牌（含按卡组补全的牌）→ 洗入/生成 → 尚未揭示的卡位
+        // 牌库中：剩余牌（含按卡组补全的牌）→ 洗入/仍在牌库的生成牌（如传送门）→ 尚未揭示的卡位。
+        // 洗入/生成但此刻确实在牌库里的牌必须计入「牌库中」数量与列表，不再单列「生成与洗入」，
+        // 否则玩家看到的牌库数量会少算这些牌；仍用「生成」角标区分来源。
         let bottomTotal = snap.localDeckBottom.reduce(0) { $0 + $1.count }
         var bottomLeft = bottomDeckCounts(snap.localDeckBottom)
         var deckRows: [TrackerRowModel] = []
@@ -816,7 +818,6 @@ enum TrackerRows {
                 artTint: rarityArtTint(stack.rarity ?? info?.rarity)
             ))
         }
-        var generated: [TrackerRowModel] = []
         for (i, stack) in snap.generatedInDeck.enumerated() {
             let key = "\(stack.cardID)|\(stack.cost)"
             let taken = min(stack.count, bottomLeft[key] ?? 0)
@@ -824,7 +825,7 @@ enum TrackerRows {
             let displayCount = stack.count - taken
             guard displayCount > 0 else { continue }
             let info = db.card(id: stack.cardID)
-            generated.append(TrackerRowModel(
+            deckRows.append(TrackerRowModel(
                 id: "gen-\(stack.id)-\(i)",
                 cost: stack.cost,
                 cardID: stack.cardID,
@@ -851,14 +852,14 @@ enum TrackerRows {
                 showCount: true
             ))
         }
-        if deckRows.isEmpty && generated.isEmpty && bottomTotal == 0 && snap.local.deckCount == 0 {
+        if deckRows.isEmpty && bottomTotal == 0 && snap.local.deckCount == 0 {
             deckRows.append(TrackerRowModel(
                 id: "deck-empty",
                 kind: .empty,
                 name: "牌库已空 · 下抽疲劳 +\(snap.local.fatigue + 1)",
                 tooltip: "牌库已经抽空，之后每次抽牌都会受到递增的疲劳伤害。"
             ))
-        } else if deckRows.isEmpty && generated.isEmpty && bottomTotal > 0 {
+        } else if deckRows.isEmpty && bottomTotal > 0 {
             deckRows.append(TrackerRowModel(
                 id: "deck-only-bottom",
                 kind: .empty,
@@ -903,11 +904,12 @@ enum TrackerRows {
         let otherCount = others.reduce(0) { $0 + $1.count }
 
         var sections: [TrackerSectionData] = []
-        let generatedCount = generated.reduce(0) { $0 + $1.count }
-        sections.append(TrackerSectionData(id: "deck", title: "牌库中", count: max(0, snap.local.deckCount - bottomTotal - generatedCount), rows: deckRows))
-        if !generated.isEmpty {
-            sections.append(TrackerSectionData(id: "deck-generated", title: "生成与洗入", count: generatedCount, rows: generated))
-        }
+        sections.append(TrackerSectionData(
+            id: "deck",
+            title: "牌库中",
+            count: max(0, snap.local.deckCount - bottomTotal),
+            rows: deckRows
+        ))
         if !snap.localDeckBottom.isEmpty {
             sections.append(TrackerSectionData(
                 id: "deck-bottom",

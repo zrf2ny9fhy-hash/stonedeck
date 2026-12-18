@@ -401,6 +401,26 @@ enum CoreChecks {
         gold(107, 20)
         expect(RankStarRecognizer.countFilledStars(rgba: pixels, width: w, height: h, digitBox: box) == 3)
 
+        // 大厅徽章周边常有金色边框/文字：大块金色装饰与过小噪点不应被算成额外亮星。
+        var noisy = [UInt8](repeating: 255, count: w * h * 4)
+        func paintGold(_ x0: Int, _ y0: Int, _ bw: Int, _ bh: Int) {
+            for y in y0..<(y0 + bh) {
+                for x in x0..<(x0 + bw) {
+                    let i = (y * w + x) * 4
+                    noisy[i] = 245; noisy[i + 1] = 205; noisy[i + 2] = 65
+                }
+            }
+        }
+        paintGold(80, 20, 6, 9)
+        paintGold(100, 20, 6, 9)
+        paintGold(110, 10, 18, 26)
+        paintGold(66, 25, 3, 3)
+        expect(RankStarRecognizer.countFilledStars(rgba: noisy, width: w, height: h, digitBox: box) == 2)
+        // 只有金色装饰、没有星形候选：无法判断星数时返回 nil，不能误写 0 星。
+        noisy = [UInt8](repeating: 255, count: w * h * 4)
+        paintGold(110, 10, 18, 26)
+        expect(RankStarRecognizer.countFilledStars(rgba: noisy, width: w, height: h, digitBox: box) == nil)
+
         var gate = RankObservationGate(requiredHits: 2, minimumConfidence: 0.55, timeout: 3)
         let t = Date(timeIntervalSince1970: 1000)
         expect(!gate.observe("platinum4|1", confidence: 0.9, now: t))

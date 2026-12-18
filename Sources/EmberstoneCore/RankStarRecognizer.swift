@@ -12,6 +12,7 @@ public enum RankStarRecognizer {
         return countFilledStars(rgba: rgba, width: width, height: height, digitBox: digitBox)
     }
 
+    /// 返回 0…3 颗亮星；`nil` 表示「有金色元素但无法确认是不是星行」，此时调用方应保留旧值。
     public static func countFilledStars(
         rgba: [UInt8], width: Int, height: Int, digitBox: CGRect
     ) -> Int? {
@@ -23,14 +24,18 @@ public enum RankStarRecognizer {
         let digitW = max(1, Int((Double(width) * digitBox.width).rounded()))
         let digitH = max(1, Int((Double(height) * digitBox.height).rounded()))
         guard digitW >= 4, digitH >= 6 else { return nil }
-        let centerX = Int((Double(width) * digitBox.midX).rounded())
-        let topY = Int((Double(height) * (1.0 - digitBox.maxY)).rounded())
+        let centerX = Double(width) * Double(digitBox.midX)
+        let topY = Double(height) * (1.0 - Double(digitBox.maxY))
+        let dH = Double(digitH)
 
-        // 星行在数字上方约 2.5～4.8 个数字高度处；横向只覆盖徽章周围的星位。
-        let halfWidth = max(2 * digitW, Int(Double(digitH) * 2.0))
-        let x0 = max(0, centerX - halfWidth), x1 = min(width - 1, centerX + halfWidth)
-        let y0 = max(0, topY - Int(Double(digitH) * 4.8))
-        let y1 = min(height - 1, topY - Int(Double(digitH) * 2.4))
+        // 星行在段位数字上方：内置徽章原图里星心约在数字顶边上 3.4 个数字高度处。
+        // 放宽到 1.4～5.2 个数字高度，兼容大厅大徽章 / 结算界面等不同缩放，
+        // 再按「尺寸相对数字高度 + 同一水平行 + 行中心对齐数字」聚类，排除周边金色边框/文字。
+        let halfWidth = Int((dH * 3.2).rounded(.up))
+        let x0 = max(0, Int(centerX.rounded(.down)) - halfWidth)
+        let x1 = min(width - 1, Int(centerX.rounded(.up)) + halfWidth)
+        let y0 = max(0, Int((topY - dH * 5.2).rounded(.down)))
+        let y1 = min(height - 1, Int((topY - dH * 1.4).rounded(.up)))
         guard x1 > x0 + 4, y1 > y0 + 4 else { return nil }
 
         let rw = x1 - x0 + 1, rh = y1 - y0 + 1
@@ -46,9 +51,13 @@ public enum RankStarRecognizer {
             }
         }
 
+        struct Blob {
+            let area: Int
+            let minX: Int, minY: Int, maxX: Int, maxY: Int
+        }
         var visited = [Bool](repeating: false, count: rw * rh)
         var stack: [Int] = []
-        var accepted = 0
+        var blobs: [Blob] = []
         for start in 0..<(rw * rh) where gold[start] && !visited[start] {
             stack.removeAll(keepingCapacity: true)
             stack.append(start)
@@ -70,18 +79,76 @@ public enum RankStarRecognizer {
                     }
                 }
             }
-            let bw = maxX - minX + 1, bh = maxY - minY + 1
-            let h2 = Double(digitH * digitH)
-            let aspect = Double(bw) / Double(max(1, bh))
-            // 单独一个亮星的大小相对数字高度是稳定的；大块金色装饰/边框会因为面积过大被排除。
-            guard Double(area) >= h2 * 0.035, Double(area) <= h2 * 0.55,
-                  Double(bh) >= Double(digitH) * 0.35, Double(bh) <= Double(digitH) * 1.15,
-                  Double(bw) >= Double(digitH) * 0.25, Double(bw) <= Double(digitH) * 1.15,
-                  aspect >= 0.35, aspect <= 1.9 else { continue }
-            accepted += 1
+            blobs.append(Blob(area: area, minX: minX, minY: minY, maxX: maxX, maxY: maxY))
         }
-        guard accepted <= 3 else { return nil }
-        return accepted
+        // 搜索区里完全没有金色元素：确定是 0 颗亮星。
+        guard !blobs.isEmpty else { return 0 }
+
+        struct Star {
+            let cx: Double
+            let cy: Double
+            let area: Int
+        }
+        let h2 = dH * dH
+        var stars: [Star] = []
+        for b in blobs {
+            let bw = Double(b.maxX - b.minX + 1), bh = Double(b.maxY - b.minY + 1)
+            let aspect = bw / max(1, bh)
+            guard Double(b.area) >= h2 * 0.045, Double(b.area) <= h2 * 0.65,
+                  bh >= dH * 0.42, bh <= dH * 1.25,
+                  bw >= dH * 0.30, bw <= dH * 1.25,
+                  aspect >= 0.4, aspect <= 1.9 else { continue }
+            let cx = Double(x0) + Double(b.minX + b.maxX) / 2
+            let cy = Double(y0) + Double(b.minY + b.maxY) / 2
+            // 必须位于数字上方（星行）；低于数字顶边的金色块属于徽章主体/边框。
+            guard cy <= topY - dH * 1.1 else { continue }
+            stars.append(Star(cx: cx, cy: cy, area: b.area))
+        }
+        // 有金色块但没有任何星形候选（大块金色边框、小噪点等）：无法判断，不写 0 星。
+        guard !stars.isEmpty else { return nil }
+
+        // 同一水平行的星归为一簇（允许 0.38 个数字高度的基线抖动）。
+        var groups: [[Star]] = []
+        for star in stars.sorted(by: { $0.cy < $1.cy }) {
+            if let idx = groups.firstIndex(where: { group in
+                let meanY = group.map(\.cy).reduce(0, +) / Double(group.count)
+                return abs(meanY - star.cy) <= dH * 0.38
+            }) {
+                groups[idx].append(star)
+            } else {
+                groups.append([star])
+            }
+        }
+
+        // 每个同行簇只取靠近数字中心的 1～3 颗；行整体必须大致居中，多颗时相邻间距合理。
+        var best: (count: Int, score: Double)?
+        for group in groups {
+            let near = group.filter { abs($0.cx - centerX) <= dH * 2.2 }.sorted { $0.cx < $1.cx }
+            guard (1...3).contains(near.count) else { continue }
+            let meanX = near.map(\.cx).reduce(0, +) / Double(near.count)
+            let meanY = near.map(\.cy).reduce(0, +) / Double(near.count)
+            // 单颗亮星可能位于 3 个星位中的左侧/中间/右侧，允许整体重心偏离中心约 1.6 个数字高度。
+            guard abs(meanX - centerX) <= dH * 1.6 else { continue }
+            let span = near.last!.cx - near.first!.cx
+            guard span <= dH * 3.0 else { continue }
+            if near.count > 1 {
+                let gaps = zip(near, near.dropFirst()).map { $1.cx - $0.cx }
+                guard gaps.allSatisfy({ $0 >= dH * 0.35 }) else { continue }
+            }
+            let expectedY = topY - dH * 3.25
+            let yScore = abs(meanY - expectedY) / dH
+            let spanPenalty: Double = {
+                switch near.count {
+                case 1: return 0
+                case 2: return abs(span - dH * 1.1) * 0.35
+                default: return abs(span - dH * 2.2) * 0.35
+                }
+            }()
+            let score = yScore + abs(meanX - centerX) / dH + spanPenalty
+            if best == nil || score < best!.score { best = (near.count, score) }
+        }
+        guard let best else { return nil }
+        return best.count
     }
 
     static func rgba(from image: CGImage) -> ([UInt8], Int, Int)? {
