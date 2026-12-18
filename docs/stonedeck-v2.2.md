@@ -284,3 +284,11 @@ Power.log / Decks.log / Arena.log → 解析器 → GameSnapshot → 牌表补�
 | 竞技场选牌时选择战士职业也被算入选牌（牌表第 1 张变成英雄卡 `HERO_01e`） | 真实日志顺序 `OnBegin`（choosingHero）→ `SetDraftMode - DRAFTING` → `Client chooses: 安海尔德 (HERO_01e)` → `OnChosen(): hero=`；原 `SetDraftMode - DRAFTING` 无条件把 phase 切到 drafting，导致选英雄的 `Client chooses` 被 `state.cards.append` | `SetDraftMode - DRAFTING` 改为仅 `state.heroCardID != nil` 时才切 drafting；`Client chooses` 增加 `!picked.hasPrefix("HERO_")` 过滤（双保险，即使 phase 状态异常也不会把英雄卡算进牌表） |
 
 验证：`swift build` 通过；自测 81/81 组、4,837 条断言（新增 `arenaLogChoosingHeroNotCounted`）；真实 Arena.log（2026-12-19 06:39 这局 9613875906）复算：28 次 `Client chooses` 中 1 次为英雄 `HERO_01e`、27 次真实选牌，修复后英雄不再计入，最终 30 张牌表由 `OnChoicesAndContents` 完整列表对齐（`arena_decks.json` 三条记录均 30 张且无英雄卡）。
+
+### 8.15 v2.2.12：对手手牌标记恢复 Firestone 偏移表 + 修正垂直单位
+
+| 问题 | 原因 | 修正 |
+| --- | --- | --- |
+| 对手手牌回合号对位不准（反复校准仍偏） | v2.2.10 为「跨分辨率」删掉了 Firestone 手写 `buildHandAdjustment` 扇形偏移表，改用水平均分+弧线近似，且把垂直单位误当成 vw（窗口宽）；Firestone 源码明确 `cardPositionTop` 用 **vh**（窗口高），因游戏区域高度不随窗口缩放 | 恢复 `FirestoneHandAdjustment` 1–12 张表；水平 `0.2×positionLeft×vw + 中心 50%`、垂直 `0.2×positionTop×vh`（相对窗口顶部） |
+
+验证：`swift build` 通过；自测 81/81 组、4,837 断言通过；快照 overlay_board_hand.png 中 4 个对手手牌标记在 31%–58% 宽、2%–5.8% 高（positionTop ×0.2 vh），贴合真实炉石对手手牌卡背扇形（30%–60% 宽、顶部）。Firestone 表 positionLeft 间距不等（-95/-52/-7/39），精确匹配卡背扇形而非均分。

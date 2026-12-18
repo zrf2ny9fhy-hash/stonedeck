@@ -3,10 +3,15 @@
 > 本版并入：《stonedeck「学习我的打法」开发文档（v0.4，经审阅修订）》全文，见篇末「附篇：打法学习 / D5–D6」。附篇保留原 §0–§14 编号，文内 § 引用均指附篇。
 > 适用基线：stonedeck **v2.0.38**（2026-12-18 自测 **73 组 / 4606 条断言通过**）
 > 代码范围：`Sources/EmberstoneCore`（解析与快照）+ `Sources/Emberstone`（App/UI）+ `Tests/EmberstoneSelfTest` + `scripts/` + `docs/`
-> 当前版本 v2.2.11。新工作按 [2.2 开发与验收计划](stonedeck-v2.2.md) 跟踪。
+> 当前版本 v2.2.12。新工作按 [2.2 开发与验收计划](stonedeck-v2.2.md) 跟踪。
 > 定位：面向 Firestone 功能对齐的可执行开发文档；已实现项在 §0.0、§0.3、§1.2 和各节标题中标注，未标注的 P1 及之后项目默认尚未实现。
 
 ## 当前开发计划（v2.0.38 之后）
+
+### v2.2.12 · 对手手牌标记恢复 Firestone 偏移表 + 修正垂直单位
+
+- 用户反馈覆盖层标记布局依旧不对。核对 Firestone `opponent-card-info` 源码：`cardPositionLeft = 0.2 * positionLeft`（单位 vw，相对窗口水平中心）、`cardPositionTop = 0.2 * positionTop`（单位 **vh**，相对窗口顶部）；源码注释明确「用 vh 而非 vw，因为游戏区域高度不随窗口缩放，宽度会因两侧黑边被裁而变化」。
+- 修复 `BoardHandOverlayView`：恢复 `FirestoneHandAdjustment` 1–12 张扇形偏移表；水平 `0.2×positionLeft×vw + 中心`、垂直 `0.2×positionTop×vh`。此前 v2.2.10 删表并改用水平均分、且垂直误用 vw（窗口宽），是错位主因。记录见 [2.2 计划 §8.15](stonedeck-v2.2.md#815-v2212对手手牌标记恢复-firestone-偏移表--修正垂直单位)。
 
 ### v2.2.11 · 竞技场选英雄误算入选牌修复
 
