@@ -12,6 +12,49 @@ extension TrackerSide {
     var key: String { self == .local ? "local" : "opponent" }
 }
 
+/// Firestone `decktracker-widget-icon`：最小化后留在原窗口位置的 80×80 火焰小图标。
+/// 视觉取 `decktracker_widget_idle.svg`：`#07081f` 底、radial `#302380 → #18182b`（70%）、
+/// 外框与内缩 4pt 的内框各 1px `#9fb6d7`、中央火焰 `#9fb6d7`（悬停切 active 态更亮）。点击恢复展开。
+struct TrackerWidgetIconView: View {
+    let side: TrackerSide
+    let restore: () -> Void
+    @State private var hovering = false
+    @State private var pressed = false
+
+    var body: some View {
+        Button(action: restore) {
+            ZStack {
+                TrackerTheme.color7
+                RadialGradient(
+                    colors: [Color(hex: 0x302380).opacity(0.7), Color(hex: 0x18182B).opacity(0.7)],
+                    center: .center,
+                    startRadius: 0,
+                    endRadius: 42
+                )
+                Image(systemName: "flame.fill")
+                    .font(.system(size: 34, weight: .regular))
+                    .foregroundStyle(hovering ? Color.white : TrackerTheme.color1)
+                    .shadow(color: hovering ? TrackerTheme.color1.opacity(0.65) : .clear, radius: 5)
+                Rectangle().strokeBorder(TrackerTheme.color1, lineWidth: 1)
+                Rectangle().strokeBorder(TrackerTheme.color1, lineWidth: 1).padding(4)
+            }
+            .frame(width: 80, height: 80)
+            .contentShape(Rectangle())
+            .scaleEffect(pressed ? 1.1 : 1)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .onLongPressGesture(minimumDuration: 0, maximumDistance: 6, pressing: { pressing in
+            withAnimation(.easeOut(duration: 0.12)) { pressed = pressing }
+        }, perform: {})
+        .animation(.easeOut(duration: 0.14), value: hovering)
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.75), radius: 5, x: 0, y: 0)
+        .help("展开\(side == .local ? "我方" : "对手")记牌器")
+        .accessibilityLabel("展开\(side == .local ? "我方" : "对手")记牌器")
+    }
+}
+
 struct TrackerPanelView: View {
     @ObservedObject var model: AppModel
     let side: TrackerSide
@@ -40,6 +83,18 @@ struct TrackerPanelView: View {
 
     var body: some View {
         Group {
+            if model.minimizedPanels.contains(side.key) {
+                // Firestone 最小化：整块面板收起为 80×80 火焰小图标（decktracker-widget-icon），点击恢复。
+                TrackerWidgetIconView(side: side) { model.restorePanel(side) }
+            } else {
+                expandedBody
+            }
+        }
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var expandedBody: some View {
+        Group {
             // 用户手动拖过尺寸后，内容直接填满窗口（窗口尺寸就是唯一真源）：
             // 拖动过程中不再依赖 @Published 尺寸回写，避免 SwiftUI 慢一拍重排导致的抖动。
             if userSize == nil {
@@ -60,7 +115,6 @@ struct TrackerPanelView: View {
         // Firestone 记牌器：直角面板 + 外投影（decktracker-overlay.component.scss .root / .backdrop），无圆角、无渐变描边。
         .compositingGroup()
         .shadow(color: .black.opacity(0.75), radius: 5, x: 0, y: 0)
-        .environment(\.colorScheme, .dark)
     }
 
     private var panelBody: some View {
@@ -427,16 +481,36 @@ struct TrackerTitleBar: View {
         return side == .local ? snap.local : snap.opponent
     }
 
-    /// 牌组名格：我方显示当前卡组名；对手侧按 Firestone 习惯显示对手名（没有名字时显示职业）。
+    /// 牌组名格：我方显示识别到的我方身份（BattleTag，其次账号 ID）；无快照的选牌预览沿用上次识别的身份。
+    /// 对手侧按 Firestone 习惯显示对手名（没有名字时显示职业）；两侧都未识别时回退到卡组名。
     private var deckNameText: String {
+        if side == .local {
+            if let identity = player?.trackerIdentity { return identity }
+            if let stored = model.storedLocalIdentity { return stored }
+        }
         if model.isShowingDeckPreview {
             return model.previewDeck?.name ?? model.deckTitle
         }
         guard let p = player else { return model.deckTitle }
         if side == .local { return model.deckTitle }
-        let name = p.name.trimmingCharacters(in: .whitespaces)
-        if !name.isEmpty && name != "对手" { return name }
+        if let name = PlayerSnapshot.realName(from: p.name) { return name }
         return p.heroClass == .neutral ? "对手" : "\(p.heroClass.displayName) · 对手"
+    }
+
+    /// 标题栏身份格的悬停说明：显示完整身份、账号 ID 与当前卡组名。
+    private var deckNameHelp: String {
+        var lines: [String] = [deckNameText]
+        if side == .local {
+            if let p = player {
+                var bits: [String] = []
+                if let name = p.realName { bits.append("我方 \(name)") }
+                if let id = p.accountID { bits.append("账号 ID \(id)") }
+                if !bits.isEmpty { lines.append(bits.joined(separator: " · ")) }
+            }
+            let deck = model.isShowingDeckPreview ? (model.previewDeck?.name ?? model.deckTitle) : model.deckTitle
+            if !deck.isEmpty { lines.append("卡组：\(deck)") }
+        }
+        return lines.joined(separator: "\n")
     }
 
     /// 复制当前卡组代码（与卡组详情页同一导出器）。
@@ -454,14 +528,25 @@ struct TrackerTitleBar: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { copiedDeck = false }
     }
 
+    /// 只有真正在对局中（换牌 / 进行中）才显示标题行 + 信息行；
+    /// 对局结束、待机页面、选牌/选套牌预览阶段都直接省去这两行，只保留控制栏。
+    private var showHeaderRows: Bool {
+        guard !model.isShowingDeckPreview, let snap = model.snapshot else { return false }
+        return snap.phase != .ended
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             controlBar
-            if model.isShowingDeckPreview || model.snapshot != nil {
-                titleRow
-                if !compact, model.snapshot != nil {
-                    infoRow
+            if showHeaderRows {
+                // 标题行 + 信息行共用一圈 1pt 外框，内部用 1pt 分隔线，避免相邻描边叠成粗线。
+                VStack(spacing: 0) {
+                    titleRow
+                    if !compact {
+                        infoRow
+                    }
                 }
+                .overlay(Rectangle().strokeBorder(TrackerTheme.color1, lineWidth: 1))
             }
         }
     }
@@ -490,8 +575,8 @@ struct TrackerTitleBar: View {
             controlButton(id: "settings", icon: "gearshape.fill", iconSize: 15, help: "记牌器设置（打开主界面 › 工具 › 记牌器悬浮窗）") {
                 NotificationCenter.default.post(name: .openTrackerSettings, object: nil)
             }
-            controlButton(id: "minimize", icon: nil, help: compact ? "恢复完整面板" : "最小化（精简此侧面板）", active: compact) {
-                if compact { model.compactPanels.remove(side.key) } else { model.compactPanels.insert(side.key) }
+            controlButton(id: "minimize", icon: nil, help: "最小化（收起为小图标，点击图标恢复）") {
+                model.minimizePanel(side)
             }
             controlButton(id: "close", icon: "xmark", iconSize: 12.5, help: "关闭记牌器悬浮窗（下一局自动恢复，也可从菜单栏重新显示）", isClose: true) {
                 model.dismissOverlay()
@@ -499,12 +584,6 @@ struct TrackerTitleBar: View {
         }
         .frame(height: TrackerTheme.controlBarHeight)
         .background(TrackerTheme.color7)
-        // Firestone 控制栏本身没有底部分隔线；仅在行动方高亮（本地扩展）时叠加金色底线。
-        .overlay(alignment: .bottom) {
-            if acting {
-                Rectangle().fill(TrackerTheme.gold).frame(height: 2)
-            }
-        }
     }
 
     private func controlButton(id: String, icon: String?, iconSize: CGFloat = 15, help: String, isClose: Bool = false, active: Bool = false, action: @escaping () -> Void) -> some View {
@@ -541,23 +620,39 @@ struct TrackerTitleBar: View {
     private var titleRow: some View {
         HStack(spacing: 0) {
             deckNameCell
-            recapCell(icon: "rectangle.portrait.on.rectangle.portrait", value: player?.handCount ?? 0, help: "\(sideLabel)手牌数")
-            recapCell(icon: "rectangle.stack", value: player?.deckCount ?? 0, help: "\(sideLabel)牌库剩余")
+            recapCell(icon: "rectangle.portrait.on.rectangle.portrait", value: recapHandCount, help: "\(sideLabel)手牌数")
+            recapCell(icon: "rectangle.stack", value: recapDeckCount, help: "\(sideLabel)牌库剩余")
         }
         .frame(height: TrackerTheme.titleRowHeight)
+    }
+
+    /// 待机 / 选牌预览阶段只预览卡组，不沿用上一局残留快照里的手牌、牌库计数（统一显示 0）。
+    private var recapHandCount: Int {
+        if model.isShowingDeckPreview { return 0 }
+        return player?.handCount ?? 0
+    }
+
+    private var recapDeckCount: Int {
+        if model.isShowingDeckPreview { return 0 }
+        return player?.deckCount ?? 0
     }
 
     /// Firestone `decktracker-deck-name`：height 30（border-box）、1px `--color-1` 边框、`--color-7` 底、padding-left 3 / right 10、
     /// Sumana 14 `--color-1` 单行省略；右端 `copy-deckstring` margin-left 7（始终显示）。
     private var deckNameCell: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 7) {
             Text(deckNameText)
                 .font(.system(size: 14, weight: .regular, design: .serif))
                 .foregroundStyle(TrackerTheme.color1)
                 .lineLimit(1)
+                // 长 BattleTag（如「山有木丨木有丶枝#5277」「瘦长的法师#59633」）优先整体缩放显示完整 #编号，
+                // 不先省略；layoutPriority 保证先压缩文字宽度而不是把剩余宽度分给 Spacer。
+                .minimumScaleFactor(0.5)
+                .allowsTightening(true)
+                .layoutPriority(1)
                 .truncationMode(.tail)
-                .help(deckNameText)
-            Spacer(minLength: 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help(deckNameHelp)
             Button { copyDeckstring() } label: {
                 Image(systemName: copiedDeck ? "checkmark" : "doc.on.doc")
                     .font(.system(size: 13, weight: .regular))
@@ -568,11 +663,10 @@ struct TrackerTitleBar: View {
             .buttonStyle(.plain)
             .help(copiedDeck ? "已复制卡组代码" : "复制当前卡组代码")
         }
-        .padding(.leading, 3)
-        .padding(.trailing, 10)
+        .padding(.leading, 4)
+        .padding(.trailing, 11)
         .frame(maxWidth: .infinity, minHeight: TrackerTheme.titleRowHeight, maxHeight: TrackerTheme.titleRowHeight)
         .background(TrackerTheme.color7)
-        .overlay(Rectangle().strokeBorder(TrackerTheme.color1, lineWidth: 1))
     }
 
     /// Firestone `decktracker-cards-recap` `.recap`：60×30（border-box）+ 1px 边框 + padding 2 + `--color-5` 底。
@@ -591,7 +685,7 @@ struct TrackerTitleBar: View {
         }
         .frame(width: 60, height: TrackerTheme.titleRowHeight)
         .background(TrackerTheme.color5)
-        .overlay(Rectangle().strokeBorder(TrackerTheme.color1, lineWidth: 1))
+        .overlay(alignment: .leading) { Rectangle().fill(TrackerTheme.color1).frame(width: 1) }
         .help(help)
         .accessibilityLabel("\(help)：\(value)")
     }
@@ -643,7 +737,7 @@ struct TrackerTitleBar: View {
         }
         .frame(height: TrackerTheme.titleRowHeight)
         .background(TrackerTheme.color7)
-        .overlay(alignment: .bottom) { Rectangle().fill(TrackerTheme.color1).frame(height: 1) }
+        .overlay(alignment: .top) { Rectangle().fill(TrackerTheme.color1).frame(height: 1) }
     }
 
     private func infoCell(text: String, help: String) -> some View {
@@ -659,7 +753,7 @@ struct TrackerTitleBar: View {
             .minimumScaleFactor(0.8)
             .frame(width: 60, height: TrackerTheme.titleRowHeight)
             .background(active ? TrackerTheme.color4 : TrackerTheme.color7)
-            .overlay(Rectangle().strokeBorder(TrackerTheme.color1, lineWidth: 1))
+            .overlay(alignment: .trailing) { Rectangle().fill(TrackerTheme.color1).frame(width: 1) }
     }
 }
 

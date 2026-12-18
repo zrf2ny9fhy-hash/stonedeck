@@ -24,6 +24,12 @@ enum CoreChecks {
         expect(tirion?.id.hasSuffix("EX1_383") == true)
         expect(db.displayName(for: "NOT_A_REAL_CARD") == "NOT_A_REAL_CARD")
         expect(db.displayName(for: nil) == "未知卡牌")
+        // 衍生传说牌（elite=true 但 rarity 为空）：塞纳留斯之斧按传说显示（黄星 / 传说费用块）
+        expect(db.card(id: "TIME_020t1")?.rarity == nil && db.card(id: "TIME_020t1")?.elite == true)
+        expect(db.effectiveRarity(for: "TIME_020t1") == "LEGENDARY")
+        expect(db.effectiveRarity(for: "CORE_EX1_012") == "LEGENDARY")
+        expect(db.effectiveRarity(for: "CORE_YOP_001") == "COMMON")
+        expect(db.effectiveRarity(for: nil) == nil)
     }
 
     // MARK: - Deckstring / text import
@@ -791,6 +797,7 @@ enum CoreChecks {
         )
         expect(snap.accountID == "123456789")
         expect(snap.realName == "TestPlayer#1234")
+        expect(snap.trackerIdentity == "TestPlayer#1234")
         let unknown = PlayerSnapshot(
             id: 3, isLocal: false, name: "对手", accountHi: 1, accountLo: 1701495498,
             heroCardID: nil, heroClass: .rogue, health: 30, maxHealth: 30, armor: 0, heroAttack: 0,
@@ -799,6 +806,17 @@ enum CoreChecks {
         )
         expect(unknown.accountID == "1701495498")
         expect(unknown.realName == nil)
+        expect(unknown.trackerIdentity == "ID 1701495498")
+        let anonymous = PlayerSnapshot(
+            id: 5, isLocal: true, name: "你", accountHi: 1, accountLo: 987654321,
+            heroCardID: nil, heroClass: .druid, health: 30, maxHealth: 30, armor: 0, heroAttack: 0,
+            mana: 0, maxMana: 0, overloaded: 0, handCount: 0, deckCount: 30, fatigue: 0,
+            isCurrent: false, isFirst: false, playState: "PLAYING"
+        )
+        expect(anonymous.realName == nil)
+        expect(anonymous.trackerIdentity == "ID 987654321")
+        expect(PlayerSnapshot.trackerIdentity(name: "UNKNOWN HUMAN PLAYER", accountHi: 1, accountLo: 42) == "ID 42")
+        expect(PlayerSnapshot.trackerIdentity(name: nil, accountHi: 0, accountLo: 0) == nil)
 
         let emptyDeck = PlayerSnapshot(
             id: 4, isLocal: true, name: "TestPlayer#1234", accountHi: 1, accountLo: 123456789,

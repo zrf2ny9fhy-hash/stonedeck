@@ -346,10 +346,28 @@ public struct PlayerSnapshot: Identifiable, Equatable, Sendable {
 
     /// 日志里的真实玩家名（BattleTag）；`你` / `对手` / `UNKNOWN…` 等占位名返回 nil。
     public var realName: String? {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        Self.realName(from: name)
+    }
+
+    /// 识别到的玩家身份（标题栏显示用）：优先真实 BattleTag，其次账号数字 ID（`ID 123456`）。
+    public var trackerIdentity: String? {
+        Self.trackerIdentity(name: name, accountHi: accountHi, accountLo: accountLo)
+    }
+
+    /// 清理日志玩家名：占位名（你 / 对手 / UNKNOWN…）视为未识别。
+    public static func realName(from rawName: String?) -> String? {
+        let trimmed = (rawName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != "你", trimmed != "对手" else { return nil }
         guard !trimmed.uppercased().hasPrefix("UNKNOWN") else { return nil }
         return trimmed
+    }
+
+    /// 由玩家名与账号 ID 组合出显示身份：真实 BattleTag 优先，其次账号数字 ID，否则 nil。
+    public static func trackerIdentity(name: String?, accountHi: Int, accountLo: Int) -> String? {
+        if let name = realName(from: name) { return name }
+        if accountLo != 0 { return "ID \(accountLo)" }
+        if accountHi != 0 { return "ID \(accountHi)" }
+        return nil
     }
 
     /// 已经吃到或即将吃到疲劳：有 FATIGUE 标签，或牌库已经为空。

@@ -674,6 +674,18 @@ public final class CardDB: @unchecked Sendable {
         return lock.withLock { storage.byID[id]?.cost } ?? 0
     }
 
+    /// 有效稀有度：先取卡牌自身 rarity；衍生牌（如 TIME_020t1 塞纳留斯之斧）rarity 为空但
+    /// HearthstoneJSON 标了 `elite: true`（游戏内传说框），按 LEGENDARY 处理，用于黄星与费用块配色。
+    public func effectiveRarity(for id: String?) -> String? {
+        guard let id, !id.isEmpty else { return nil }
+        return lock.withLock {
+            guard let info = storage.byID[id] else { return nil }
+            if let r = info.rarity, !r.isEmpty, r != "NONE" { return r }
+            if info.elite == true { return "LEGENDARY" }
+            return nil
+        }
+    }
+
     public func heroClass(forCardID id: String?) -> HeroClass? {
         guard let id else { return nil }
         if let c = card(id: id) {

@@ -276,7 +276,7 @@ struct TrackerRowView: View {
 
     private var rarity: String {
         guard let id = row.cardID, !id.isEmpty else { return "" }
-        return (CardDB.shared.card(id: id)?.rarity ?? "").uppercased()
+        return (CardDB.shared.effectiveRarity(for: id) ?? "").uppercased()
     }
 
     private var isLegendary: Bool { row.kind == .card && rarity == "LEGENDARY" }
@@ -458,7 +458,7 @@ struct TrackerCostTile: View {
 
     private var rarity: String {
         guard let cardID, !cardID.isEmpty else { return "" }
-        return (CardDB.shared.card(id: cardID)?.rarity ?? "").uppercased()
+        return (CardDB.shared.effectiveRarity(for: cardID) ?? "").uppercased()
     }
 
     private var tileColor: Color {

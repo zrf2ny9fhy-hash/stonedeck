@@ -115,6 +115,12 @@ enum SnapshotRenderer {
             let search = TrackerPanelView(model: overlayModel, side: .local, focus: .deck, draws: 3, searching: true, query: "银")
             render(search, size: CGSize(width: width, height: fittingHeight(search, width: width)), name: "compact_search", dir: dir)
             overlayModel.compactPanels = []
+            // 最小化后的 Firestone 同款 80×80 火焰小图标
+            overlayModel.minimizedPanels = ["local"]
+            render(TrackerPanelView(model: overlayModel, side: .local), size: CGSize(width: 80, height: 80), name: "overlay_widget_local", dir: dir)
+            overlayModel.minimizedPanels = ["opponent"]
+            render(TrackerPanelView(model: overlayModel, side: .opponent), size: CGSize(width: 80, height: 80), name: "overlay_widget_opponent", dir: dir)
+            overlayModel.minimizedPanels = []
             render(CombatClockDetails(snapshot: snap, date: snap.lastEventAt ?? Date()), size: CGSize(width: 202, height: 72), name: "combat_clock", dir: dir)
             for (name, side, focus) in [("deck", TrackerSide.local, TrackerFocus.deck),
                                         ("hand", .local, .hand), ("board", .local, .board),

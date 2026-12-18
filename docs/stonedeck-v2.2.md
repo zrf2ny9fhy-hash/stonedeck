@@ -131,7 +131,7 @@ Power.log / Decks.log / Arena.log → 解析器 → GameSnapshot → 牌表补�
 | 部位 | Firestone 依据 | 本地实现 |
 | --- | --- | --- |
 | 顶部控制栏 | `decktracker-control-bar.component.scss`：30px、`background:#07081f`；`.logo` margin-left 10、图标 `var(--color-1)`；controls 靠右，按钮 30×30，图标 #9fb6d7，hover 背景 #303352；关闭键 hover 反色（#9fb6d7 底 + #101530 图标） | `TrackerTitleBar.controlBar`：30pt；火焰 + 衬线应用名；ladybug（打开主界面 › 工具 › 开发者诊断）/ 齿轮（打开主界面 › 工具 › 记牌器悬浮窗设置）/ —（精简·恢复，激活金色）/ ×（关闭，hover 反色），全部 30×30 |
-| 牌组名格 | `decktracker-deck-name.component.scss`：height 30、`border:1px solid #9fb6d7`、`background:#07081f`、padding-left 3 / right 10、Sumana 14 #9fb6d7、省略号、复制图标 margin-left 7 | `deckNameCell`：30pt、1px #9fb6d7 边框、#07081f 底、衬线 14 #9fb6d7、右端复制卡组代码；我方显示卡组名，对手侧显示对手名（无名为职业） |
+| 牌组名格 | `decktracker-deck-name.component.scss`：height 30、`border:1px solid #9fb6d7`、`background:#07081f`、padding-left 3 / right 10、Sumana 14 #9fb6d7、省略号、复制图标 margin-left 7 | `deckNameCell`：30pt、1px #9fb6d7 边框、#07081f 底、衬线 14 #9fb6d7、右端复制卡组代码；我方显示识别到的我方身份（BattleTag → 账号 ID → 卡组名，v2.2.4 起），对手侧显示对手名（无名为职业） |
 | 手牌 / 牌库计数 | `decktracker-cards-recap.component.scss`：`.cards-recap` 120px；`.recap` 60×30、1px #9fb6d7、#1f2142 底、padding 2；`.icon` 30px 居中；`.count` 24×24、#07081f 底、#9fb6d7、Sumana bold 13 | `recapCell`：60×30、#1f2142 底、1px 边框、30pt 图标区 + 24×24 #07081f 数字格（衬线粗体 13） |
 | 信息行（本地扩展） | `decktracker-winrate-recap.component.scss`：`.recap` 60×30、1px #9fb6d7 | `infoRow`：阵营格 + 计时格（点击展开双方累计，保留 v2.1.6）+ 模式/回合文本；精简模式下隐藏 |
 | 分区标题 | `deck-zone.component.scss`：`.zone-name-container` 30px、#07081f；`.zone-name` Sumana 15 #9fb6d7 居中「名称 (数量)」；`.collapse-caret` 12×6、margin-right 8；展开向下，收起 `scaleY(-1)` | `TrackerSectionView`：30pt、#07081f、居中衬线 15「名称 (数量)」、右侧箭头旋转 ±90° |
@@ -173,3 +173,32 @@ Power.log / Decks.log / Arena.log → 解析器 → GameSnapshot → 牌表补�
 | 品牌区 | `decktracker_logo.svg`：73×20、margin-left 10；实测火焰约 15×20、文字行高约 14–15 | 火焰 14pt + 应用名 14pt | 火焰 18pt + 衬线 15pt、间距 7、左缩进 10 |
 
 验证：`swift build` 通过，自测 80/80 组、4,814 条断言通过；重导快照核对完整 / 精简 / 选牌预览三种状态：三框紧贴无深色缝、四个按钮齐全、预览模式同样显示最小化与复制按钮。
+
+### 8.6 v2.2.4：标题栏身份格显示识别到的我方 ID
+
+用户指出标题栏最左格（此前显示卡组名「古神之血」）应为识别到的我方 ID。
+
+| 项 | 实现 |
+| --- | --- |
+| 身份取值 | `PlayerSnapshot.trackerIdentity`（Core）：真实 BattleTag（过滤 `你` / `对手` / `UNKNOWN…`）→ `ID <accountLo/Hi>` → nil；`realName(from:)` 抽出供对手侧与持久化共用 |
+| 我方标题格 | `TrackerTitleBar.deckNameText`：对局中 `snapshot.local.trackerIdentity` → 持久化的 `model.storedLocalIdentity`（`localPlayerName` + 原有 `localAccountHi/Lo`，`AppModel.learnLocalAccountIfReliable` 在身份来源可靠时一并写入 UserDefaults）→ 选牌预览卡组名 → `deckTitle` |
+| 对手标题格 | 保持对手 BattleTag；改用 `realName(from:)` 避免显示 `UNKNOWN HUMAN PLAYER`，无名时「职业 · 对手」 |
+| 长 ID 适配 | 身份格 `Text` 加 `minimumScaleFactor(0.6)`：如「山有木丨木有丶枝#5277」「无聊的法师#5150」先整体缩小字体，不先省略掉 `#编号` |
+| 悬停提示 | `deckNameHelp`：完整身份 / 账号 ID / 当前卡组名；复制按钮仍复制卡组代码 |
+| 测试 | CoreChecks 增加 `trackerIdentity` 断言（有 BattleTag、占位名+账号、`UNKNOWN HUMAN PLAYER`、全空），共 80 组 / 4,820 条断言 |
+
+验证：编译通过；自测 80/80 组、4,820 断言通过；快照中我方标题栏显示演示玩家名「余烬旅人」，对手侧显示「霜语者」。
+
+### 8.7 v2.2.4 追加修正（框线 / 最小化 / 待机行 / 衍生传说 / 胜率）
+
+| 项 | 问题 | 修正 |
+| --- | --- | --- |
+| 框线均匀 | 各格独立描边，接缝叠成 2px，外框 1px，视觉有粗有细 | 标题行 + 信息行外层统一 1pt 外框，内部只用 1pt 分隔线；去掉所有逐格 strokeBorder |
+| 控制栏黄线 | 行动方金色底线为本地多余元素 | 删除（`acting` 只保留信息行金色文案） |
+| 最小化映射 | 之前把最小化映射成「精简模式」，与 Firestone 不符 | 改为收起为 Firestone 同款 80×80 火焰小图标（我方贴右上 / 对手贴左上，点击恢复原尺寸与贴边）；清理旧 `compactPanelsV1`；窗口控制器单独处理小图标尺寸与位置记忆 |
+| 待机/结束/选牌行 | 无对局时仍显示标题行 + 信息行，且预览时会带出上一局残留的手牌/牌库数字 | `showHeaderRows` 仅在 `phase != .ended` 且非预览时显示两行；结束/等待/选牌预览只留控制栏 |
+| 身份格显示 | 长对手 ID 如「瘦长的法师#59633」被省略成 `#596…` | Text 改为 `.frame(maxWidth:.infinity, alignment:.leading)` + `.layoutPriority(1)` + `minimumScaleFactor(0.5)`，优先完整缩放显示 |
+| 衍生传说黄星 | `TIME_020t1` 塞纳留斯之斧 rarity 为空但游戏内为传说 → 没有黄星 | `CardDB.effectiveRarity(for:)`：rarity 缺失且 `elite == true` 时返回 LEGENDARY，星标与费用块配色都走有效稀有度 |
+| 胜率消失 | 旧版最小化写入了 `compactPanels` 导致局内隐藏「套牌胜率」；记录模式停在狂野导致标准卡组客户端胜率为空 | 启动清理 `compactPanelsV1`；新天梯开局时自动把标准/狂野记录模式同步为本局模式 |
+
+验证：自测 80/80 组、4,825 条断言通过；快照确认：标题/信息行单线均匀、结束/待机只留控制栏、换牌阶段仍显示两行、最小化小图标 80×80 正常渲染。

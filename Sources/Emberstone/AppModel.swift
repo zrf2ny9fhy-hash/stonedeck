@@ -291,6 +291,8 @@ final class AppModel: ObservableObject {
         }
     }
     @Published var overlayPanelSizes: [String: CGSize] = [:]
+    /// 每侧面板是否已最小化为 Firestone 同款 80×80 火焰小图标（不持久化；点图标恢复展开）。
+    @Published var minimizedPanels: Set<String> = []
     /// 用户点了悬浮窗左上角的关闭键 → 本局收起两块面板；下一局自动恢复，也可从菜单栏立即重新显示
     @Published private(set) var overlayDismissedThisGame: Bool = false
     @Published var logStatus: LogStatus = .waitingForLog
@@ -543,11 +545,22 @@ final class AppModel: ObservableObject {
     /// 上一局可靠识别出的本地账号（GameAccountId）；用于下一局直接锁定我方
     private var localAccountHi: Int?
     private var localAccountLo: Int?
+    /// 上一局可靠识别出的本地 BattleTag（标题栏在无对局预览时显示我方 ID）
+    @Published private(set) var localPlayerName: String?
+
+    /// 已持久化的我方身份（标题栏在选牌预览等无快照状态下显示）：BattleTag 优先，其次账号 ID。
+    var storedLocalIdentity: String? {
+        PlayerSnapshot.trackerIdentity(name: localPlayerName, accountHi: localAccountHi ?? 0, accountLo: localAccountLo ?? 0)
+    }
 
     /// preview = true 时不启动日志监听与定时器，仅用于离屏渲染与测试。
     init(preview: Bool = false) {
         self.isPreview = preview
-        if !preview { compactPanels = Set(UserDefaults.standard.stringArray(forKey: "compactPanelsV1") ?? []) }
+        if !preview {
+            // v2.2.4 起最小化改为收起为小图标；旧版「精简模式」没有独立开关，清掉旧持久化避免卡在精简态。
+            compactPanels = []
+            UserDefaults.standard.removeObject(forKey: "compactPanelsV1")
+        }
         let defaults = UserDefaults.standard
         if defaults.object(forKey: "overlayEnabled") != nil {
             overlayEnabled = defaults.bool(forKey: "overlayEnabled")
@@ -618,6 +631,9 @@ final class AppModel: ObservableObject {
             localAccountHi = hi
             localAccountLo = lo
             parser.setPreferredLocalAccount(hi: hi, lo: lo)
+        }
+        if !preview {
+            localPlayerName = defaults.string(forKey: "localPlayerName")
         }
         if !preview {
             setupMonitor()
@@ -883,8 +899,12 @@ final class AppModel: ObservableObject {
     private func learnLocalAccountIfReliable() {
         let source = parser.game.localIdentitySource
         guard source == .namedPlayer || source == .singleAccount || source == .preferredAccount else { return }
-        guard let local = parser.game.localPlayerEntity(),
-              local.accountHi != 0 || local.accountLo != 0 else { return }
+        guard let local = parser.game.localPlayerEntity() else { return }
+        if let name = PlayerSnapshot.realName(from: parser.game.playerNames[local.id]), localPlayerName != name {
+            localPlayerName = name
+            UserDefaults.standard.set(name, forKey: "localPlayerName")
+        }
+        guard local.accountHi != 0 || local.accountLo != 0 else { return }
         if localAccountHi != local.accountHi || localAccountLo != local.accountLo {
             localAccountHi = local.accountHi
             localAccountLo = local.accountLo
@@ -1385,6 +1405,13 @@ final class AppModel: ObservableObject {
                 learnedCountedThisGame = false
                 manuallyExcludedSecretCardIDs.removeAll()
                 if !isDemoRunning, overlayDismissedThisGame { overlayDismissedThisGame = false }
+                // 新增/已有一局天梯开始时，让「记录胜率」/ 客户端统计跟着实际模式走（标准 ↔ 狂野），
+                // 避免之前停留在另一模式导致当前卡组的胜率显示为空。
+                if !isDemoRunning, let ladder = RankedLadder(mode: snap.mode),
+                   historyModeFilter == .standard || historyModeFilter == .wild,
+                   HistoryModeFilter(playMode: snap.mode) != historyModeFilter {
+                    historyModeFilter = HistoryModeFilter(playMode: snap.mode)
+                }
             }
             gameObservedActive = true
             deckTitle = titleForSnapshot(rawSnapshot ?? snap)
@@ -1523,6 +1550,19 @@ final class AppModel: ObservableObject {
         if manualOverlayVisible { manualOverlayVisible = false }
         overlayDismissedThisGame = true
         recomputeOverlayVisibility()
+    }
+
+    /// 控制栏最小化（Firestone `decktracker-control-bar` 的 minimize → `onDecktrackerToggle(false)`）：
+    /// 整块面板收起为 80×80 火焰小图标，点击图标恢复展开。不再切换「精简模式」。
+    func minimizePanel(_ side: TrackerSide) {
+        guard !minimizedPanels.contains(side.key) else { return }
+        minimizedPanels.insert(side.key)
+    }
+
+    /// 点击最小化后的火焰小图标：恢复该侧面板展开。
+    func restorePanel(_ side: TrackerSide) {
+        guard minimizedPanels.contains(side.key) else { return }
+        minimizedPanels.remove(side.key)
     }
 
     /// 菜单栏「显示/隐藏记牌器悬浮窗」：关闭键收起后点一次即可恢复。

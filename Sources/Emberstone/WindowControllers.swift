@@ -263,6 +263,19 @@ final class OverlayWindowController {
             }
             .store(in: &cancellables)
 
+        // 最小化 / 恢复（收起为 80×80 火焰小图标）：窗口随之收缩或恢复原尺寸。
+        model.$minimizedPanels
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                // 等 SwiftUI 先把根视图在「小图标 / 完整面板」之间切换完，再按新内容尺寸重排窗口。
+                DispatchQueue.main.async {
+                    self.updatePanelSizes()
+                    self.refreshVisibility()
+                }
+            }
+            .store(in: &cancellables)
+
         for panel in [opponentPanel, localPanel] {
             observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: panel, queue: .main) { [weak self] note in
                 Task { @MainActor in
@@ -409,22 +422,49 @@ final class OverlayWindowController {
 
     private func resize(panel: TrackerPanel, host: NSHostingView<TrackerPanelView>) {
         let side: TrackerSide = panel === localPanel ? .local : .opponent
-        // 用户已经手动拖动过边缘：保持用户尺寸，不再按内容自动伸缩。
-        if userSizedPanels.contains(side) { return }
-        host.layoutSubtreeIfNeeded()
-        let fit = host.fittingSize
-        guard fit.height > 40 else { return }
-        let maxHeight = max(240, visibleFrame(for: panel).height - 56)
-        let height = min(max(fit.height.rounded(.up), 80), maxHeight)
-        let size = NSSize(width: TrackerTheme.width, height: height)
+        let minimized = model.minimizedPanels.contains(side.key)
+        (side == .local ? localHandle : opponentHandle).isHidden = minimized
+        // 小图标状态固定 80×80：我方贴右上角（Firestone `.root .icon { right:0 }`），对手贴左上角（`.opponent .icon { left:0 }`）。
+        if minimized {
+            let widget = NSSize(width: 80, height: 80)
+            if panel.minSize != widget { panel.minSize = widget }
+            let frame = panel.frame
+            guard abs(frame.size.width - widget.width) > 0.5 || abs(frame.size.height - widget.height) > 0.5 else { return }
+            var next = frame
+            next.size = widget
+            next.origin.x = side == .local ? frame.maxX - widget.width : frame.minX
+            next.origin.y = frame.maxY - widget.height
+            let vf = visibleFrame(for: panel)
+            next.origin.x = min(max(next.origin.x, vf.minX), max(vf.minX, vf.maxX - next.width))
+            next.origin.y = min(max(next.origin.y, vf.minY), max(vf.minY, vf.maxY - next.height))
+            if panel.frame != next { panel.setFrame(next, display: true) }
+            return
+        }
+        let normalMin = NSSize(width: 200, height: 240)
+        if panel.minSize != normalMin { panel.minSize = normalMin }
+        let size: NSSize
+        if userSizedPanels.contains(side) {
+            // 用户手动拖动过边缘：保持用户尺寸；从最小化恢复时按记住的用户尺寸展开。
+            guard let saved = model.overlayPanelSizes[side.key],
+                  saved.width >= normalMin.width, saved.height >= normalMin.height else { return }
+            size = saved
+        } else {
+            host.layoutSubtreeIfNeeded()
+            let fit = host.fittingSize
+            guard fit.height > 40 else { return }
+            let maxHeight = max(240, visibleFrame(for: panel).height - 56)
+            let height = min(max(fit.height.rounded(.up), 80), maxHeight)
+            size = NSSize(width: TrackerTheme.width, height: height)
+        }
         let frame = panel.frame
         guard abs(frame.size.height - size.height) > 0.5 || abs(frame.size.width - size.width) > 0.5 else { return }
-        // 保持面板顶边不动（高度增长向下延伸）
-        let top = frame.maxY
         var next = frame
         next.size = size
-        next.origin.y = top - size.height
+        // 保持面板顶边不动（高度增长向下延伸）；从最小化恢复时保持原侧贴边（我方贴右、对手贴左）。
+        next.origin.x = side == .local ? frame.maxX - size.width : frame.minX
+        next.origin.y = frame.maxY - size.height
         let vf = visibleFrame(for: panel)
+        next.origin.x = min(max(next.origin.x, vf.minX), max(vf.minX, vf.maxX - next.width))
         if next.minY < vf.minY { next.origin.y = vf.minY }
         if next.maxY > vf.maxY { next.origin.y = vf.maxY - size.height }
         if panel.frame != next { panel.setFrame(next, display: true) }
@@ -507,6 +547,7 @@ final class OverlayWindowController {
 
     private func panelDidEndResize(_ panel: TrackerPanel) {
         let side = side(for: panel)
+        guard !model.minimizedPanels.contains(side.key) else { return }
         guard userSizedPanels.contains(side) else { return }
         // 拖到屏幕外或过小：收进可见区域并限制最小尺寸
         let vf = visibleFrame(for: panel)
@@ -556,7 +597,7 @@ final class OverlayWindowController {
         frame.origin.y = min(max(frame.minY, vf.minY), vf.maxY - size.height)
         if panel.frame != frame { panel.setFrame(frame, display: true) }
         let side = side(for: panel)
-        if userSizedPanels.contains(side) {
+        if userSizedPanels.contains(side), !model.minimizedPanels.contains(side.key) {
             updateUserSize(of: panel)
         }
     }
@@ -599,8 +640,15 @@ final class OverlayWindowController {
     private func savePosition(of panel: NSWindow) {
         guard panel.isVisible else { return }
         let prefix = panel === localPanel ? "trackerLocal" : "trackerOpponent"
+        let side: TrackerSide = panel === localPanel ? .local : .opponent
         let origin = panel.frame.origin
         let defaults = UserDefaults.standard
+        // 最小化小图标位置单独记住，不覆盖展开面板的位置。
+        if model.minimizedPanels.contains(side.key) {
+            defaults.set(Double(origin.x), forKey: "\(prefix)WidgetX")
+            defaults.set(Double(origin.y), forKey: "\(prefix)WidgetY")
+            return
+        }
         defaults.set(Double(origin.x), forKey: "\(prefix)X")
         defaults.set(Double(origin.y), forKey: "\(prefix)Y")
     }
