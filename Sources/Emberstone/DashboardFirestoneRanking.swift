@@ -1,11 +1,27 @@
 import SwiftUI
 import EmberstoneCore
 
+private enum RankingWindow: String, CaseIterable, Identifiable {
+    case all = "全部时间"
+    case month = "最近 30 天"
+    case quarter = "最近 90 天"
+    var id: String { rawValue }
+
+    var cutoff: Date? {
+        switch self {
+        case .all: return nil
+        case .month: return Date().addingTimeInterval(-30 * 86_400)
+        case .quarter: return Date().addingTimeInterval(-90 * 86_400)
+        }
+    }
+}
+
 /// Firestone「Ranking」简化版：按天梯筛选历史对局里带精确段位的记录，画出段位走势。
 struct RankingHistoryCard: View {
     @ObservedObject var model: AppModel
     @State private var ladder: RankedLadder = .standard
-    @State private var recentOnly = false
+    @State private var window: RankingWindow = .all
+    @State private var hoverIndex: Int?
 
     private struct Point: Identifiable {
         let id: UUID
@@ -15,12 +31,12 @@ struct RankingHistoryCard: View {
     }
 
     private var points: [Point] {
-        let cutoff = Date().addingTimeInterval(-30 * 86_400)
+        let cutoff = window.cutoff
         return model.history.compactMap { record in
             guard record.playMode == ladder.mode,
                   let position = record.rankPosition,
                   let score = rankScore(position) else { return nil }
-            if recentOnly, record.date < cutoff { return nil }
+            if let cutoff, record.date < cutoff { return nil }
             return Point(id: record.id, date: record.date, position: position, score: score)
         }.sorted { $0.date < $1.date }
     }
@@ -45,9 +61,15 @@ struct RankingHistoryCard: View {
                     .labelsHidden()
                     .frame(width: 118)
                     .controlSize(.small)
-                    Toggle("最近 30 天", isOn: $recentOnly)
-                        .toggleStyle(.checkbox)
-                        .font(.system(size: 10.5))
+                    Picker("", selection: $window) {
+                        ForEach(RankingWindow.allCases) { value in
+                            Text(value.rawValue).tag(value)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 226)
+                    .controlSize(.small)
                     Spacer()
                     if let last = points.last {
                         Text(last.position.title)
@@ -63,8 +85,42 @@ struct RankingHistoryCard: View {
                         .foregroundStyle(Palette.textSecondary)
                         .padding(.vertical, 16)
                 } else {
-                    Canvas { context, size in
-                        draw(points: points, context: context, size: size)
+                    GeometryReader { geo in
+                        ZStack(alignment: .topLeading) {
+                            Canvas { context, size in
+                                draw(points: points, context: context, size: size, hoverIndex: hoverIndex)
+                            }
+                            if let hoverIndex, points.indices.contains(hoverIndex) {
+                                let point = points[hoverIndex]
+                                let xy = chartPoint(index: hoverIndex, score: point.score, size: geo.size)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(point.position.title)
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(Palette.gold)
+                                    Text(formatDateTime(point.date))
+                                        .font(.system(size: 8.5))
+                                        .foregroundStyle(Palette.textSecondary)
+                                }
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 4)
+                                .frame(width: 136, alignment: .leading)
+                                .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x1A0F1E).opacity(0.97)))
+                                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.gold.opacity(0.4), lineWidth: 1))
+                                .position(
+                                    x: min(max(xy.x, 75), geo.size.width - 75),
+                                    y: max(25, xy.y - 28)
+                                )
+                            }
+                        }
+                        .contentShape(Rectangle())
+                        .onContinuousHover { phase in
+                            switch phase {
+                            case .active(let location):
+                                hoverIndex = nearestIndex(at: location, size: geo.size)
+                            case .ended:
+                                hoverIndex = nil
+                            }
+                        }
                     }
                     .frame(height: 150)
                     .background(
@@ -101,7 +157,8 @@ struct RankingHistoryCard: View {
                 }
             }
         }
-        .onChange(of: ladder) { _, _ in }
+        .onChange(of: ladder) { _, _ in hoverIndex = nil }
+        .onChange(of: window) { _, _ in hoverIndex = nil }
     }
 
     private var highestTitle: String {
@@ -109,26 +166,48 @@ struct RankingHistoryCard: View {
         return best.position.title
     }
 
-    private func draw(points: [Point], context: GraphicsContext, size: CGSize) {
+    private func chartPoint(index: Int, score: Int, size: CGSize) -> CGPoint {
         let pad: CGFloat = 12
         let scores = points.map(\.score)
         let lo = scores.min() ?? 0
         let hi = scores.max() ?? 1
         let span = max(1, hi - lo)
         let stepX = (size.width - pad * 2) / CGFloat(max(1, points.count - 1))
+        return CGPoint(
+            x: pad + CGFloat(index) * stepX,
+            y: size.height - pad - (CGFloat(score - lo) / CGFloat(span)) * (size.height - pad * 2)
+        )
+    }
+
+    private func nearestIndex(at location: CGPoint, size: CGSize) -> Int? {
+        guard !points.isEmpty else { return nil }
+        let pad: CGFloat = 12
+        let stepX = (size.width - pad * 2) / CGFloat(max(1, points.count - 1))
+        guard stepX > 0 else { return nil }
+        return min(max(Int(((location.x - pad) / stepX).rounded()), 0), points.count - 1)
+    }
+
+    private func draw(points: [Point], context: GraphicsContext, size: CGSize, hoverIndex: Int?) {
+        let pad: CGFloat = 12
         var path = Path()
         for (index, point) in points.enumerated() {
-            let x = pad + CGFloat(index) * stepX
-            let y = size.height - pad - (CGFloat(point.score - lo) / CGFloat(span)) * (size.height - pad * 2)
-            if index == 0 { path.move(to: CGPoint(x: x, y: y)) }
-            else { path.addLine(to: CGPoint(x: x, y: y)) }
+            let xy = chartPoint(index: index, score: point.score, size: size)
+            if index == 0 { path.move(to: xy) }
+            else { path.addLine(to: xy) }
         }
         context.stroke(path, with: .color(Palette.gold.opacity(0.85)), lineWidth: 1.6)
+        if let hoverIndex, points.indices.contains(hoverIndex) {
+            let xy = chartPoint(index: hoverIndex, score: points[hoverIndex].score, size: size)
+            var guide = Path()
+            guide.move(to: CGPoint(x: xy.x, y: pad))
+            guide.addLine(to: CGPoint(x: xy.x, y: size.height - pad))
+            context.stroke(guide, with: .color(Palette.gold.opacity(0.3)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        }
         for (index, point) in points.enumerated() {
-            let x = pad + CGFloat(index) * stepX
-            let y = size.height - pad - (CGFloat(point.score - lo) / CGFloat(span)) * (size.height - pad * 2)
+            let xy = chartPoint(index: index, score: point.score, size: size)
+            let radius: CGFloat = index == hoverIndex ? 4.5 : 2.2
             context.fill(
-                Path(ellipseIn: CGRect(x: x - 2.2, y: y - 2.2, width: 4.4, height: 4.4)),
+                Path(ellipseIn: CGRect(x: xy.x - radius, y: xy.y - radius, width: radius * 2, height: radius * 2)),
                 with: .color(Palette.gold)
             )
         }
