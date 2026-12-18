@@ -113,7 +113,7 @@ struct DashboardView: View {
                     }
                 }
             )
-        case .battlegrounds, .collection, .history, .tools:
+        case .battlegrounds, .collection, .history, .achievements, .profile, .tools:
             EmptyView()
         }
     }
@@ -156,6 +156,10 @@ struct DashboardView: View {
                 ReplaySessionsCard(model: model)
                     .frame(maxWidth: .infinity)
             }
+        case .achievements:
+            AchievementsPage()
+        case .profile:
+            ProfilePage(model: model)
         case .tools:
             HStack(alignment: .top, spacing: 14) {
                 VStack(spacing: 14) {

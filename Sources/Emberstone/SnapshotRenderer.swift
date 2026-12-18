@@ -300,7 +300,7 @@ enum SnapshotRenderer {
                 name: "dashboard_arena_\(tab.rawValue)", dir: dir
             )
         }
-        for section in [DashboardSection.battlegrounds, .collection, .history, .tools] {
+        for section in [DashboardSection.battlegrounds, .collection, .history, .achievements, .profile, .tools] {
             render(
                 DashboardView(model: dashModel, initialSection: section),
                 size: CGSize(width: 960, height: 700),
