@@ -1,0 +1,414 @@
+import SwiftUI
+import EmberstoneCore
+
+// MARK: - Firestone-style app navigation
+
+enum DashboardSection: String, CaseIterable, Identifiable {
+    case constructed, arena, battlegrounds, history, tools
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .constructed: return "构筑模式"
+        case .arena: return "竞技场"
+        case .battlegrounds: return "酒馆战棋"
+        case .history: return "对局记录"
+        case .tools: return "工具"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .constructed: return "suit.spade.fill"
+        case .arena: return "trophy.fill"
+        case .battlegrounds: return "crown.fill"
+        case .history: return "clock.arrow.circlepath"
+        case .tools: return "gearshape.fill"
+        }
+    }
+}
+
+enum ConstructedTab: String, CaseIterable, Identifiable {
+    case myDecks, metaDecks, metaArchetypes, stats, ranking, deckbuilder
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .myDecks: return "我的套牌"
+        case .metaDecks: return "环境卡组"
+        case .metaArchetypes: return "环境原型"
+        case .stats: return "统计"
+        case .ranking: return "排名"
+        case .deckbuilder: return "组牌"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .myDecks: return "rectangle.stack.fill"
+        case .metaDecks: return "list.bullet.rectangle"
+        case .metaArchetypes: return "square.stack.3d.up.fill"
+        case .stats: return "chart.bar.fill"
+        case .ranking: return "chart.line.uptrend.xyaxis"
+        case .deckbuilder: return "hammer.fill"
+        }
+    }
+}
+
+enum ArenaTab: String, CaseIterable, Identifiable {
+    case runs, stats, classTier, cardStats, highWins
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .runs: return "我的轮次"
+        case .stats: return "我的统计"
+        case .classTier: return "职业强度"
+        case .cardStats: return "卡牌统计"
+        case .highWins: return "高胜套牌"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .runs: return "list.number"
+        case .stats: return "chart.bar.xaxis"
+        case .classTier: return "shield.lefthalf.filled"
+        case .cardStats: return "square.grid.2x2.fill"
+        case .highWins: return "star.fill"
+        }
+    }
+}
+
+struct DashboardTabOption: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let symbol: String
+}
+
+/// Firestone app 顶部的页签条：文字 + 小图标，选中时金色下划线。
+struct DashboardTabStrip: View {
+    let options: [DashboardTabOption]
+    let selectedID: String
+    let onSelect: (String) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                ForEach(options) { option in
+                    let active = option.id == selectedID
+                    Button {
+                        onSelect(option.id)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: option.symbol)
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(option.title)
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .foregroundStyle(active ? Palette.gold : Palette.textSecondary)
+                        .padding(.horizontal, 11)
+                        .frame(height: 30)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(active ? Palette.gold.opacity(0.10) : Color.clear)
+                        )
+                        .overlay(alignment: .bottom) {
+                            if active {
+                                Rectangle()
+                                    .fill(Palette.gold)
+                                    .frame(height: 1.5)
+                                    .padding(.horizontal, 9)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Meta decks / archetypes
+
+private extension OpponentArchetype {
+    var firestoneFormatTitle: String { format == "wild" ? "狂野" : "标准" }
+
+    var firestoneDeck: Deck {
+        Deck(
+            name: name,
+            heroClass: heroClass,
+            cards: cards.map { DeckCardEntry(cardID: $0.key, count: $0.value) }
+                .sorted { $0.cardID < $1.cardID },
+            format: firestoneFormatTitle
+        )
+    }
+}
+
+/// 参考 Firestone「Meta Decks」：格式、职业和搜索筛选 + 卡组卡片网格；点击卡片打开现有卡组详情。
+struct MetaDecksPage: View {
+    let openDeckDetail: (DeckDetailTarget) -> Void
+    @State private var format = "standard"
+    @State private var heroClassRaw = "ALL"
+    @State private var query = ""
+
+    private var list: [OpponentArchetype] {
+        OpponentArchetypeStore.shared.filter { archetype in
+            guard archetype.format == format else { return false }
+            guard heroClassRaw == "ALL" || archetype.heroClass.rawValue == heroClassRaw else { return false }
+            return query.isEmpty || archetype.name.localizedCaseInsensitiveContains(query)
+        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private var classTitle: String {
+        heroClassRaw == "ALL" ? "全部职业" : (HeroClass(rawValue: heroClassRaw)?.displayName ?? "全部职业")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("环境卡组")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Palette.gold)
+                Spacer(minLength: 4)
+                Picker("", selection: $format) {
+                    Text("标准").tag("standard")
+                    Text("狂野").tag("wild")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 118)
+                .controlSize(.small)
+            }
+            HStack(spacing: 8) {
+                TextField("搜索卡组…", text: $query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 11))
+                    .padding(.horizontal, 9)
+                    .frame(height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(Color(hex: 0x150B19))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .strokeBorder(Palette.cardStroke, lineWidth: 1)
+                    )
+                Menu {
+                    Button("全部职业") { heroClassRaw = "ALL" }
+                    Divider()
+                    ForEach(HeroClass.allCases, id: \.rawValue) { heroClass in
+                        Button(heroClass.displayName) { heroClassRaw = heroClass.rawValue }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(classTitle)
+                        Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                    }
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Palette.textSecondary)
+                    .padding(.horizontal, 8)
+                    .frame(height: 28)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Palette.card))
+                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Palette.cardStroke, lineWidth: 1))
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+            }
+            HStack {
+                Text("\(list.count) 套 · 来自环境快照")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Palette.textTertiary)
+                Spacer()
+            }
+            if list.isEmpty {
+                Text("没有符合筛选条件的卡组。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.textSecondary)
+                    .padding(.vertical, 20)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 248), spacing: 9)], spacing: 9) {
+                    ForEach(list) { archetype in
+                        Button {
+                            openDeckDetail(.imported(archetype.firestoneDeck))
+                        } label: {
+                            HStack(spacing: 9) {
+                                ClassBadge(heroClass: archetype.heroClass, size: 28)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(archetype.name)
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(Palette.textPrimary)
+                                        .lineLimit(1)
+                                    Text("\(archetype.firestoneFormatTitle) · \(archetype.heroClass.displayName) · \(archetype.totalCards) 张")
+                                        .font(.system(size: 9.5))
+                                        .foregroundStyle(Palette.textTertiary)
+                                }
+                                Spacer(minLength: 2)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 8, weight: .bold))
+                                    .foregroundStyle(Palette.textTertiary)
+                            }
+                            .padding(.horizontal, 10)
+                            .frame(height: 48)
+                            .background(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(Color(hex: 0x1A0F1E))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .strokeBorder(Palette.cardStroke, lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Palette.card))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Palette.cardStroke, lineWidth: 1))
+    }
+}
+
+/// 参考 Firestone「Meta Archetypes」：按职业聚合的原型列表；点击原型同样打开卡组详情。
+struct MetaArchetypesPage: View {
+    let openDeckDetail: (DeckDetailTarget) -> Void
+    @State private var format = "standard"
+
+    private var grouped: [(HeroClass, [OpponentArchetype])] {
+        let list = OpponentArchetypeStore.shared.filter { $0.format == format }
+        return HeroClass.allCases.compactMap { heroClass in
+            let members = list.filter { $0.heroClass == heroClass }
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            return members.isEmpty ? nil : (heroClass, members)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("环境原型")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Palette.gold)
+                Spacer()
+                Picker("", selection: $format) {
+                    Text("标准").tag("standard")
+                    Text("狂野").tag("wild")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 118)
+                .controlSize(.small)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 10)], spacing: 10) {
+                ForEach(grouped, id: \.0.rawValue) { heroClass, members in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            ClassBadge(heroClass: heroClass, size: 22)
+                            Text(heroClass.displayName)
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundStyle(Palette.textPrimary)
+                            Spacer()
+                            Text("\(members.count) 套")
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(Palette.textTertiary)
+                        }
+                        ForEach(members) { archetype in
+                            Button {
+                                openDeckDetail(.imported(archetype.firestoneDeck))
+                            } label: {
+                                HStack {
+                                    Text(archetype.name)
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(Palette.textSecondary)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Text("\(archetype.totalCards) 张")
+                                        .font(.system(size: 9))
+                                        .foregroundStyle(Palette.textTertiary)
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 7.5, weight: .bold))
+                                        .foregroundStyle(Palette.textTertiary)
+                                }
+                                .padding(.horizontal, 6)
+                                .frame(height: 22)
+                                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: 0x1A0F1E)))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(9)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Palette.card))
+                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Palette.cardStroke, lineWidth: 1))
+                }
+            }
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Palette.card))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Palette.cardStroke, lineWidth: 1))
+    }
+}
+
+// MARK: - Arena summary
+
+struct ArenaStatsOverviewCard: View {
+    @ObservedObject var model: AppModel
+
+    private var runs: [ArenaRun] { ArenaRunBuilder.build(from: model.history) }
+    private var wins: Int { runs.reduce(0) { $0 + $1.wins } }
+    private var losses: Int { runs.reduce(0) { $0 + $1.losses } }
+
+    var body: some View {
+        CardShell("我的统计", icon: "chart.bar.xaxis") {
+            if runs.isEmpty {
+                Text("还没有竞技场轮次；完成一轮后会在这里显示统计。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.textSecondary)
+                    .padding(.vertical, 12)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                    stat("轮次", "\(runs.count)")
+                    stat("胜场", "\(wins)")
+                    stat("负场", "\(losses)")
+                    stat("平均胜场", String(format: "%.1f", Double(wins) / Double(runs.count)))
+                    stat("最高胜场", "\(runs.map(\.wins).max() ?? 0)")
+                    stat("胜率", String(format: "%.1f%%", wins + losses > 0 ? Double(wins) * 100 / Double(wins + losses) : 0))
+                    if let rating = model.arenaRating { stat("竞技场等级", "\(rating)") }
+                }
+            }
+        }
+    }
+
+    private func stat(_ title: String, _ value: String) -> some View {
+        VStack(spacing: 3) {
+            Text(value)
+                .font(.system(size: 17, weight: .heavy, design: .rounded))
+                .foregroundStyle(Palette.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(title)
+                .font(.system(size: 9))
+                .foregroundStyle(Palette.textTertiary)
+        }
+        .frame(maxWidth: .infinity, minHeight: 48)
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x1A0F1E)))
+    }
+}
+
+// MARK: - Placeholder
+
+struct DashboardPlaceholderCard: View {
+    let title: String
+    let symbol: String
+    let detail: String
+
+    var body: some View {
+        CardShell(title, icon: symbol) {
+            Text(detail)
+                .font(.system(size: 11))
+                .foregroundStyle(Palette.textSecondary)
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}

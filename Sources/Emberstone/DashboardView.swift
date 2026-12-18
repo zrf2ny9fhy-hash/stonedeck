@@ -9,62 +9,178 @@ struct DashboardView: View {
     @State private var importText: String = ""
     @State private var importName: String = ""
     @State private var feedback: ImportFeedback?
+    @State private var activeSection: DashboardSection = .constructed
+    @State private var constructedTab: ConstructedTab = .myDecks
+    @State private var arenaTab: ArenaTab = .runs
+
+    init(
+        model: AppModel,
+        initialSection: DashboardSection = .constructed,
+        initialConstructedTab: ConstructedTab = .myDecks,
+        initialArenaTab: ArenaTab = .runs
+    ) {
+        _model = ObservedObject(wrappedValue: model)
+        _activeSection = State(initialValue: initialSection)
+        _constructedTab = State(initialValue: initialConstructedTab)
+        _arenaTab = State(initialValue: initialArenaTab)
+    }
 
     var body: some View {
         ZStack {
             DashboardBackground()
-            VStack(spacing: 14) {
+            VStack(spacing: 12) {
                 DashboardHeader(model: model)
-                ScrollView(.vertical, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 14) {
-                        VStack(spacing: 14) {
-                            LogCard(model: model)
-                            ImportCard(
-                                model: model,
-                                importText: $importText,
-                                importName: $importName,
-                                feedback: $feedback,
-                                openDeckDetail: { openDeckDetail(.imported($0)) }
-                            )
-                            OpponentPlanCard(model: model)
-                            CollectionDecksCard(model: model, openDeckDetail: { openDeckDetail(.collection($0)) })
-                            LearnedDecksCard(model: model)
-                            ReplaySessionsCard(model: model)
-                        }
-                        .frame(maxWidth: .infinity)
-
-                        VStack(spacing: 14) {
-                            OverlayControlCard(model: model)
-                            CardDatabaseCard(model: model)
-                            if model.historyModeFilter == .arena {
-                                ArenaRunsCard(model: model, openDeckDetail: { openDeckDetail($0) })
-                            } else {
-                                RankBracketCard(model: model, openDeckDetail: { target in
-                                    openDeckDetail(target, statsLadder: model.activeRankLadder)
-                                })
-                            }
-                            if !model.history.isEmpty {
-                                PlaystyleProfileCard(model: model)
-                            }
-                            if model.historyModeFilter != .arena,
-                               model.history.contains(where: { $0.playMode == .arena }) {
-                                ArenaRunsCard(model: model, openDeckDetail: { openDeckDetail($0) })
-                            }
-                            BattlegroundsScoreCard(model: model)
-                            HistoryCard(model: model)
-                        }
-                        .frame(width: 330)
+                    .padding(.horizontal, 18)
+                DashboardTabStrip(
+                    options: DashboardSection.allCases.map {
+                        DashboardTabOption(id: $0.rawValue, title: $0.title, symbol: $0.symbol)
+                    },
+                    selectedID: activeSection.rawValue,
+                    onSelect: { raw in
+                        guard let section = DashboardSection(rawValue: raw) else { return }
+                        activeSection = section
                     }
-                    .padding(.bottom, 8)
+                )
+                .padding(.horizontal, 18)
+                Rectangle()
+                    .fill(Palette.cardStroke)
+                    .frame(height: 1)
+                    .padding(.horizontal, 18)
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        sectionTabs
+                        sectionContent
+                    }
+                    .frame(maxWidth: 980)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 14)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 30)
-            .padding(.bottom, 14)
+            .padding(.top, 18)
         }
         .frame(minWidth: 860, minHeight: 620)
         .environment(\.colorScheme, .dark)
         .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder
+    private var sectionTabs: some View {
+        switch activeSection {
+        case .constructed:
+            DashboardTabStrip(
+                options: ConstructedTab.allCases.map {
+                    DashboardTabOption(id: $0.rawValue, title: $0.title, symbol: $0.symbol)
+                },
+                selectedID: constructedTab.rawValue,
+                onSelect: { raw in
+                    if let tab = ConstructedTab(rawValue: raw) { constructedTab = tab }
+                }
+            )
+        case .arena:
+            DashboardTabStrip(
+                options: ArenaTab.allCases.map {
+                    DashboardTabOption(id: $0.rawValue, title: $0.title, symbol: $0.symbol)
+                },
+                selectedID: arenaTab.rawValue,
+                onSelect: { raw in
+                    if let tab = ArenaTab(rawValue: raw) { arenaTab = tab }
+                }
+            )
+        case .battlegrounds, .history, .tools:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private var sectionContent: some View {
+        switch activeSection {
+        case .constructed:
+            constructedContent
+        case .arena:
+            arenaContent
+        case .battlegrounds:
+            BattlegroundsScoreCard(model: model)
+                .frame(maxWidth: 440)
+        case .history:
+            HStack(alignment: .top, spacing: 14) {
+                HistoryCard(model: model)
+                    .frame(maxWidth: .infinity)
+                ReplaySessionsCard(model: model)
+                    .frame(maxWidth: .infinity)
+            }
+        case .tools:
+            HStack(alignment: .top, spacing: 14) {
+                VStack(spacing: 14) {
+                    LogCard(model: model)
+                    OpponentPlanCard(model: model)
+                    CardDatabaseCard(model: model)
+                }
+                .frame(maxWidth: .infinity)
+                OverlayControlCard(model: model)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var constructedContent: some View {
+        switch constructedTab {
+        case .myDecks:
+            HStack(alignment: .top, spacing: 14) {
+                CollectionDecksCard(model: model, openDeckDetail: { openDeckDetail(.collection($0)) })
+                    .frame(maxWidth: .infinity)
+                LearnedDecksCard(model: model)
+                    .frame(maxWidth: .infinity)
+            }
+        case .metaDecks:
+            MetaDecksPage(openDeckDetail: { openDeckDetail($0) })
+        case .metaArchetypes:
+            MetaArchetypesPage(openDeckDetail: { openDeckDetail($0) })
+        case .stats:
+            HStack(alignment: .top, spacing: 14) {
+                RankBracketCard(model: model, openDeckDetail: { target in
+                    openDeckDetail(target, statsLadder: model.activeRankLadder)
+                })
+                .frame(maxWidth: .infinity)
+                PlaystyleProfileCard(model: model)
+                    .frame(maxWidth: .infinity)
+            }
+        case .ranking:
+            RankingHistoryCard(model: model)
+                .frame(maxWidth: 760)
+        case .deckbuilder:
+            ImportCard(
+                model: model,
+                importText: $importText,
+                importName: $importName,
+                feedback: $feedback,
+                openDeckDetail: { openDeckDetail(.imported($0)) }
+            )
+        }
+    }
+
+    @ViewBuilder
+    private var arenaContent: some View {
+        switch arenaTab {
+        case .runs:
+            ArenaRunsCard(model: model, openDeckDetail: { openDeckDetail($0) })
+        case .stats:
+            ArenaStatsOverviewCard(model: model)
+                .frame(maxWidth: 620)
+        case .classTier:
+            DashboardPlaceholderCard(
+                title: "职业强度", symbol: "shield.lefthalf.filled",
+                detail: "竞技场环境职业强度尚未接入数据。"
+            )
+        case .cardStats:
+            DashboardPlaceholderCard(
+                title: "卡牌统计", symbol: "square.grid.2x2.fill",
+                detail: "竞技场卡牌统计尚未接入数据。"
+            )
+        case .highWins:
+            ArenaHighWinsCard(model: model, openDeckDetail: { openDeckDetail($0) })
+        }
     }
 
     /// 卡组详情以独立 macOS 窗口打开（与主控制台同一套窗口外观和左上角红黄绿按钮）。

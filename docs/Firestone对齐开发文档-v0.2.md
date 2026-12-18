@@ -1,14 +1,14 @@
 # stonedeck 对齐 Firestone 功能开发文档（v1.0）
 
-> 版本：v2.0.21 · 2026-12-17（进度更新：**v2.0.21 三模式独立**：新增 `battlegroundsRating`（持久化 key 同名），`DeckSelectionWatcher` 用 `lobbyBattlegroundsMode`（顶部/右栏「酒馆战棋/战棋/Battlegrounds」）识别，在竞技场页面才写 `arenaRating`，在酒馆战棋页面写 `battlegroundsRating`；主控制台新增独立 `BattlegroundsScoreCard`「酒馆战棋」卡片（CardShell）显示「酒馆战棋分数 996」，与 `ArenaRunsCard` 的「竞技场等级」、记牌器中的标准/狂野段位/实时星数分开。**v2.0.21 段位来源优先级**：`RankMedalWatcher` 实测会在金棕棋盘背景把铂金5的底部徽章判成 bronze 0.70（hue 38.42/sat .57/val .53），从而覆盖 `DeckSelectionWatcher` 刚从选牌页读到的 platinum5+星数。新规则：某天梯 `rankStarsByLadder` 有值时（已有联赛+tier+星数的完整截图结果）不再用对局内低置信颜色分类覆盖，等选牌页重新校准。**v2.0.21 竞技场等级来源**：`DeckSelectionWatcher` 的中心 OCR 高度从 0.58H 扩到 0.70H（此前「你的等级」被识别但下方的 996 被裁掉，join 行可能抓到下一个数字）；且只有 `lobbyArenaMode`（顶部「地下竞技场」/右侧通票等）为真时才 `applyScreenDetectedArenaRating`，酒馆战棋的「你的等级」不再写入竞技场字段，而是写入独立的 `battlegroundsRating`。旧版残留的 0 值在启动时清除。**v2.0.21 竞技场牌表 30 张**：弃牌完成后 `Finished Editing Deck` 的 30 张 deck code 已存入 `arenaDecks`；但事后 `Arena.log` 的 `OnChoicesAndContents` 仍会给出 28 张错误列表（与 final code 对比：少 DEEP_019/BE_561/BE_572/TIME_034，多 END_020/TIME_715），下一轮 apply 会把它盖回 28。现在 `applyArenaDraftSnapshot` 在 active/redrafting（无 pending picks）时优先用 `arenaDecks[deckID]` 的 30 张完整记录作为权威，并在 30 张时同步 `lastArenaDeck`；重启新日志也保持 30。**v2.0.21 天梯选牌页段位识别**：`DeckSelectionWatcher` 对中部 OCR 的段位数字做 1…10 候选，配合 `RankStarRecognizer` 亮星 + `RankMedalRecognizer.leagueForLobby` 徽章颜色得到联赛；不再要求「当前段位级数 == 屏幕数字」，所以能从你提供的 848×1222 截图中识别出 铂金5 的 1 颗亮星并写回标准/狂野各自段位簿。**v2.0.21 排位星数与竞技场等级**：客户端段位徽记改用无星版 `rank_emblems_starless`，不再显示资源图烘死的三颗星；`RankStarRecognizer` 在 848×1222 的天梯选牌页段位数字上方按亮金色连通域读取 0–3 颗星，标准/狂野各自保存并由 `DeckSelectionWatcher` 的 2x 屏幕 OCR 更新；记牌器在我方段位徽章旁显示 `1★` 实时星数。`ArenaRatingTextParser` 读取竞技场「你的等级 996」，`ArenaRunsCard`「竞技场战绩」标题后（v2.0.21）显示 `竞技场等级 996`，记牌器不显示。手动段位菜单去掉 macOS 二级子菜单，改为一级 `Section` 直接列 1–10 级，避免鼠标移过去前子菜单消失。**v2.0.21 竞技场重选与变形身份修复**：借鉴 Firestone 的实时 currentDeck 权威源，Arena.log 记录重选 5 张、暂态 35 张，弃牌期间禁止编辑器 OCR 覆盖，`Finished Editing Deck` 的最终 30 张立即接管；修复 CHANGE_ENTITY 后 TAG_CHANGE 括号旧 cardId 把新卡身份覆盖回去导致牌库补全失败（未知卡牌不消失）；**v2.0.11 竞技场胜场底图去 0**：`arena_wins_wings.png` 里原本烘死的 0 已清理并补成金色盾牌底纹，胜场数字只由 `ArenaOutlinedNumber` 动态绘制；**v2.0.10 标准/狂野实时段位移位放大**：记牌器的标准/狂野段位徽章从顶端标题栏移到「来自炉石」后，与竞技场实时成绩同一位置；段位徽章 22pt→28pt；**v2.0.9 客户端竞技场战绩图标统一**：控制台 `英雄（胜-负）` 后改为与记牌器相同的 `ArenaCompactScoreBadge`（翅膀胜场数字 + 3 个失败方格、黑边白心）；**v2.0.8 竞技场实时成绩**：新开轮次无已完成记录时显示 0-0，不再回退上一轮已结束的 5-3；实时翅膀成绩移到记牌器我方标题「来自炉石」之后并留间距；胜场数字改为炉石同款黑色描边、白色字心；**v2.0.7 竞技场显示范围**：实时胜场/失败翅膀徽记只保留在记牌器实时区域，控制台移除顶部胜场面板，改为每条「英雄（胜-负）」后只显示该轮胜场徽记；**v2.0.6 段位标识对齐炉石**：新增 51 张炉石段位真实徽记（青铜→钻石各 10 阶 + 传说，用户提供 BoostRoyal 图示）；标准/狂野/经典/幻变各自独立段位簿（`RankedLadder` + `rankPositionsByLadderV1`）；屏幕识别按当前对局模式写入；记录胜率新增标准/狂野「记录模式」切换（`rankClassStats(in:)`/`rankClassDeckStats`/`assignUnrankedRecords` 只统计当前天梯，记录卡下钻的卡组详情用 `ladderScope` 沿用同一口径）；`captureGameRankIfNeeded` 在天梯开局按 `snap.mode` 自动切到标准/狂野；记牌器段位徽章放大到 22pt（v2.0.10 起 28pt 并移到「来自炉石」后）；竞技场按参考游戏画面新增金色翅膀胜场徽记 + 3 个失败方格（v2.0.7 移除控制台顶部面板、v2.0.8 记牌器实时版移到「来自炉石」后、v2.0.9 控制台每条战绩后也用同一紧凑徽记）；**v2.0.5 段位数字 OCR 修复**：原始形状 IoU + 膨胀 IoU 混合模板匹配（修复铂金 7 被识别为 2/9）、置信度阈值 0.60/边距 0.03、真实 7 字形回归测试；**v2.0.4 洗入牌库追踪**：非初始实体进入牌库的事件按来源聚合（`DISPLAYED_CREATOR/CREATOR`、张数、未知/已揭示）；宇宙具象及类似卡牌在记牌器「牌库中」显示未知洗入牌，全局效果面板新增「牌库洗入」节，双方均记录；**v2.0.3 职业徽记图标**：ClassBadge 不再显示「战 / 萨 / 恶」单字，改为炉石官方 12 个职业徽记（含中立），控制台 / 记牌器 / 卡组详情 / 段位职业筛选等所有 ClassBadge 处统一使用并加入悬停职业名与无障碍标签；**v2.0.2 卡牌详情统一单点显示（悬停预览 / 点击固定）；v2.0.1 修复详情页点击/悬停卡牌；v2.0.0 原 v1.20.0 重命名发布（竞技场单轮详情、对局回放独立窗口）；v1.19.0 精确段位屏幕识别（铂金 9）；v1.18.0 记牌器按局记录当前段位；v1.17.0 卡组详情独立窗口；v1.16.0 记录胜率卡片重做；v1.15.0 D3 卡组版本合并；v1.14.0 D2 手动段位；v1.13.0 A13 对手牌表导入**；并入《学习我的打法》v0.4；文件名沿用 v0.2 以保持已有链接；本轮补充 §0.0.1 未实现清单的**分组速览**与**本地优先的下一步建议**）
+> 版本：v2.0.22 · 2026-12-17（进度更新：**v2.0.22 三模式独立**：新增 `battlegroundsRating`（持久化 key 同名），`DeckSelectionWatcher` 用 `lobbyBattlegroundsMode`（顶部/右栏「酒馆战棋/战棋/Battlegrounds」）识别，在竞技场页面才写 `arenaRating`，在酒馆战棋页面写 `battlegroundsRating`；主控制台新增独立 `BattlegroundsScoreCard`「酒馆战棋」卡片（CardShell）显示「酒馆战棋分数 996」，与 `ArenaRunsCard` 的「竞技场等级」、记牌器中的标准/狂野段位/实时星数分开。**v2.0.22 段位来源优先级**：`RankMedalWatcher` 实测会在金棕棋盘背景把铂金5的底部徽章判成 bronze 0.70（hue 38.42/sat .57/val .53），从而覆盖 `DeckSelectionWatcher` 刚从选牌页读到的 platinum5+星数。新规则：某天梯 `rankStarsByLadder` 有值时（已有联赛+tier+星数的完整截图结果）不再用对局内低置信颜色分类覆盖，等选牌页重新校准。**v2.0.22 竞技场等级来源**：`DeckSelectionWatcher` 的中心 OCR 高度从 0.58H 扩到 0.70H（此前「你的等级」被识别但下方的 996 被裁掉，join 行可能抓到下一个数字）；且只有 `lobbyArenaMode`（顶部「地下竞技场」/右侧通票等）为真时才 `applyScreenDetectedArenaRating`，酒馆战棋的「你的等级」不再写入竞技场字段，而是写入独立的 `battlegroundsRating`。旧版残留的 0 值在启动时清除。**v2.0.22 竞技场牌表 30 张**：弃牌完成后 `Finished Editing Deck` 的 30 张 deck code 已存入 `arenaDecks`；但事后 `Arena.log` 的 `OnChoicesAndContents` 仍会给出 28 张错误列表（与 final code 对比：少 DEEP_019/BE_561/BE_572/TIME_034，多 END_020/TIME_715），下一轮 apply 会把它盖回 28。现在 `applyArenaDraftSnapshot` 在 active/redrafting（无 pending picks）时优先用 `arenaDecks[deckID]` 的 30 张完整记录作为权威，并在 30 张时同步 `lastArenaDeck`；重启新日志也保持 30。**v2.0.22 天梯选牌页段位识别**：`DeckSelectionWatcher` 对中部 OCR 的段位数字做 1…10 候选，配合 `RankStarRecognizer` 亮星 + `RankMedalRecognizer.leagueForLobby` 徽章颜色得到联赛；不再要求「当前段位级数 == 屏幕数字」，所以能从你提供的 848×1222 截图中识别出 铂金5 的 1 颗亮星并写回标准/狂野各自段位簿。**v2.0.22 排位星数与竞技场等级**：客户端段位徽记改用无星版 `rank_emblems_starless`，不再显示资源图烘死的三颗星；`RankStarRecognizer` 在 848×1222 的天梯选牌页段位数字上方按亮金色连通域读取 0–3 颗星，标准/狂野各自保存并由 `DeckSelectionWatcher` 的 2x 屏幕 OCR 更新；记牌器在我方段位徽章旁显示 `1★` 实时星数。`ArenaRatingTextParser` 读取竞技场「你的等级 996」，`ArenaRunsCard`「竞技场战绩」标题后（v2.0.22）显示 `竞技场等级 996`，记牌器不显示。手动段位菜单去掉 macOS 二级子菜单，改为一级 `Section` 直接列 1–10 级，避免鼠标移过去前子菜单消失。**v2.0.22 竞技场重选与变形身份修复**：借鉴 Firestone 的实时 currentDeck 权威源，Arena.log 记录重选 5 张、暂态 35 张，弃牌期间禁止编辑器 OCR 覆盖，`Finished Editing Deck` 的最终 30 张立即接管；修复 CHANGE_ENTITY 后 TAG_CHANGE 括号旧 cardId 把新卡身份覆盖回去导致牌库补全失败（未知卡牌不消失）；**v2.0.11 竞技场胜场底图去 0**：`arena_wins_wings.png` 里原本烘死的 0 已清理并补成金色盾牌底纹，胜场数字只由 `ArenaOutlinedNumber` 动态绘制；**v2.0.10 标准/狂野实时段位移位放大**：记牌器的标准/狂野段位徽章从顶端标题栏移到「来自炉石」后，与竞技场实时成绩同一位置；段位徽章 22pt→28pt；**v2.0.9 客户端竞技场战绩图标统一**：控制台 `英雄（胜-负）` 后改为与记牌器相同的 `ArenaCompactScoreBadge`（翅膀胜场数字 + 3 个失败方格、黑边白心）；**v2.0.8 竞技场实时成绩**：新开轮次无已完成记录时显示 0-0，不再回退上一轮已结束的 5-3；实时翅膀成绩移到记牌器我方标题「来自炉石」之后并留间距；胜场数字改为炉石同款黑色描边、白色字心；**v2.0.7 竞技场显示范围**：实时胜场/失败翅膀徽记只保留在记牌器实时区域，控制台移除顶部胜场面板，改为每条「英雄（胜-负）」后只显示该轮胜场徽记；**v2.0.6 段位标识对齐炉石**：新增 51 张炉石段位真实徽记（青铜→钻石各 10 阶 + 传说，用户提供 BoostRoyal 图示）；标准/狂野/经典/幻变各自独立段位簿（`RankedLadder` + `rankPositionsByLadderV1`）；屏幕识别按当前对局模式写入；记录胜率新增标准/狂野「记录模式」切换（`rankClassStats(in:)`/`rankClassDeckStats`/`assignUnrankedRecords` 只统计当前天梯，记录卡下钻的卡组详情用 `ladderScope` 沿用同一口径）；`captureGameRankIfNeeded` 在天梯开局按 `snap.mode` 自动切到标准/狂野；记牌器段位徽章放大到 22pt（v2.0.10 起 28pt 并移到「来自炉石」后）；竞技场按参考游戏画面新增金色翅膀胜场徽记 + 3 个失败方格（v2.0.7 移除控制台顶部面板、v2.0.8 记牌器实时版移到「来自炉石」后、v2.0.9 控制台每条战绩后也用同一紧凑徽记）；**v2.0.5 段位数字 OCR 修复**：原始形状 IoU + 膨胀 IoU 混合模板匹配（修复铂金 7 被识别为 2/9）、置信度阈值 0.60/边距 0.03、真实 7 字形回归测试；**v2.0.4 洗入牌库追踪**：非初始实体进入牌库的事件按来源聚合（`DISPLAYED_CREATOR/CREATOR`、张数、未知/已揭示）；宇宙具象及类似卡牌在记牌器「牌库中」显示未知洗入牌，全局效果面板新增「牌库洗入」节，双方均记录；**v2.0.3 职业徽记图标**：ClassBadge 不再显示「战 / 萨 / 恶」单字，改为炉石官方 12 个职业徽记（含中立），控制台 / 记牌器 / 卡组详情 / 段位职业筛选等所有 ClassBadge 处统一使用并加入悬停职业名与无障碍标签；**v2.0.2 卡牌详情统一单点显示（悬停预览 / 点击固定）；v2.0.1 修复详情页点击/悬停卡牌；v2.0.0 原 v1.20.0 重命名发布（竞技场单轮详情、对局回放独立窗口）；v1.19.0 精确段位屏幕识别（铂金 9）；v1.18.0 记牌器按局记录当前段位；v1.17.0 卡组详情独立窗口；v1.16.0 记录胜率卡片重做；v1.15.0 D3 卡组版本合并；v1.14.0 D2 手动段位；v1.13.0 A13 对手牌表导入**；并入《学习我的打法》v0.4；文件名沿用 v0.2 以保持已有链接；本轮补充 §0.0.1 未实现清单的**分组速览**与**本地优先的下一步建议**）
 > 本版并入：《stonedeck「学习我的打法」开发文档（v0.4，经审阅修订）》全文，见篇末「附篇：打法学习 / D5–D6」。附篇保留原 §0–§14 编号，文内 § 引用均指附篇。
-> 适用基线：stonedeck **v2.0.21**（2026-12-17 自测 **73 组 / 4599 条断言通过**）
+> 适用基线：stonedeck **v2.0.22**（2026-12-17 自测 **73 组 / 4599 条断言通过**）
 > 代码范围：`Sources/EmberstoneCore`（解析与快照）+ `Sources/Emberstone`（App/UI）+ `Tests/EmberstoneSelfTest` + `scripts/` + `docs/`
 > 定位：面向 Firestone 功能对齐的可执行开发文档；已实现项在 §0.0、§0.3、§1.2 和各节标题中标注，未标注的 P1 及之后项目默认尚未实现。
 
 ## 0. v0.1 审阅结论
 
-### 0.0 当前对齐到哪里（v2.0.21，2026-12-17）
+### 0.0 当前对齐到哪里（v2.0.22，2026-12-18）
 
 **一句话结论**：目前对齐到 **Firestone 的 Constructed（标准/狂野/乱斗等）局内记牌器基础盘**，**P0 与 P0.1 已收尾**，P1 的核心项 **A9、F1 绝对时间、F2、F3、A8、A10（本地）** 均已落地；P1.5 中 **A13 对手牌表手动导入、D1 打法画像 MVP、D2 段位分段统计（手动 + 屏幕识别精确段位）、D3 卡组版本合并** 已完成；C 组中 **C19 竞技场轮次/套牌详情/选牌跟随（本地）** 与 **C21 逐回合回放 MVP（含独立回放窗口）** 已部分落地，**A14 动态「上一张…牌」关联** 覆盖 11 张确定性引用子集。**尚未开始**：**B 组社区数据后端**（B13–B19 全部）、**D4 对局导出/导入**、**D5 打法学习 L0–L4** 与附篇服务器化、**C18 酒馆战棋**、**C20 决斗/佣兵**、**C22 成就/收藏**、**C23 应用内套牌构建器**、**C24 Twitch/Discord/贴屏**，以及 C25 的通知/隐藏身份等大部分一般功能。未实现项的完整清单见下方 §0.0.1。
 
@@ -61,22 +61,23 @@
 | M4.19 | v1.20.0 · 2026-12-17 | **对局回放独立窗口**：新增 `ReplayDetailWindowManager`（`NSWindow` + `.fullSizeContentView` 隐藏标题栏，标准关闭/最小化/缩放按钮，可拖动可缩放，`replayDetailFrameRect` 记忆位置）；`ReplayViewerView` 去掉固定 860×640 与「关闭」按钮，改为铺满 + padding 18/30/14；`ReplaySessionsCard` 与竞技场单轮详情的「回放」按钮统一调用窗口管理器 | 回放详情外框与卡组详情一致 |
 | M4.19.1 | v2.0.0 · 2026-12-17 | **版本重命名发布**：原 v1.20.0 整体重命名为 v2.0.0 并重新打包上传（功能不变）；删除旧 v1.20.0 Release/tag，README / 开发文档 / 版本号同步 | 版本语义升级 |
 | M4.20 | v2.0.1 · 2026-12-17 | **卡组 / 竞技场详情点击或悬停卡牌查看详情**：根因 ① `TrackerRowView` 自身 `.onTapGesture` 吞掉了外层 `Button` 点击，导致所有详情页点卡牌无反应 → 去掉 Button 包装，改用 `onRowTap` 设置 `selectedCardID`；② 竞技场单轮详情的 `arenaSidePanel` 没有消费 `selectedCardID` → 右侧栏在选中卡牌时切换为标题 + `CardTooltipBody` 卡图/完整卡牌详情，带「返回对阵」按钮；③ 开启 `enableHover: true`，鼠标停在卡牌行上弹出卡牌详情浮窗；新增离屏截图 `deck_detail_arena_card.png` | 用户反馈「详情页点击卡牌并不能看到卡组详情」「鼠标移到卡牌上或者点击都不能看到详情」 |
-| M4.21.25 | v2.0.21 · 2026-12-18 | **Firestone 紫金主题**：`Theme.Palette` 全面换到图库 CSS 的配色基准（bgTop #1E1024/bgBottom #0C0710、card #241629、stroke #3A2440/#55305A、accent #D9A441、text #EFE3EF/#A892AB/#7D6A82、gold #E8B552）；DashboardView 与 DeckDetailView 的蓝灰色硬编码改为同明度紫色（HSL hue→295°），`0x2F5BC9`→`0x6B2B78` 光晕、`0x62B8FF`→`0xD4B5F0` 蓝系点缀；`Palette` 全局引用同步，覆盖层 TrackerTheme 的深蓝面板不改。按钮/选中态/文字层级、职业色与绿红语义色保留。更新 docs/screenshots/rank_brackets/arena_runs/dashboard 预览（v2.0.21）。不涉及对决模式 | 用户：参考 firestone_ui_gallery 网页对齐 Firestone UI（优先构筑/竞技场，不做对决） |
-| M4.21.24 | v2.0.21 · 2026-12-18 | **UI 精简 step1（参照 firestone_ui_gallery）**：仅删除/隐藏非功能说明文字，不改任何识别/统计/筛选/按钮逻辑。处理范围：DashboardHeader 副标题；RankBracketCard 长 intro/outro/「标准/狂野胜率分开统计」/「由低到高」/未识别时的长引导；ArenaRunsCard 长说明；BattlegroundsScoreCard 长说明；PlaystyleProfileCard 副题；CollectionDecksCard、LearnedDecksCard、CardDatabaseCard 说明段；OverlayControlCard 六个开关的二级描述、按钮旁说明及底部 info 两段（保留权限/状态提示）。离屏 `--snapshot` 验证 rank_brackets 高度 1174→962、arena_runs 去掉顶部说明，功能自测 73/4599 全过。用户明确：不做对决模式 | 用户反馈：隐藏客户端不必要说明文字，UI 逐渐对齐 Firestone，优先构筑/竞技场；不考虑对决模式 |
-| M4.21.23 | v2.0.21 · 2026-12-18 | **识别置信度门 + 失败样本**：新增 `RankObservationGate`（requiredHits=2, minimumConfidence=.55, timeout=6s）；`AppModel.submitScreenRankObservation(ladder:position:stars:source:confidence:)` 统一接入选牌页 `DeckSelectionWatcher`、对局内 `RankMedalWatcher`（digit/league 置信度）、对局结束 `PostGameRankOCR`（0.80）三条线；同一「ladder|position|stars」键连续两帧才写入，低置信/键变/超时重置；已有值相同直接短路，避免单帧覆盖。新增 `OCRDiagnostics`：ladder_rank/ladder_ingame/arena_rating/battlegrounds_rating 失败时本机写 PNG+JSON 到 `~/Library/Application Support/Emberstone/ocr_diagnostics`，每种保留 8 份、20s 限一次，不上传，供自动回放/扩充样本。新增 gate 单测（73组/4599断言） | 用户确认希望自动做「扩充失败样本、增加置信度确认和多来源校验」 |
-| M4.21.22 | v2.0.21 · 2026-12-17 | **修复切到竞技场把标准段位改成青铜1**：对局结束后的 `RankMedalWatcher.pollPostGame` 按上一局 `snap.gameTypeRaw/mode`（standard）在 25 秒内持续扫屏幕中央；用户切到竞技场页后，`PostGameRankOCR` 的数字 fallback 在 `after_v2014.png` 上确实返回 `DIGIT 1 STARS 3 LEAGUE bronze`（来自「胜场1」+金色装饰），于是 `selectRankPosition(bronze1,ladder:.standard)` 覆盖了铂金4。修复：数字 fallback 之前要求中心 OCR 文本含「段位/排名/星数/升星/降星/晋级/晋升」上下文；竞技场页无这些文本 → 返回 nil。`parsePosition` 的「青铜/铂金+数字」文字识别路径若有真实段位变化仍可用。另把 `lobbyLines` 并入 `lobbyArenaMode`（v2.0.17）仍保留，避免普通选牌页扫描在竞技场页触发 | 用户反馈：切到竞技场之后天梯模式分数变成青铜（截图：标准·青铜1·3★） |
-| M4.21.21 | v2.0.21 · 2026-12-17 | **修复酒馆战棋→竞技场误分流**：实测 BG 页面 23:07 截图：`top` 裁剪 (x.25-.75,y.02-.16) 只识别到窗口标题「Hearthstone」，没有「酒馆战棋」；`lobby_old` 中央 .58H 里读到「酒馆战棋」，但没有「等级 1028」（x≈.74-.79 被 .75 裁掉）；`lobby_wide` (x.25-.85) 同时读到「酒馆战棋」「等级」「1028」。因此 `DeckSelectionWatcher` 将 `lobbyLines` 归一化文本加入 `lobbyArenaMode/lobbyBattlegroundsMode` 判定，`lobbyRect.width = 0.60W`（右到 .85W）。同一「你的等级」：lobbyBattlegroundsMode→battlegroundsRating，lobbyArenaMode→arenaRating；恢复 `AppModel` 加载 arenaRating 及竞技场页面写入（v2.0.16 曾误删导致竞技场实时分数不见了）。BG 卡片/竞技场卡片分别独立显示 | 用户反馈：竞技场实时分数不见了；随后：酒馆战棋分数又识别成了竞技场分数 |
-| M4.21.20 | v2.0.21 · 2026-12-17 | **客户端段位标题补实时星数**：`RankBracketCard.rankHeaderText` 在 `activeRankLadder.title · pos.title` 后，当 `currentRankStars` 存在且非传说时追加 ` · N★`（如 `标准 · 铂金 4 · 1★`），与记牌器徽章旁同源；传说不显示。`rankStarsByLadderV1` 已由 v2.0.15 的启动加载保护持久化 | 用户反馈：这个位置要记录星数（截图：记录胜率标题 `标准 · 铂金 4`） |
-| M4.21.19 | v2.0.21 · 2026-12-17 | **纠正 996 归属：酒馆战棋独立卡**：用户确认「你的等级 996」是酒馆战棋积分而不是竞技场等级。`DeckSelectionWatcher` 不再在 `lobbyArenaMode` 下调用 `applyScreenDetectedArenaRating`；启动时删除旧 `arenaRating` key（`ArenaRunsCard` 不再显示 996）。`battlegroundsRating` 仍由 `lobbyBattlegroundsMode` 写入并持久化。`DashboardHeader` 的 BG 徽章移除，改在右列加 `BattlegroundsScoreCard`（CardShell：icon crown + 「酒馆战棋」标题 + 「等级积分」尾标 + 54pt 图标块 +「酒馆战棋分数」大号数字 + 说明），和 Arena 的 CardShell 同风格但独立；无值时显示「等待识别」。记牌器不显示 Arena/BG 分数。`ArenaRunsCard` 的标题后竞技场等级不再被填充 | 用户反馈：酒馆战棋分数识别成了竞技模式；客户端也要单做类似竞技模式的框框 |
-| M4.21.18 | v2.0.21 · 2026-12-17 | **选牌页段位 OCR 专用裁剪**：实测 3024×1964 全屏截图上 0.70H 的大中央裁剪 Vision 漏掉数字5；改为 `x .35–.85, y .02–.50` 的 0.48H 裁剪后，`rankcrop_a/b/c/d` 均读出 `5`，`RankStarRecognizer` 得 `Optional(2)`（2 亮星，1 暗星），`leagueForLobby` 得 `platinum 0.78`。同一裁剪里另有 7 个 `2`（牌表法力/小数字，h≈.02），因此候选要求 `observation.boundingBox.height >= 0.04`（段位数字 h≈.06–.08）。`lobbyLadder` 由顶部标题「标准/狂野/经典/幻变」读取并写对应段位簿。大 0.70H 裁剪仅留给竞技场等级/战棋「你的等级」 | 用户反馈：客户端依旧识别不到；进入相关页面自动检索 |
-| M4.21.17 | v2.0.21 · 2026-12-17 | **酒馆战棋分数独立成第三种模式**：`AppModel.battlegroundsRating`（`@Published`，`UserDefaults` key `battlegroundsRating`，`applyScreenDetectedBattlegroundsRating` 要求 >0 且值变化才写）；`DeckSelectionWatcher.lobbyBattlegroundsMode` 由 OCR 标题/右栏包含「酒馆战棋」「战棋」「battleground」判断；同一个「你的等级 996」解析结果：`lobbyBattlegroundsMode → battlegroundsRating`，`lobbyArenaMode → arenaRating`，两者不再混。`BattlegroundsScoreCard`（`DashboardView` 右列）显示独立蓝色「酒馆战棋分数 996」；`DashboardHeader` 不显示 arena/BG 徽章；`ArenaRunsCard` 标题后仍是「竞技场等级」，记牌器不显示 arena/BG 分数。天梯模式 OCR 用 `lobbyLadder`（顶部「标准/狂野/经典/幻变」标题）选择各自段位簿并在不同时 `selectRankLadder`；所有值每次页面可见都重扫，`!=` 才改 | 用户反馈：额外单做酒馆战棋分数检索逻辑，和另外两个模式一致，软件要区分不同模式 |
-| M4.21.16 | v2.0.21 · 2026-12-17 | **对局内误判不覆盖选牌页段位**：实测 `after_v2015_final.png` 下底部徽章被 `RankMedalRecognizer.recognize` 判为 bronze5 (l=0.70)（同截图此前选牌页已识别 platinum5 + 2★；`rank_capture_debug.png` 则 platinum7 0.78），`rankPositions` 被覆盖为青铜、`rankStars` 清空。`RankMedalReader` 在校验置信度后，如果 `rankStarsByLadder[ladder] != nil` 且已有 position 就 return（不再 applyScreenDetectedRank）；选牌页的颜色分类仍可更新。保证刚读到的铂金5和实时星数不被金棕背景的小徽章误判盖掉 | 用户反馈：客户端依旧识别不到实时段位 |
-| M4.21.15 | v2.0.21 · 2026-12-17 | **竞技场等级仅来自竞技场页面**：`ArenaRatingTextParser` 仍从「你的等级」读数字；`DeckSelectionWatcher` 将 lobbyRect 高度 `.58H → .70H`（实战全屏 Arena 截图 Vision 只返回「你的等级」、没有 996，扩高后同时返回 996），并把写入包在 `lobbyArenaMode` 条件内，酒馆战棋页面的「你的等级」不再当竞技场等级；`AppModel` 启动时清除旧版本存的 0/无效 arenaRating，`applyScreenDetectedArenaRating` 要求 >0 | 用户反馈：竞技场分数识别成了酒馆战棋的分数 |
-| M4.21.14 | v2.0.21 · 2026-12-17 | **竞技场张数仍 28 的根因修复**：检查 `Decks.log`：`Finished Editing Deck` final code 30 张，`Arena.log` 弃牌后 `OnChoicesAndContents` 两次均 28 张（与 final 对比少 4、多 2），且无红选阶段的 `REDRAFTING`/`Finished Editing`（重启新会话 22:37 后仅剩 28 张列表）。先前 `applyArenaDraftSnapshot` 用 `state.cards` 28 覆盖了已采纳的 30。现在 active/redrafting 且 `redraftPicks` 为空时，若 `arenaDecks[state.deckID]` 有 30 张则以它为准；有 `redraftPicks` 时以 `lastArenaDeck`（30）为底 + picks=35。保存 30 张 `arenaDecks` 供重启后新日志仍保持 30。玩家截图显示覆盖层仍 28 → 修复后显示 30 | 用户反馈：检查是否选牌弃牌时已记录错误 |
-| M4.21.13 | v2.0.21 · 2026-12-17 | **选牌页完整段位实时识别**：`RankMedalRecognizer.leagueForLobby(image:digitBox:)` 放大徽章色块按 hue/sat/val 判联赛（截图样本返回 platinum 0.78，与 922-row 现有颜色规则相同）；`DeckSelectionWatcher` 的中央 2x OCR 对任一 1…10 数字调用 `RankStarRecognizer`（`Optional(1)`）和 `leagueForLobby`，取 league+tier+stars 构造 `RankPosition` 并 `selectRankPosition`（清旧星/旧段位），再 `applyScreenDetectedRankStars`。因此无需预先手动设置正确级数，也不再把标准铂金10误认后不更新。子菜单改一级 Section、客户端无星版徽章、记牌器实时 `1★`、主界面「竞技场战绩」标题后等级 996（v2.0.14）一并保留 | 用户反馈：客户端依旧识别不到实时段位（截图：铂金5 一颗亮星，界面停在铂金10） |
-| M4.21.12 | v2.0.21 · 2026-12-17 | **竞技场等级位置调整**：`arenaRating` 从 `DashboardHeader` 顶部状态栏移到 `ArenaRunsCard` 的「竞技场战绩」标题 trailing 中（`竞技场等级 996` 金色小徽章，紧跟标题后面）；「N 轮 · 按套牌 ID 推断」的轮数挪入卡片说明文案，不改变识别与持久化逻辑，仍不进入记牌器 | 用户反馈：竞技场等级应放在客户端「竞技场战绩」后面 |
-| M4.21.11 | v2.0.21 · 2026-12-17 | **排位星数 / 竞技场等级 / 手动菜单**：新增 `Resources/rank_emblems_starless`（50 张，去除烘死的 3 星并居中缩放 96×96），`RankEmblemArtwork.starlessURL` / `RankEmblemImageCache` 支持星数开关；客户端 `currentRankRow` 用无星版，记牌器用无星版 + `currentGameRankStars` 的 `★` 实时数字（`rankStarsByLadderV1` 持久化，按标准/狂野/经典/幻变分开）；`RankStarRecognizer`（OCR 的 5 号 bbox 上方 2.0–4.8 个数字高度内，按亮金色连通域、面积/长宽过滤后 0–3 颗）由 `DeckSelectionWatcher` 的 2x 中央 OCR 调用，只在非竞技场、已看到「开始」且数字等于当前段位级数时写入，防止误识别。`ArenaRatingTextParser` 从 OCR 行（「你的等级」「996」）解析 0–5 位等级，`ArenaRating` 持久化，v2.0.21 起改放在 `ArenaRunsCard`「竞技场战绩」标题后的 trailing 中显示，`OverlayViews` 不输出。`currentRankRow` 的 `Menu` 嵌套 `Menu` 改为 `Section` 一级列出 1–10 级，解决点击铂金后子菜单在手移动到具体级数前自动消失。新增 `RankStarRecognizer` 合成像素测试、竞技场等级文字解析测试 | 用户反馈：客户端段位不需三颗星、记牌器显示实时星数、竞技场显示 996 级但记牌器不显示；识别图中星位；手动点铂金后子菜单消失 |
-| M4.21.10 | v2.0.21 · 2026-12-17 | **竞技场重选同步 + 变形身份修复**：`ArenaLogParser.redraftPicks` 记录重选 5 张；`DecksLogUpdate.finishedEditingDeck` / `adoptEditedDeck(cards:)` 在 `Finished Editing Deck` 后立即用 30 张最终 deckstring 覆盖暂态牌表并更新 `arenaDecks`；`isArenaRedraftAwaitingFinalDeck` 阻止 `DeckSelectionWatcher` 用只含可见行的编辑者 OCR 覆盖；暂态 35 张 = 上一份完整 30 张 + picks。另修 `handleRevealEntity` / `handleTagChange`：`CHANGE_ENTITY` 的显式 `CardID=` 优先于括号中滞后的旧 `cardId`（曾在 历战无面者→星辰的学生 + 亡语洗入后让牌库补全校验失败、实际牌库 12 显示约 9 张未知牌）。Firestone 参考：`ArenaDraftManagerService.currentDeck$$` 以实时 `DeckInfoFromMemory.DeckList` 为权威源，红选期间随 memory currentDeck 更新；日志版无内存读取，故以 `Decks.log Finished Editing Deck` 作为等价权威快照 | 用户反馈：锈烂蝰蛇交易后牌库识别不了；竞技场失败重选 5 张/弃 5 张期间识别错误；参考 Firestone 解法 |
+| M4.21.26 | v2.0.22 · 2026-12-18 | **Firestone 导航/交互第一轮**：`DashboardView` 改为顶栏一级导航（构筑/竞技场/酒馆战棋/对局记录/工具）+ 模式内二级 tab；Constructed 6 tab，Arena 5 tab。新增 `DashboardFirestonePages.swift`（tab 条、MetaDecksPage、MetaArchetypesPage、ArenaStatsOverviewCard、占位卡）和 `DashboardFirestoneRanking.swift`（RankingHistoryCard 简版 Canvas 折线；ArenaHighWinsCard wins≥10）。`OpponentArchetypeStore.shared` 的真实标准/狂野原型接入环境卡组/原型；点卡组开现有 DeckDetailView。新增 `DashboardView` 可指定初始 tab 的 init，SnapshotRenderer 渲染每个 tab 的预览。保留 Duels 排除。UI/UX 全清单并入 `docs/Firestone对齐开发文档-v0.2.md` 附篇（UX.0–UX.2）。自测 73/4599 过 | 用户：做全 UI/UX，参照 firestone_ui_gallery 一点点做全，指出未完成项；写 UI/UX 开发文件并入旧文档；不做对决 |
+| M4.21.25 | v2.0.22 · 2026-12-18 | **Firestone 紫金主题**：`Theme.Palette` 全面换到图库 CSS 的配色基准（bgTop #1E1024/bgBottom #0C0710、card #241629、stroke #3A2440/#55305A、accent #D9A441、text #EFE3EF/#A892AB/#7D6A82、gold #E8B552）；DashboardView 与 DeckDetailView 的蓝灰色硬编码改为同明度紫色（HSL hue→295°），`0x2F5BC9`→`0x6B2B78` 光晕、`0x62B8FF`→`0xD4B5F0` 蓝系点缀；`Palette` 全局引用同步，覆盖层 TrackerTheme 的深蓝面板不改。按钮/选中态/文字层级、职业色与绿红语义色保留。更新 docs/screenshots/rank_brackets/arena_runs/dashboard 预览（v2.0.22）。不涉及对决模式 | 用户：参考 firestone_ui_gallery 网页对齐 Firestone UI（优先构筑/竞技场，不做对决） |
+| M4.21.24 | v2.0.22 · 2026-12-18 | **UI 精简 step1（参照 firestone_ui_gallery）**：仅删除/隐藏非功能说明文字，不改任何识别/统计/筛选/按钮逻辑。处理范围：DashboardHeader 副标题；RankBracketCard 长 intro/outro/「标准/狂野胜率分开统计」/「由低到高」/未识别时的长引导；ArenaRunsCard 长说明；BattlegroundsScoreCard 长说明；PlaystyleProfileCard 副题；CollectionDecksCard、LearnedDecksCard、CardDatabaseCard 说明段；OverlayControlCard 六个开关的二级描述、按钮旁说明及底部 info 两段（保留权限/状态提示）。离屏 `--snapshot` 验证 rank_brackets 高度 1174→962、arena_runs 去掉顶部说明，功能自测 73/4599 全过。用户明确：不做对决模式 | 用户反馈：隐藏客户端不必要说明文字，UI 逐渐对齐 Firestone，优先构筑/竞技场；不考虑对决模式 |
+| M4.21.23 | v2.0.22 · 2026-12-18 | **识别置信度门 + 失败样本**：新增 `RankObservationGate`（requiredHits=2, minimumConfidence=.55, timeout=6s）；`AppModel.submitScreenRankObservation(ladder:position:stars:source:confidence:)` 统一接入选牌页 `DeckSelectionWatcher`、对局内 `RankMedalWatcher`（digit/league 置信度）、对局结束 `PostGameRankOCR`（0.80）三条线；同一「ladder|position|stars」键连续两帧才写入，低置信/键变/超时重置；已有值相同直接短路，避免单帧覆盖。新增 `OCRDiagnostics`：ladder_rank/ladder_ingame/arena_rating/battlegrounds_rating 失败时本机写 PNG+JSON 到 `~/Library/Application Support/Emberstone/ocr_diagnostics`，每种保留 8 份、20s 限一次，不上传，供自动回放/扩充样本。新增 gate 单测（73组/4599断言） | 用户确认希望自动做「扩充失败样本、增加置信度确认和多来源校验」 |
+| M4.21.22 | v2.0.22 · 2026-12-17 | **修复切到竞技场把标准段位改成青铜1**：对局结束后的 `RankMedalWatcher.pollPostGame` 按上一局 `snap.gameTypeRaw/mode`（standard）在 25 秒内持续扫屏幕中央；用户切到竞技场页后，`PostGameRankOCR` 的数字 fallback 在 `after_v2014.png` 上确实返回 `DIGIT 1 STARS 3 LEAGUE bronze`（来自「胜场1」+金色装饰），于是 `selectRankPosition(bronze1,ladder:.standard)` 覆盖了铂金4。修复：数字 fallback 之前要求中心 OCR 文本含「段位/排名/星数/升星/降星/晋级/晋升」上下文；竞技场页无这些文本 → 返回 nil。`parsePosition` 的「青铜/铂金+数字」文字识别路径若有真实段位变化仍可用。另把 `lobbyLines` 并入 `lobbyArenaMode`（v2.0.17）仍保留，避免普通选牌页扫描在竞技场页触发 | 用户反馈：切到竞技场之后天梯模式分数变成青铜（截图：标准·青铜1·3★） |
+| M4.21.21 | v2.0.22 · 2026-12-17 | **修复酒馆战棋→竞技场误分流**：实测 BG 页面 23:07 截图：`top` 裁剪 (x.25-.75,y.02-.16) 只识别到窗口标题「Hearthstone」，没有「酒馆战棋」；`lobby_old` 中央 .58H 里读到「酒馆战棋」，但没有「等级 1028」（x≈.74-.79 被 .75 裁掉）；`lobby_wide` (x.25-.85) 同时读到「酒馆战棋」「等级」「1028」。因此 `DeckSelectionWatcher` 将 `lobbyLines` 归一化文本加入 `lobbyArenaMode/lobbyBattlegroundsMode` 判定，`lobbyRect.width = 0.60W`（右到 .85W）。同一「你的等级」：lobbyBattlegroundsMode→battlegroundsRating，lobbyArenaMode→arenaRating；恢复 `AppModel` 加载 arenaRating 及竞技场页面写入（v2.0.16 曾误删导致竞技场实时分数不见了）。BG 卡片/竞技场卡片分别独立显示 | 用户反馈：竞技场实时分数不见了；随后：酒馆战棋分数又识别成了竞技场分数 |
+| M4.21.20 | v2.0.22 · 2026-12-17 | **客户端段位标题补实时星数**：`RankBracketCard.rankHeaderText` 在 `activeRankLadder.title · pos.title` 后，当 `currentRankStars` 存在且非传说时追加 ` · N★`（如 `标准 · 铂金 4 · 1★`），与记牌器徽章旁同源；传说不显示。`rankStarsByLadderV1` 已由 v2.0.15 的启动加载保护持久化 | 用户反馈：这个位置要记录星数（截图：记录胜率标题 `标准 · 铂金 4`） |
+| M4.21.19 | v2.0.22 · 2026-12-17 | **纠正 996 归属：酒馆战棋独立卡**：用户确认「你的等级 996」是酒馆战棋积分而不是竞技场等级。`DeckSelectionWatcher` 不再在 `lobbyArenaMode` 下调用 `applyScreenDetectedArenaRating`；启动时删除旧 `arenaRating` key（`ArenaRunsCard` 不再显示 996）。`battlegroundsRating` 仍由 `lobbyBattlegroundsMode` 写入并持久化。`DashboardHeader` 的 BG 徽章移除，改在右列加 `BattlegroundsScoreCard`（CardShell：icon crown + 「酒馆战棋」标题 + 「等级积分」尾标 + 54pt 图标块 +「酒馆战棋分数」大号数字 + 说明），和 Arena 的 CardShell 同风格但独立；无值时显示「等待识别」。记牌器不显示 Arena/BG 分数。`ArenaRunsCard` 的标题后竞技场等级不再被填充 | 用户反馈：酒馆战棋分数识别成了竞技模式；客户端也要单做类似竞技模式的框框 |
+| M4.21.18 | v2.0.22 · 2026-12-17 | **选牌页段位 OCR 专用裁剪**：实测 3024×1964 全屏截图上 0.70H 的大中央裁剪 Vision 漏掉数字5；改为 `x .35–.85, y .02–.50` 的 0.48H 裁剪后，`rankcrop_a/b/c/d` 均读出 `5`，`RankStarRecognizer` 得 `Optional(2)`（2 亮星，1 暗星），`leagueForLobby` 得 `platinum 0.78`。同一裁剪里另有 7 个 `2`（牌表法力/小数字，h≈.02），因此候选要求 `observation.boundingBox.height >= 0.04`（段位数字 h≈.06–.08）。`lobbyLadder` 由顶部标题「标准/狂野/经典/幻变」读取并写对应段位簿。大 0.70H 裁剪仅留给竞技场等级/战棋「你的等级」 | 用户反馈：客户端依旧识别不到；进入相关页面自动检索 |
+| M4.21.17 | v2.0.22 · 2026-12-17 | **酒馆战棋分数独立成第三种模式**：`AppModel.battlegroundsRating`（`@Published`，`UserDefaults` key `battlegroundsRating`，`applyScreenDetectedBattlegroundsRating` 要求 >0 且值变化才写）；`DeckSelectionWatcher.lobbyBattlegroundsMode` 由 OCR 标题/右栏包含「酒馆战棋」「战棋」「battleground」判断；同一个「你的等级 996」解析结果：`lobbyBattlegroundsMode → battlegroundsRating`，`lobbyArenaMode → arenaRating`，两者不再混。`BattlegroundsScoreCard`（`DashboardView` 右列）显示独立蓝色「酒馆战棋分数 996」；`DashboardHeader` 不显示 arena/BG 徽章；`ArenaRunsCard` 标题后仍是「竞技场等级」，记牌器不显示 arena/BG 分数。天梯模式 OCR 用 `lobbyLadder`（顶部「标准/狂野/经典/幻变」标题）选择各自段位簿并在不同时 `selectRankLadder`；所有值每次页面可见都重扫，`!=` 才改 | 用户反馈：额外单做酒馆战棋分数检索逻辑，和另外两个模式一致，软件要区分不同模式 |
+| M4.21.16 | v2.0.22 · 2026-12-17 | **对局内误判不覆盖选牌页段位**：实测 `after_v2015_final.png` 下底部徽章被 `RankMedalRecognizer.recognize` 判为 bronze5 (l=0.70)（同截图此前选牌页已识别 platinum5 + 2★；`rank_capture_debug.png` 则 platinum7 0.78），`rankPositions` 被覆盖为青铜、`rankStars` 清空。`RankMedalReader` 在校验置信度后，如果 `rankStarsByLadder[ladder] != nil` 且已有 position 就 return（不再 applyScreenDetectedRank）；选牌页的颜色分类仍可更新。保证刚读到的铂金5和实时星数不被金棕背景的小徽章误判盖掉 | 用户反馈：客户端依旧识别不到实时段位 |
+| M4.21.15 | v2.0.22 · 2026-12-17 | **竞技场等级仅来自竞技场页面**：`ArenaRatingTextParser` 仍从「你的等级」读数字；`DeckSelectionWatcher` 将 lobbyRect 高度 `.58H → .70H`（实战全屏 Arena 截图 Vision 只返回「你的等级」、没有 996，扩高后同时返回 996），并把写入包在 `lobbyArenaMode` 条件内，酒馆战棋页面的「你的等级」不再当竞技场等级；`AppModel` 启动时清除旧版本存的 0/无效 arenaRating，`applyScreenDetectedArenaRating` 要求 >0 | 用户反馈：竞技场分数识别成了酒馆战棋的分数 |
+| M4.21.14 | v2.0.22 · 2026-12-17 | **竞技场张数仍 28 的根因修复**：检查 `Decks.log`：`Finished Editing Deck` final code 30 张，`Arena.log` 弃牌后 `OnChoicesAndContents` 两次均 28 张（与 final 对比少 4、多 2），且无红选阶段的 `REDRAFTING`/`Finished Editing`（重启新会话 22:37 后仅剩 28 张列表）。先前 `applyArenaDraftSnapshot` 用 `state.cards` 28 覆盖了已采纳的 30。现在 active/redrafting 且 `redraftPicks` 为空时，若 `arenaDecks[state.deckID]` 有 30 张则以它为准；有 `redraftPicks` 时以 `lastArenaDeck`（30）为底 + picks=35。保存 30 张 `arenaDecks` 供重启后新日志仍保持 30。玩家截图显示覆盖层仍 28 → 修复后显示 30 | 用户反馈：检查是否选牌弃牌时已记录错误 |
+| M4.21.13 | v2.0.22 · 2026-12-17 | **选牌页完整段位实时识别**：`RankMedalRecognizer.leagueForLobby(image:digitBox:)` 放大徽章色块按 hue/sat/val 判联赛（截图样本返回 platinum 0.78，与 922-row 现有颜色规则相同）；`DeckSelectionWatcher` 的中央 2x OCR 对任一 1…10 数字调用 `RankStarRecognizer`（`Optional(1)`）和 `leagueForLobby`，取 league+tier+stars 构造 `RankPosition` 并 `selectRankPosition`（清旧星/旧段位），再 `applyScreenDetectedRankStars`。因此无需预先手动设置正确级数，也不再把标准铂金10误认后不更新。子菜单改一级 Section、客户端无星版徽章、记牌器实时 `1★`、主界面「竞技场战绩」标题后等级 996（v2.0.14）一并保留 | 用户反馈：客户端依旧识别不到实时段位（截图：铂金5 一颗亮星，界面停在铂金10） |
+| M4.21.12 | v2.0.22 · 2026-12-17 | **竞技场等级位置调整**：`arenaRating` 从 `DashboardHeader` 顶部状态栏移到 `ArenaRunsCard` 的「竞技场战绩」标题 trailing 中（`竞技场等级 996` 金色小徽章，紧跟标题后面）；「N 轮 · 按套牌 ID 推断」的轮数挪入卡片说明文案，不改变识别与持久化逻辑，仍不进入记牌器 | 用户反馈：竞技场等级应放在客户端「竞技场战绩」后面 |
+| M4.21.11 | v2.0.22 · 2026-12-17 | **排位星数 / 竞技场等级 / 手动菜单**：新增 `Resources/rank_emblems_starless`（50 张，去除烘死的 3 星并居中缩放 96×96），`RankEmblemArtwork.starlessURL` / `RankEmblemImageCache` 支持星数开关；客户端 `currentRankRow` 用无星版，记牌器用无星版 + `currentGameRankStars` 的 `★` 实时数字（`rankStarsByLadderV1` 持久化，按标准/狂野/经典/幻变分开）；`RankStarRecognizer`（OCR 的 5 号 bbox 上方 2.0–4.8 个数字高度内，按亮金色连通域、面积/长宽过滤后 0–3 颗）由 `DeckSelectionWatcher` 的 2x 中央 OCR 调用，只在非竞技场、已看到「开始」且数字等于当前段位级数时写入，防止误识别。`ArenaRatingTextParser` 从 OCR 行（「你的等级」「996」）解析 0–5 位等级，`ArenaRating` 持久化，v2.0.22 起改放在 `ArenaRunsCard`「竞技场战绩」标题后的 trailing 中显示，`OverlayViews` 不输出。`currentRankRow` 的 `Menu` 嵌套 `Menu` 改为 `Section` 一级列出 1–10 级，解决点击铂金后子菜单在手移动到具体级数前自动消失。新增 `RankStarRecognizer` 合成像素测试、竞技场等级文字解析测试 | 用户反馈：客户端段位不需三颗星、记牌器显示实时星数、竞技场显示 996 级但记牌器不显示；识别图中星位；手动点铂金后子菜单消失 |
+| M4.21.10 | v2.0.22 · 2026-12-17 | **竞技场重选同步 + 变形身份修复**：`ArenaLogParser.redraftPicks` 记录重选 5 张；`DecksLogUpdate.finishedEditingDeck` / `adoptEditedDeck(cards:)` 在 `Finished Editing Deck` 后立即用 30 张最终 deckstring 覆盖暂态牌表并更新 `arenaDecks`；`isArenaRedraftAwaitingFinalDeck` 阻止 `DeckSelectionWatcher` 用只含可见行的编辑者 OCR 覆盖；暂态 35 张 = 上一份完整 30 张 + picks。另修 `handleRevealEntity` / `handleTagChange`：`CHANGE_ENTITY` 的显式 `CardID=` 优先于括号中滞后的旧 `cardId`（曾在 历战无面者→星辰的学生 + 亡语洗入后让牌库补全校验失败、实际牌库 12 显示约 9 张未知牌）。Firestone 参考：`ArenaDraftManagerService.currentDeck$$` 以实时 `DeckInfoFromMemory.DeckList` 为权威源，红选期间随 memory currentDeck 更新；日志版无内存读取，故以 `Decks.log Finished Editing Deck` 作为等价权威快照 | 用户反馈：锈烂蝰蛇交易后牌库识别不了；竞技场失败重选 5 张/弃 5 张期间识别错误；参考 Firestone 解法 |
 | M4.21.9 | v2.0.11 · 2026-12-17 | **竞技场胜场底图去 0**：`arena_wins_wings.png` 原先带截图里烘死的白色 0；用边界扩散补齐中央金色盾牌底纹，彻底移除旧 0 / 黑描边。翅膀/失败方格布局与 `ArenaOutlinedNumber`（黑边白心）动态胜场数字不变 | 用户反馈：竞技场胜场图标抠图有问题，底图像有个 0 |
 | M4.21.8 | v2.0.10 · 2026-12-17 | **标准/狂野实时段位移位放大**：`TrackerTitleBar` 移除段位徽章/文字胶囊，`TrackerHeroHeader` 在「来自炉石」后新增同一位置的段位徽章（`RankEmblemView` 22pt→28pt，高度 28，保留 `pos.tinyTitle` 与记录分组 help）；与 `ArenaCompactScoreBadge` 的 hero 标题位置一致 | 用户反馈：标准狂野实时段位的位置也改为和竞技场战绩图标一致，图标改大一点 |
 | M4.21.7 | v2.0.9 · 2026-12-17 | **客户端竞技场战绩图标统一**：`ArenaRunsCard` 每条 `英雄（胜-负）` 后不再只放单张胜场翅膀图，改为与记牌器同一个 `ArenaCompactScoreBadge`（金色翅膀胜场数字 + 3 个失败方格；黑边白心数字、`ArenaLossPips`）；记牌器的实时位置与 0-0 新轮次修正保持不变 | 用户反馈：客户端竞技场战绩图标也修改和记牌器一致 |
@@ -110,7 +111,7 @@
 | 社区 meta / 换牌 / 卡牌统计（B 组） | ❌ | — | B13–B19 全部、F5 赛季/段位 API、opt-in 上传后端与隐私链路 |
 | 酒馆战棋 / 决斗 / 佣兵 / 乱斗 | ❌ | 模式识别；乱斗/战棋只识别 `GameType`，无专用解析 | C18（C18.0–C18.4 全部）、C20、B18 |
 
-#### 0.0.1 尚未实现的功能清单（截至 v2.0.21，按优先级）
+#### 0.0.1 尚未实现的功能清单（截至 v2.0.22，按优先级）
 
 > 口径：这里只列**尚未实现**或**只做了本地 MVP/部分子集**的功能；已实现细节见各章节与 §0.3。规模 S/M/L/XL 为相对工作量。
 
@@ -1151,7 +1152,7 @@ Firestone 的战棋能力远不止“解析英雄/对手”，应拆开；**战�
 
 > 并入说明（2026-12-17）：本附篇全文并入主文档，保留原《学习我的打法》专篇的独立编号（§0–§14）；本篇内的 `§N` 均指本附篇，不是上半篇的同名节。原文写于 v1.10.0 之后已落地 v1.11.0 A8 关键牌在线更新（手动）、v1.11.1 F1 事件级 `at`、v1.12.0 C21 逐回合回放 MVP。§3.2 的「无逐动作时间戳」因此部分收窄为「已有事件级 at；仍无动作目标、攻击/技能与决策时局面特征」，L0 仍需先补这些数据。
 >
-> **截至 v2.0.21 进度**：附篇各层**均未开工**——L0 动作流（P-A）、L1 画像二期、L2 习惯检索、L3 候选打分 MLP、L4 LLM 教练、S2 本机训练闭环、S3 服务器化、P-H/P-I 全部未开始；已存在可复用的只有 L1 的画像 MVP（D1，v1.9.0）、F1 事件级时间戳与 F3 选择记录。v1.18–v2.0 的功能（段位记录/屏幕识别、记录胜率卡片、竞技场单轮详情、对局回放独立窗口、卡牌详情统一）与本篇无关。
+> **截至 v2.0.22 进度**：附篇各层**均未开工**——L0 动作流（P-A）、L1 画像二期、L2 习惯检索、L3 候选打分 MLP、L4 LLM 教练、S2 本机训练闭环、S3 服务器化、P-H/P-I 全部未开始；已存在可复用的只有 L1 的画像 MVP（D1，v1.9.0）、F1 事件级时间戳与 F3 选择记录。v1.18–v2.0 的功能（段位记录/屏幕识别、记录胜率卡片、竞技场单轮详情、对局回放独立窗口、卡牌详情统一）与本篇无关。
 
 ## 0. 结论先说
 
@@ -2188,3 +2189,110 @@ Power.log ──► PowerLogParser ──► GameLogState（+ ActionEvent 追加
 - 新增编号建议：**D5 打法学习（L0–L3）**、**D6 教练/复盘（L4）**；在 v0.2 §5 与 §7 路线图中登记。
 - 社区数据（B 组）仍按 v0.2 §4 执行；本文不重复后端方案。个人习惯与社区基准必须**分开展示**。
 - **§14 的服务器化与 B 组后端共用骨架**（上传 API / 对象存储 / CDN / 定时任务），但**样本桶与社区统计桶必须隔离、权限分开、授权开关分开**；两者不可混用同一份数据。
+
+---
+
+# 附篇：UI / UX Firestone 对齐开发文档（v0.1，2026-12-18）
+
+> 参考来源：`/Users/wanghan/WorkBuddy/2026-12-18-12-50-05/firestone_ui_gallery/index.html`
+> （Firestone 官方 Wiki 截图图库：148 张、22 个模块）。
+> 硬约束：**先做构筑模式与竞技场模式**；**不做对决模式（Duels）相关的任何页面、入口或数据**；不编造 Firestone 数据（没有胜率/统计就明确为空）；保留现有识别、统计、持久化功能。
+> 本附篇并入 `docs/Firestone对齐开发文档-v0.2.md`，每轮实现后更新状态；尚未完成项必须显式列出，不把占位页算作完成。
+
+## UX.0 先分析：Firestone 的页面怎么交互
+
+### UX.0.1 全局壳（app window）
+
+从 Constructed / Arena 的 app window 截图可归纳：
+
+1. **左侧窄图标栏**：一级模块（My Decks、Arena、Battlegrounds、Collection、Replays、Profile 等）；图标选中带高亮，页面切换不弹新窗口。
+2. **内容顶部浅色金标题 + 横向 tab**：Constructed 为 `My Decks / Meta Decks / Meta Archetypes / Stats / Ranking / Deckbuilder`；Arena 为 `My Runs / My Stats / Class Tier List / Card Stats / High-win runs`。
+3. **筛选器贴近内容**：格式、职业、时间、分段、排序等是短 chip / 下拉 / 搜索框；选定后列表即时刷新。
+4. **列表 / 网格**：主体是紧凑行或卡组 tile（图标 + 名称 + 关键数字），没有大段说明；行 hover 提亮、整行或明确按钮可点击。
+5. **钻取**：点卡组 / 一轮 → 进入详情（牌表 + 对战统计 + 对局记录）；详情返回保持原筛选与滚动位置。
+6. **数据为空时不假装有数据**：显示短空态，或隐藏不适用的筛选；当前筛选结果计数（如 `N 套`）。
+7. **色彩**：深茄紫 #120b16 / #1d1220 / #241629；紫色描边 #3a2440；金 #e8b552；正文 #efe3ef / 次要 #a892ab。金色只用于选中、标题、主要数字、主操作。
+
+### UX.0.2 构筑模式各页交互
+
+| 页面 | Firestone 截图中的内容 | 交互 | 现有可复用数据 |
+| --- | --- | --- | --- |
+| My Decks | 卡组卡片网格；顶部 All formats / All ranks / All decks 过滤 | 选过滤、点击卡组进入卡组 recap；详情中卡牌 hover 高亮、synergy 提示 | `collectionDecks`、`learnedDecks`、`DeckDetailView`、`DeckWinStats` |
+| Meta Decks | 各职业强势卡组列表，带职业 / 胜率 / 场次 / 卡牌预览 | 模板/格式/时间筛选，点行看卡组详情 | `OpponentArchetypeStore.shared`（标准 90 / 狂野 90，但无胜率） |
+| Meta Archetypes | 原型族列表，每原型有代表卡表 | 点原型看所属卡组 | 同上（按职业聚合） |
+| Stats | 总场次、胜率、优势/劣势对局、回合数饼图 | 切换总体/分段，看胜率 breakdown | `RankBracketCard`、`PlaystyleProfileCard`、`DeckWinStats` |
+| Ranking | 段位/名次随时间的折线；按 season / format / rank 筛选 | 缩放/过滤，查看历史 | `MatchRecord.rankPosition`（旧记录可能为 nil） |
+| Deckbuilder | 卡组构建器：卡牌搜索、费用曲线、拖拽/点击加入、牌表计数 | 搜索、加入/移除、已有卡牌高亮、导入 | 目前仅 `ImportCard` + 现有卡库 |
+
+### UX.0.3 竞技场各页交互
+
+| 页面 | Firestone 截图中的内容 | 交互 | 现有可复用数据 |
+| --- | --- | --- | --- |
+| My Runs | 日期 / 套牌 / 职业 / 战绩 / 卡组评分列表 | 时间、职业筛选，点展开查看 run | `ArenaRunsCard` + `ArenaRunBuilder` |
+| My Stats | 职业、场次、平均胜场、胜率表 | 按时间筛选，点击列排序 | 仅能从 `model.history` 统计本机轮次（简版已做） |
+| Class Tier List | 职业 tier、pick/win rate、胜场分布 | 环境筛选、点击职业看详情 | 无环境数据，不能编造 |
+| Card Stats | 卡牌 pick/win rate 表格 | 搜索、职业筛选、列排序 | 无环境数据 |
+| High-win runs | 12 胜 / 高胜套牌列表 | 过滤、查看 draft | 可从本机 `runs` 筛选（尚未接线） |
+| run / draft 详情 | 牌表、每张牌的 pick、胜率、对局列表 | 返回、翻页 | `DeckDetailView(.arenaRun)` 已有 |
+
+### UX.0.4 其它非对决模块（后续）
+
+- In-game deck tracker / overlays：对局牌表、抽牌、历史、发现、对手牌表；已有 A 组。
+- Battlegrounds：Overlay、App window、BG window（统计、meta、composition）；目前仅分数卡片。
+- Collection：收集管理、搜索、缺卡/合成建议；暂无。
+- Achievements：成就追踪；暂无。
+- Mercenaries：佣兵战纪；暂无。
+- Profile：个人档案（好友/排名/统计）；暂无。
+- Replays：回放列表与回放器；已有 ReplaySessionsCard，交互对齐未做。
+- Streams / Twitch 扩展 / Tavern Brawl：联网与扩展，后续。
+- **Duels：明确不做，不建入口、不做占位页。**
+
+## UX.1 实施状态图例
+
+- `[x]` 已实现并验证
+- `[~]` 已有可交互版本，但与 Firestone 的布局/筛选/详情仍有差距
+- `[ ]` 尚未开始
+- `[!]` 数据未接入，不能伪造，保留短空态
+
+### 第一轮（v2.0.22）已落地
+
+- [x] **UX-N1 一级导航壳**：顶部 `构筑模式 / 竞技场 / 酒馆战棋 / 对局记录 / 工具` tab；选中金色下划线；不再把全部卡片纵向堆在一屏。
+- [x] **UX-C1 Constructed 子导航**：`我的套牌 / 环境卡组 / 环境原型 / 统计 / 排名 / 组牌`；所有 tab 都切到对应页或明确占位。
+- [x] **UX-A1 Arena 子导航**：`我的轮次 / 我的统计 / 职业强度 / 卡牌统计 / 高胜套牌`。
+- [~] **UX-C2 我的套牌**：复用 `CollectionDecksCard`（收藏卡组列表）+ `LearnedDecksCard`；仍是列表，不是 Firestone 的 deck tile 网格；无格式/分页过滤。
+- [x] **UX-C3 环境卡组**：`OpponentArchetypeStore.shared` 标准/狂野、职业筛选、搜索；卡片网格；点卡打开现有 `DeckDetailView`。
+- [x] **UX-C4 环境原型**：按职业聚合的标准/狂野原型列表；点原型的卡组打开详情。
+- [~] **UX-C5 统计**：复用 `RankBracketCard` + `PlaystyleProfileCard`；没有 Firestone 的胜率 breakdown / 饼图 / 分段过滤完整版。
+- [~] **UX-C6 排名**：已用 `MatchRecord.rankPosition` 画简版折线（标准/狂野、最近30天开关、最近5条、段位分）；尚无 season / 分段筛选与 hover 提示。
+- [~] **UX-C7 组牌**：当前是现有 `ImportCard`（导入卡组代码/文本）；无 Firestone 的卡牌搜索、拖拽编辑、费用曲线。
+- [~] **UX-A2 我的轮次**：复用 `ArenaRunsCard`；无日期/职业筛选，仍按最近轮次。
+- [~] **UX-A3 我的统计**：新 `ArenaStatsOverviewCard`：轮次/胜场/负场/平均胜场/最高胜场/胜率/竞技场等级；只统计本机历史。
+- [!] **UX-A4 职业强度**：未接入环境数据；显示“尚未接入”空态，未编造。
+- [!] **UX-A5 卡牌统计**：同上。
+- [~] **UX-A6 高胜套牌**：新增 `ArenaHighWinsCard`，过滤本机 `wins >= 10` 的 run 并可点击现有详情；无时间/职业过滤。
+- [~] **UX-B1 酒馆战棋**：仅 `BattlegroundsScoreCard`（实时分数）；无 Firestone BG 页面。
+- [~] **UX-H1 对局记录**：`HistoryCard` + `ReplaySessionsCard`；旧有筛选还在。
+- [~] **UX-T1 工具**：日志、牌表、卡牌库、悬浮窗设置卡片归组到工具页；未做面板内导航。
+- [x] **UX-D1 预览回归**：`SnapshotRenderer` 新增构造/竞技场每个 tab 的 960×700 离屏截图，提交前用 `--snapshot` 校验。
+
+### 接下来（按顺序）
+
+1. [ ] **UX-S1 二级筛选条**：把“格式 / 职业 / 排序 / 时间”做成 Firestone 的短控件条，驱动 My Decks / Meta / Runs；记录筛选状态、空态计数。
+2. [ ] **UX-C2b 我的套牌网格**：deck tile + 卡牌职业色带 + 胜率 badge；点击 tile 打开详情；搜索；保留列表为可选。
+3. [~] **UX-C6 排名页**：简版折线/空态已做；补 season / 分段筛选与 hover。
+4. [ ] **UX-C7 组牌器**：卡牌搜索、费用过滤、点卡加入、牌组计数、费用曲线、复制/导入；不改动已导入卡组。
+5. [ ] **UX-A3b Arena 统计**：按职业/日期筛选，平均胜场、轮次分布；和高胜 runs 共享过滤器。
+6. [~] **UX-A6 高胜 runs**：简版本机过滤与详情已做；补时间/职业筛选。
+7. [ ] [!] **UX-A4/A5 环境数据**：需新增可验证的竞技场环境数据源；未接入前持续占位，禁止伪造统计。
+8. [ ] **UX-B2/BG 页面**：将 Battlegrounds overlays / app window 拆为英雄、单位、meta 页面；数据源另行 spike。
+9. [ ] **UX-G1 其余模块**：Collection、Achievements、Mercenaries、Profile、Replays 对齐；Streams/Twitch/Tavern Brawl 后置。
+10. [ ] **UX-S2 交互细节**：键盘 tab、搜索防抖、hover 状态、详情返回保留滚动/筛选、空态、窄窗口最小宽度（860 起）验证。
+11. [ ] **UX-S3 移动/窗口自适应**：Firestone 截图的宽屏比例；我们最少在 860×620 检查无截断。
+12. [ ] **Duels：不做**（永久排除，不计入完成率）。
+
+## UX.2 每轮验收与回归
+
+- 新增/改 tab：`swift build --disable-sandbox`；`swift build --product EmberstoneSelfTest --disable-sandbox`；`script -q /dev/null .build/debug/EmberstoneSelfTest` 必须 73 组 / 4599 条断言通过（旧功能不回归）。
+- `--snapshot <dir>` 必须生成所有 `dashboard_constructed_*` / `dashboard_arena_*` / `dashboard_battlegrounds|history|tools` 预览；检查无裁切、无重叠、空态文案短。
+- 每次发布写：版本、实现条目、尚未做好（对应上面 checkbox）、测试数、zip SHA-256。
+- 任何数据驱动 UI 必须能回答“数据从哪里来”；没有数据则 `[!]` 空态，不展示编造数字。

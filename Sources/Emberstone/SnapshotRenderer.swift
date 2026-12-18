@@ -265,6 +265,29 @@ enum SnapshotRenderer {
             ),
         ])
         render(DashboardView(model: dashModel), size: CGSize(width: 960, height: 700), name: "dashboard_main", dir: dir)
+        // Firestone-style navigation: every top-level page and tab gets a reproducible preview
+        // so the interaction shell can be reviewed without operating the live window.
+        for tab in ConstructedTab.allCases {
+            render(
+                DashboardView(model: dashModel, initialConstructedTab: tab),
+                size: CGSize(width: 960, height: 700),
+                name: "dashboard_constructed_\(tab.rawValue)", dir: dir
+            )
+        }
+        for tab in ArenaTab.allCases {
+            render(
+                DashboardView(model: dashModel, initialSection: .arena, initialArenaTab: tab),
+                size: CGSize(width: 960, height: 700),
+                name: "dashboard_arena_\(tab.rawValue)", dir: dir
+            )
+        }
+        for section in [DashboardSection.battlegrounds, .history, .tools] {
+            render(
+                DashboardView(model: dashModel, initialSection: section),
+                size: CGSize(width: 960, height: 700),
+                name: "dashboard_\(section.rawValue)", dir: dir
+            )
+        }
         let planCard = OpponentPlanCard(model: dashModel)
         render(planCard, size: CGSize(width: 600, height: max(220, fittingHeight(planCard, width: 600))), name: "opponent_plan_card", dir: dir)
         // D2：段位分段卡片预览（当前段位 + 各段位胜率）
