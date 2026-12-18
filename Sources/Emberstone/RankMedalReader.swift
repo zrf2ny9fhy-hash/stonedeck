@@ -181,8 +181,8 @@ final class RankMedalWatcher {
         Task { @MainActor in
             defer { self.busy = false }
             guard let guess = await RankMedalCamera.captureAndRecognize() else { return }
-            // 置信度不够时不覆盖当前段位，等下一次重试
-            guard guess.digitConfidence >= 0.60, guess.leagueConfidence >= 0.60 else { return }
+            // 置信度不够时不覆盖当前段位，等下一次重试（0.55 与 RankObservationGate 的最低置信度一致）
+            guard guess.digitConfidence >= 0.55, guess.leagueConfidence >= 0.55 else { return }
             // 等待截图期间可能已经换局或用户手动设置了段位
             guard revision == model.pageRevision, model.snapshot?.gameCreatedToken == token, model.snapshot?.phase != .ended, token == self.currentToken, !model.isManualRankLockedForCurrentGame() else { return }
             guard let ladder = RankedLadder(mode: snap.mode) else { return }

@@ -124,10 +124,12 @@ public enum RankMedalRecognizer {
         guard width > 120, height > 120, rgba.count >= width * height * 4 else { return nil }
         let W = width, H = height
         // 1) 搜索区域：左下角（对局中的段位徽章固定在英雄头像右下角）
-        let rx0 = max(0, Int(Double(W) * (lobby ? 0.60 : 0.004)))
-        let rx1 = min(W - 1, Int(Double(W) * (lobby ? 0.78 : 0.075)))
-        let ry0 = max(0, Int(Double(H) * (lobby ? 0.18 : 0.82)))
-        let ry1 = min(H - 1, Int(Double(H) * (lobby ? 0.30 : 0.95)))
+        // 选牌页大厅：竖屏截图（848×1222）徽章在右上中部（x .60–.78 / y .18–.30），
+        // 16:9 窗口模式下右侧套牌栏更靠右、徽章也略高；放宽到 x .56–.88 / y .10–.36 同时覆盖两种布局。
+        let rx0 = max(0, Int(Double(W) * (lobby ? 0.56 : 0.004)))
+        let rx1 = min(W - 1, Int(Double(W) * (lobby ? 0.88 : 0.075)))
+        let ry0 = max(0, Int(Double(H) * (lobby ? 0.10 : 0.82)))
+        let ry1 = min(H - 1, Int(Double(H) * (lobby ? 0.36 : 0.95)))
         guard rx1 > rx0 + 4, ry1 > ry0 + 4 else { return nil }
         let rw = rx1 - rx0 + 1, rh = ry1 - ry0 + 1
 
@@ -173,9 +175,9 @@ public enum RankMedalRecognizer {
         }
         guard !comps.isEmpty else { return nil }
 
-        // 3) 过滤出数字字形（字高约为窗口高度的 1.2%–2.8%）
-        let minH = Double(H) * (lobby ? 0.019 : 0.0115)
-        let maxH = Double(H) * (lobby ? 0.034 : 0.0300)
+        // 3) 过滤出数字字形（字高约为窗口高度的 1.2%–4.0%；窗口模式的大厅徽章比竖屏截图略小）
+        let minH = Double(H) * (lobby ? 0.013 : 0.0115)
+        let maxH = Double(H) * (lobby ? 0.040 : 0.0300)
         var glyphComps: [Comp] = []
         for c in comps {
             let bw = c.maxX - c.minX + 1, bh = c.maxY - c.minY + 1
@@ -198,11 +200,20 @@ public enum RankMedalRecognizer {
         }
         var candidates: [Candidate] = []
         for c in glyphComps.prefix(12) {
-            if let r = matchArtwork(c, rgba: rgba, width: W, height: H, x: rx0, y: ry0)
-                ?? classifyComponent(c, white: white, rw: rw) {
-                if r.digit >= 1 && r.digit <= 9 {
-                    candidates.append(Candidate(comps: [c], number: r.digit, score: r.score, margin: r.margin, bbox: c))
+            // 两套模板各有失真：内置徽章图（artwork）对真实衬线字更稳，系统字体模板对圆体字形更稳。
+            // 同时计算两者并取置信度更高者，避免放宽 artwork 阈值后把圆体「1」优先匹配成 artwork 的「4」。
+            let art = matchArtwork(c, rgba: rgba, width: W, height: H, x: rx0, y: ry0)
+            let font = classifyComponent(c, white: white, rw: rw)
+            let r: DigitScore? = {
+                switch (art, font) {
+                case let (a?, f?): return a.score >= f.score ? a : f
+                case let (a?, nil): return a
+                case let (nil, f?): return f
+                case (nil, nil): return nil
                 }
+            }()
+            if let r, (1...9).contains(r.digit) {
+                candidates.append(Candidate(comps: [c], number: r.digit, score: r.score, margin: r.margin, bbox: c))
             }
         }
         var paired = [Comp]()
@@ -250,7 +261,9 @@ public enum RankMedalRecognizer {
             return a.bbox.area > b.bbox.area
         }
         guard let best = candidates.first else { return nil }
-        guard best.score >= 0.60, best.margin >= 0.03 else { return nil }
+        // 单字候选的边距在 bestDigit / matchArtwork 内已分别要求 >=0.03 / 0.075；
+        // 这里的 0.015 主要放行双位「10」——配对时 min(1, 0) 会取衬线「1」的较小边距（实测 0.019～0.043）。
+        guard best.score >= 0.58, best.margin >= 0.015 else { return nil }
 
         // 5) 联赛颜色：取数字框左右翼片主色（避开上方英雄原画）
         let lh = best.bbox.maxY - best.bbox.minY + 1
@@ -361,7 +374,10 @@ public enum RankMedalRecognizer {
         }
         let order = scores.indices.sorted { scores[$0] > scores[$1] }
         let top = order[0], gap = scores[top] - scores[order[1]]
-        guard scores[top] >= 0.68, gap >= 0.075 else { return nil }
+        // 真实对局左下角徽章数字较小（数字高约 30px），窄字形「1」的两侧采样区会混入徽章金属背景，
+        // 与内置模板的相关度只有约 0.63（top-1 领先约 0.13 仍然明确）。阈值从 0.68 放宽到 0.58，
+        // 仍然要求 top-1 明显领先第二名（gap >= 0.075）避免相邻数字混淆。
+        guard scores[top] >= 0.58, gap >= 0.075 else { return nil }
         return DigitScore(digit: top + 1, score: scores[top], margin: gap)
     }
 
@@ -527,28 +543,23 @@ public enum RankMedalRecognizer {
     }
 
     static func bestDigit(for norm: [Bool]) -> DigitScore? {
-        guard templates.count == 10 else { return nil }
-        var scored: [(Int, Double)] = []
+        guard templates.count == 10, serifTemplates.count == 10 else { return nil }
+        // 无衬线（Arial 粗体）与衬线（Cochin-Bold，接近炉石数字字体）两套字体模板同时评分，
+        // 每个数字取两套里的最高分。真实徽章数字是衬线字；圆体字形也出现过 Arial 模板把 3 判成 8、
+        // 而衬线模板能正确分开的情况，合并后两类字形都更稳。
+        var best: [(Int, Double)] = []
         for d in 0...9 {
             let raw = rawIoU(norm, templates[d])
             let dilated = iou(norm, templates[d])
-            scored.append((d, raw * 0.7 + dilated * 0.3))
-        }
-        // 小徽章为衬线字。常规模板模糊时，要求独立字库给出明显领先的结果。
-        scored.sort { $0.1 > $1.1 }
-        if scored[0].1 < 0.60 || scored[0].1 - scored[1].1 < 0.03 {
-            var alt: [(Int, Double)] = []
-            for (d, mask) in serifTemplates.enumerated() {
-                guard let mask else { continue }
-                alt.append((d, rawIoU(norm, mask) * 0.7 + iou(norm, mask) * 0.3))
+            var score = raw * 0.7 + dilated * 0.3
+            if let mask = serifTemplates[d] {
+                score = max(score, rawIoU(norm, mask) * 0.7 + iou(norm, mask) * 0.3)
             }
-            alt.sort { $0.1 > $1.1 }
-            if alt.count == 10, alt[0].1 >= 0.60, alt[0].1 - alt[1].1 >= 0.08 {
-                scored = alt
-            }
+            best.append((d, score))
         }
-        guard scored.count >= 2 else { return nil }
-        return DigitScore(digit: scored[0].0, score: scored[0].1, margin: scored[0].1 - scored[1].1)
+        best.sort { $0.1 > $1.1 }
+        guard best.count >= 2 else { return nil }
+        return DigitScore(digit: best[0].0, score: best[0].1, margin: best[0].1 - best[1].1)
     }
 
     // MARK: - League classification
@@ -560,11 +571,14 @@ public enum RankMedalRecognizer {
 
     private static func classifyLeague(hue: Double, sat: Double, val: Double) -> (RankLeague, Double) {
         if hueln(hue, 235, 326) && sat >= 0.13 { return (.diamond, 0.80) }
+        // 游戏内新版钻石徽章是青蓝/天蓝金属（实测 05:42 钻石 10 数字两侧翼片 hue≈206 / sat≈0.50 / val≈0.52），
+        // 偏青而非蓝紫；低饱和的青灰仍归白银（见下方 silver 分支）。
+        if hueln(hue, 178, 250) && sat >= 0.32 { return (.diamond, 0.80) }
         if (hue < 14 || hue > 335) && sat >= 0.25 { return (.legend, 0.75) }
         if sat >= 0.36, hueln(hue, 40, 64) { return (.gold, 0.75) }
         if sat >= 0.30, hueln(hue, 8, 42) { return (.bronze, 0.70) }
         if hueln(hue, 180, 245), sat < 0.32 { return (.silver, 0.65) }
-        // 暖白 / 低饱和金属：铂金（对局里铂金徽章是暖银白色翼片）
+        // 暖白 / 低饱和金属：铂金（对局里铂金徽章是暖银白色翼片，实测 hue≈39 / sat≈0.21 / val≈0.52）
         if hueln(hue, 20, 78), sat < 0.40 { return (.platinum, 0.78) }
         return (.platinum, 0.45)
     }

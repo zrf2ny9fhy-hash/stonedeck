@@ -234,3 +234,15 @@ Power.log / Decks.log / Arena.log → 解析器 → GameSnapshot → 牌表补�
 | 全局效果面板 | 用户要求先改回之前的版本 | `EffectsPanelView.swift`、`WindowControllers.swift`、`SnapshotRenderer.swift` 与 `docs/screenshots/global_effects.png` 回退到 v2.2.4（列表式面板、旧窗口尺寸逻辑），§8.8 标注已回退 |
 
 验证：`swift build` 通过；自测 80/80 组、4,827 条断言通过（新增装饰噪点/仅装饰返回 nil 用例）；快照 `overlay_deck_inserted.png` 显示「牌库中 (5)」且传送门带「生成」角标；`global_effects.png` 恢复 300×380 旧版列表布局。
+
+### 8.10 v2.2.7：段位识别修复与标题格复制 ID
+
+| 问题 | 原因 | 修正 |
+| --- | --- | --- |
+| 对局内段位识别失败（真实窗口截图数字「1」） | `matchArtwork` 阈值 0.68，而真实左下角徽章窄字形「1」与内置模板相关度 0.636（top-1 仍领先 0.135）被拒；回退的字体模板只有 0.504/0.583，低于 0.60 | artwork 阈值 0.68→0.58、gap 仍 ≥0.075；`recognize` 对每个字形同时算 `matchArtwork` 与 `classifyComponent` 取分数更高者（圆体「1」不会被 artwork 的「4」抢走） |
+| 实际钻石 10 被显示成铂金 10 | 真实钻石徽章数字两侧翼片是青蓝金属（hue 206.25 / sat 0.497 / val 0.518），旧 `classifyLeague` 只有 hue 235–326 的蓝紫才判钻石，其余落空回退 platinum 0.45；选牌页 OCR 回退在颜色低置信时沿用旧联赛（铂金）+ OCR 的 10 写成 `platinum:10` | 新增 `hue 178–250 && sat ≥0.32 → diamond 0.80`（低饱和青灰仍归 silver）；真实徽章合成窗口复测得 `diamond:10`（digit 0.662 / league 0.80） |
+| 双位「10」与字体模板 | 配对边距取 `min(1, 0)`，衬线「1」边距仅 0.019～0.043 被 0.03 门槛拒；字体模板仅无衬线 Arial 粗体 | 最终边距门槛 0.03→0.015（单字仍在 `bestDigit` / `matchArtwork` 内要求 0.03 / 0.075）；`bestDigit` 合并无衬线与 Cochin-Bold 衬线两套模板逐数字取最高分 |
+| 选牌页大厅读不到段位（ladder_rank 未形成候选） | 16:9 窗口模式下右侧套牌栏徽章位置/字号与竖屏样本不同 | `recognizeLobby` 搜索区 x 0.60–0.78 / y 0.18–0.30 → x 0.56–0.88 / y 0.10–0.36，字高 1.9%–3.4% → 1.3%–4.0%；`RankMedalWatcher` / `DeckSelectionWatcher` 门槛 0.60→0.55 |
+| 标题格复制按钮复制的是卡组代码 | 按钮固定调用 `copyDeckstring()` | 新增 `titleCopyText` / `copyTitleIdentity()`：我方复制 `player?.trackerIdentity ?? storedLocalIdentity`，对手复制 `player?.trackerIdentity`；提示与对勾状态改为「复制我方 ID / 复制对手 ID」（未识别时不写入） |
+
+验证：`swift build` 通过；自测 80/80 组、4,830 条断言通过（合成铂金 1–10 全覆盖、新增钻石 5/10 青蓝分类回归）；真实对局窗口截图复测 `platinum:1`（0.636/0.78）、`platinum:2`（0.752/0.78），真实钻石 10 徽章像素复测 `diamond:10`（0.662/0.80），大厅搜索区合成图 `diamond:10`。私人截图不入库。

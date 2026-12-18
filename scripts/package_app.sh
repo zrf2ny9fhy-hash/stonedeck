@@ -8,7 +8,7 @@ cd "$ROOT"
 
 PRODUCT_NAME="stonedeck"
 APP_NAME="stonedeck"
-VERSION="2.2.6"
+VERSION="2.2.7"
 mkdir -p dist
 BUILD_FLAGS=(--disable-sandbox)
 

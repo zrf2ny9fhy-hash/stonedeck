@@ -346,8 +346,8 @@ enum CoreChecks {
         expect(ArenaRatingTextParser.extract(from: ["等级 966/1000"]) == nil)
         expect(ArenaRatingTextParser.extract(from: ["等级 12 34"]) == nil)
         expect(ArenaRatingTextParser.extract(from: ["评分：６，１２３"]) == 6123)
-        // 用随包无星徽章合成缩放后的窗口，验证整条检测路径。
-        for tier in 1...9 {
+        // 用随包无星徽章合成缩放后的窗口，验证整条检测路径（含双位 10）。
+        for tier in 1...10 {
             let position = RankPosition(league: .platinum, tier: tier)
             guard let url = RankEmblemArtwork.starlessURL(for: position),
                   let src = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -360,6 +360,22 @@ enum CoreChecks {
             ctx.draw(badge, in: CGRect(x: 0, y: 110, width: 160, height: 160))
             let read = ctx.makeImage().flatMap { RankMedalRecognizer.recognize(image: $0) }
             expect(read?.position == position, "徽章 \(tier) 实际 \(String(describing: read))")
+        }
+        // 游戏内新版钻石徽章是青蓝/天蓝金属（真实截图数字两侧翼片 hue≈206 / sat≈0.50）：
+        // 必须判成钻石，不能被归到白银或铂金。这里用随包钻石徽章合成窗口回归 5 级与双位 10 级。
+        for tier in [5, 10] {
+            let position = RankPosition(league: .diamond, tier: tier)
+            guard let url = RankEmblemArtwork.starlessURL(for: position),
+                  let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let badge = CGImageSourceCreateImageAtIndex(src, 0, nil),
+                  let ctx = CGContext(data: nil, width: 2400, height: 1500, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+                fail("内置钻石徽章加载失败"); return
+            }
+            ctx.draw(badge, in: CGRect(x: 0, y: 110, width: 160, height: 160))
+            let read = ctx.makeImage().flatMap { RankMedalRecognizer.recognize(image: $0) }
+            expect(read?.position == position, "钻石徽章 \(tier) 实际 \(String(describing: read))")
         }
         if let path = ProcessInfo.processInfo.environment["STONEDECK_LOBBY_IMAGE"] {
             guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),

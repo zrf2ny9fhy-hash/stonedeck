@@ -186,7 +186,7 @@ final class DeckSelectionWatcher {
                 // 0.70H 的中央大裁剪用于读竞技场等级，太大会让段位数字 OCR 漏识别。
                 let rankRect = CGRect(x: W * 0.35, y: H * 0.02, width: W * 0.50, height: H * 0.48)
                 if let badge = RankMedalRecognizer.recognizeLobby(image: image),
-                   badge.digitConfidence >= 0.60, badge.leagueConfidence >= 0.60, let stars = badge.stars {
+                   badge.digitConfidence >= 0.55, badge.leagueConfidence >= 0.55, let stars = badge.stars {
                     model.submitScreenRankObservation(
                         ladder: lobbyLadder, position: RankPosition(league: badge.league, tier: badge.number),
                         stars: stars, source: .lobby, confidence: min(badge.digitConfidence, badge.leagueConfidence)

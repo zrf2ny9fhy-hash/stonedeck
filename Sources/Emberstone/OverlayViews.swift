@@ -444,7 +444,7 @@ struct TrackerTitleBar: View {
     let side: TrackerSide
     @State private var clockOpen = false
     @State private var hoveredControl: String?
-    @State private var copiedDeck = false
+    @State private var copiedTitle = false
 
     private var compact: Bool { model.compactPanels.contains(side.key) }
 
@@ -513,19 +513,37 @@ struct TrackerTitleBar: View {
         return lines.joined(separator: "\n")
     }
 
-    /// 复制当前卡组代码（与卡组详情页同一导出器）。
-    private func copyDeckstring() {
-        let deck: Deck? = {
-            if let preview = model.previewDeck { return preview }
-            if let last = model.decks.first(where: { $0.name == model.deckTitle }) { return last }
-            return model.decks.first
+    /// 标题格右端复制按钮要复制的身份：双方都复制识别到的 BattleTag（其次账号 ID），不是卡组代码。
+    /// 我方在没有快照的选牌预览阶段沿用上次识别的我方身份；对手只取当前快照。
+    private var titleCopyText: String? {
+        let identity: String? = {
+            if side == .local {
+                return player?.trackerIdentity ?? model.storedLocalIdentity
+            }
+            return player?.trackerIdentity
         }()
-        guard let deck, let code = DecklistExporter.deckstring(for: deck), !code.isEmpty else { return }
+        guard let identity else { return nil }
+        let trimmed = identity.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private var copyButtonHelp: String {
+        if copiedTitle {
+            return side == .opponent ? "已复制对手 ID" : "已复制我方 ID"
+        }
+        if titleCopyText == nil {
+            return side == .opponent ? "尚未识别到对手 ID" : "尚未识别到我方 ID"
+        }
+        return side == .opponent ? "复制对手 ID" : "复制我方 ID"
+    }
+
+    private func copyTitleIdentity() {
+        guard let text = titleCopyText else { return }
         let pb = NSPasteboard.general
         pb.clearContents()
-        pb.setString(code, forType: .string)
-        copiedDeck = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { copiedDeck = false }
+        pb.setString(text, forType: .string)
+        copiedTitle = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { copiedTitle = false }
     }
 
     /// 只有真正在对局中（换牌 / 进行中）才显示标题行 + 信息行；
@@ -653,15 +671,16 @@ struct TrackerTitleBar: View {
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .help(deckNameHelp)
-            Button { copyDeckstring() } label: {
-                Image(systemName: copiedDeck ? "checkmark" : "doc.on.doc")
+            Button { copyTitleIdentity() } label: {
+                Image(systemName: copiedTitle ? "checkmark" : "doc.on.doc")
                     .font(.system(size: 13, weight: .regular))
-                    .foregroundStyle(copiedDeck ? TrackerTheme.winGreen : TrackerTheme.color1)
+                    .foregroundStyle(copiedTitle ? TrackerTheme.winGreen : TrackerTheme.color1)
                     .frame(width: 22, height: 26)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(copiedDeck ? "已复制卡组代码" : "复制当前卡组代码")
+            .help(copyButtonHelp)
+            .accessibilityLabel(copyButtonHelp)
         }
         .padding(.leading, 4)
         .padding(.trailing, 11)
