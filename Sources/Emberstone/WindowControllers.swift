@@ -349,7 +349,7 @@ final class OverlayWindowController {
         p.isReleasedWhenClosed = false
         p.isRestorable = false
         p.ignoresMouseEvents = false
-        p.minSize = NSSize(width: 200, height: 240)
+        p.minSize = NSSize(width: GlobalEffectsPanelMetrics.minWidth, height: GlobalEffectsPanelMetrics.minHeight)
         let container = PanelContentView(hostingView: host, resizeHandle: handle)
         container.frame = NSRect(origin: .zero, size: rect.size)
         p.contentView = container
@@ -794,10 +794,12 @@ final class GlobalEffectsPanelController {
     /// 展开状态下的面板高度；最小化只改窗口高度，不丢失用户拖出来的尺寸。
     private var expandedHeight: CGFloat = 0
     private var isMinimized = false
+    /// 用户是否手动拖过面板高度：未拖过时按 Firestone grouped-counters 内容自适应高度。
+    private var userSized: Bool = UserDefaults.standard.bool(forKey: "globalEffectsPanelUserSized")
 
     init(model: AppModel) {
         self.model = model
-        let initialSize = Self.initialPanelSize()
+        let initialSize = Self.initialPanelSize(model: model)
         self.expandedHeight = initialSize.height
         let host = NSHostingView(rootView: GlobalEffectsPanelView(model: model))
         host.frame = NSRect(origin: .zero, size: initialSize)
@@ -835,6 +837,8 @@ final class GlobalEffectsPanelController {
         self.panel = p
         handle.onUserResizeEnd = { [weak self] in
             guard let self else { return }
+            self.userSized = true
+            UserDefaults.standard.set(true, forKey: "globalEffectsPanelUserSized")
             self.ensureOnScreen()
             self.saveGeometry()
         }
@@ -862,7 +866,11 @@ final class GlobalEffectsPanelController {
             .store(in: &cancellables)
         model.$snapshot
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.refreshVisibility() }
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.fitHeightToContent(animated: false)
+                self.refreshVisibility()
+            }
             .store(in: &cancellables)
         model.$showingDeckPreview
             .receive(on: RunLoop.main)
@@ -932,7 +940,7 @@ final class GlobalEffectsPanelController {
                 expandedHeight = panel.frame.height
             }
             isMinimized = true
-            panel.minSize = NSSize(width: 200, height: GlobalEffectsPanelMetrics.collapsedHeight)
+            panel.minSize = NSSize(width: GlobalEffectsPanelMetrics.minWidth, height: GlobalEffectsPanelMetrics.collapsedHeight)
             resizeHandle.isHidden = true
             var frame = panel.frame
             frame.origin.y = top - GlobalEffectsPanelMetrics.collapsedHeight
@@ -940,9 +948,10 @@ final class GlobalEffectsPanelController {
             panel.setFrame(frame, display: true, animate: animated)
         } else {
             isMinimized = false
-            panel.minSize = NSSize(width: 200, height: 240)
+            panel.minSize = NSSize(width: GlobalEffectsPanelMetrics.minWidth, height: GlobalEffectsPanelMetrics.minHeight)
             resizeHandle.isHidden = false
-            let height = max(240, expandedHeight)
+            let height = userSized ? max(GlobalEffectsPanelMetrics.minHeight, expandedHeight) : fittedHeight()
+            expandedHeight = height
             var frame = panel.frame
             frame.origin.y = top - height
             frame.size = NSSize(width: width, height: height)
@@ -975,17 +984,48 @@ final class GlobalEffectsPanelController {
 
     // MARK: - Position
 
-    private static func initialPanelSize() -> NSSize {
+    private static func initialPanelSize(model: AppModel) -> NSSize {
         let defaults = UserDefaults.standard
+        let userSized = defaults.bool(forKey: "globalEffectsPanelUserSized")
         var w = defaults.double(forKey: "globalEffectsPanelWidth")
-        var h = defaults.double(forKey: "globalEffectsPanelHeight")
         if w <= 0 { w = GlobalEffectsPanelMetrics.width }
-        if h <= 0 { h = GlobalEffectsPanelMetrics.height }
         let vf = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        w = min(max(w, 200), vf.width)
-        h = min(max(h, 240), vf.height)
+        w = min(max(w, GlobalEffectsPanelMetrics.minWidth), vf.width)
+        let h: Double
+        if userSized {
+            var saved = defaults.double(forKey: "globalEffectsPanelHeight")
+            if saved <= 0 { saved = Double(GlobalEffectsPanelMetrics.height) }
+            h = min(max(saved, Double(GlobalEffectsPanelMetrics.minHeight)), Double(vf.height))
+        } else {
+            let counters = GlobalEffectsCounterBuilder.build(snapshot: model.snapshot)
+            let natural = GlobalEffectsPanelMetrics.naturalHeight(for: counters)
+            h = Double(min(max(natural, GlobalEffectsPanelMetrics.minHeight), vf.height))
+        }
         return NSSize(width: w, height: h)
+    }
+
+    /// 未手动拖过高度时，按当前计数器行数算出紧凑面板高度（Firestone grouped-counters 高度随内容）。
+    private func fittedHeight() -> CGFloat {
+        let counters = GlobalEffectsCounterBuilder.build(snapshot: model.snapshot)
+        let natural = GlobalEffectsPanelMetrics.naturalHeight(for: counters)
+        let maxHeight = max(GlobalEffectsPanelMetrics.minHeight, visibleFrame.height - 80)
+        return min(max(natural, GlobalEffectsPanelMetrics.minHeight), maxHeight)
+    }
+
+    /// 快照更新（新增/减少全局效果）后同步窗口高度，保持顶边不动。
+    private func fitHeightToContent(animated: Bool) {
+        guard !userSized, !isMinimized, !model.globalEffectsPanelMinimized else { return }
+        let height = fittedHeight()
+        expandedHeight = height
+        let top = panel.frame.maxY
+        guard abs(panel.frame.height - height) > 0.5 else { return }
+        var frame = panel.frame
+        frame.origin.y = top - height
+        frame.size.height = height
+        panel.setFrame(frame, display: true, animate: animated)
+        ensureOnScreen()
+        saveGeometry()
     }
 
     private var visibleFrame: NSRect {
@@ -1011,8 +1051,8 @@ final class GlobalEffectsPanelController {
     private func ensureOnScreen() {
         let vf = visibleFrame
         var frame = panel.frame
-        frame.size.width = max(200, min(frame.size.width, vf.width))
-        let minHeight = isMinimized ? GlobalEffectsPanelMetrics.collapsedHeight : 240
+        frame.size.width = max(GlobalEffectsPanelMetrics.minWidth, min(frame.size.width, vf.width))
+        let minHeight = isMinimized ? GlobalEffectsPanelMetrics.collapsedHeight : GlobalEffectsPanelMetrics.minHeight
         frame.size.height = max(minHeight, min(frame.size.height, vf.height))
         let anyVisible = NSScreen.screens.contains { $0.visibleFrame.intersects(frame) }
         if !anyVisible {
@@ -1035,7 +1075,7 @@ final class GlobalEffectsPanelController {
         defaults.set(frame.origin.x, forKey: "globalEffectsPanelX")
         defaults.set(frame.size.width, forKey: "globalEffectsPanelWidth")
         if isMinimized {
-            // 最小化时不把 28pt 标题栏高度当成展开高度保存。
+            // 最小化时不把 30pt 标题栏高度当成展开高度保存。
             // Y 也按展开后的 frame 保存，保证下次启动时顶部位置不变。
             defaults.set(frame.maxY - expandedHeight, forKey: "globalEffectsPanelY")
             defaults.set(expandedHeight, forKey: "globalEffectsPanelHeight")

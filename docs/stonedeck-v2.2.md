@@ -202,3 +202,22 @@ Power.log / Decks.log / Arena.log → 解析器 → GameSnapshot → 牌表补�
 | 胜率消失 | 旧版最小化写入了 `compactPanels` 导致局内隐藏「套牌胜率」；记录模式停在狂野导致标准卡组客户端胜率为空 | 启动清理 `compactPanelsV1`；新天梯开局时自动把标准/狂野记录模式同步为本局模式 |
 
 验证：自测 80/80 组、4,825 条断言通过；快照确认：标题/信息行单线均匀、结束/待机只留控制栏、换牌阶段仍显示两行、最小化小图标 80×80 正常渲染。
+
+### 8.8 v2.2.5 全局效果面板照搬 Firestone grouped-counters
+
+依据：用户提供的 UI 图库 `In_game_deck_tracker_and_overlays/011_e32f2946.png`（「You can also decide to regroup all counters into a single compact widget」）与 Firestone 仓库固定提交 `0a30f06` 的 `libs/app/view/src/lib/counters/` 源码（`grouped-counters.component.scss`、`grouped-counters-side.component.scss`、`grouped-counters-element.component.scss`、`grouped-counters.component.ts`）。
+
+| 部位 | Firestone 源码 / 截图 | 本地实现 |
+| --- | --- | --- |
+| 面板 | `.grouped-counters { min-width:220px; color:var(--color-2); background:var(--color-7); border-radius:10px }` | `GlobalEffectsPanelView`：`#07081f` 底、圆角 10、最小宽 220（默认 300）、无描边/无渐变 |
+| 标题栏 | `.header { height:30px; margin-bottom:5px; justify-content:center }`；右侧 `.minimize-container` 正方形、hover `background:var(--color-2)` 且图标变 `--color-7`；折叠时箭头 `rotate(180deg)` | 30pt 高居中「全局效果」（15pt `#767faf`）+ 右侧 30×30 折叠按钮（`chevron.down`，hover 反色，折叠旋转 180°，底部留 5pt 间隔） |
+| 两列布局 | `.content { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }` | `HStack(alignment:.top, spacing:10)` 左右等宽两列 |
+| 侧栏标题 | `.grouped-counters-side .header { height:25px; margin-bottom:5px }`；`.player .header { color:#61ff47 }`、`.opponent .header { color:#ff4747 }` | 「我方」绿 / 「对手」红，15pt medium，高 25pt + 下间距 5pt |
+| 计数器行 | `.grouped-counters-element { height:100%; border-radius:10px; padding-right:5px; background:#2c891d69(player)/#ff474769(opponent); color:white }`，`.counters { gap:5px; padding-bottom:6px }`，玩家侧 `padding-left:6` / 对手侧 `padding-right:6` | 行高 40pt、圆角 10、半透明绿/红底、右内边距 5、行距 5、底内边距 6、外侧 6pt 缩进；`.value` 白色 14pt semibold 居中 |
+| 图标 | `.icon { aspect-ratio:1; margin-right:10px }`，`img { clip-path: circle(28% at 50% 50%); transform: scale(1.5) }` | 40×40 圆形卡图（`CardArtThumb` 居中裁圆）+ 10pt 间距；离线/未缓存时圆形深底 + 类别图标；加载卡图后右下角 14pt 类别徽标（本地面板类别多于 Firestone 计数器） |
+| 数据映射 | 原版计数器只有 `icon + value`，按 player/opponent 两列 | `GlobalEffectsCounterBuilder` 把对战开始、光环/持续、撕牌、爆牌、疲劳、复制、牌库洗入按归属侧摊平成行；数值列显示卡名 /「疲劳 N」/「洗入 +N」等短文本；完整类别、目标、说明与来源在悬停提示 |
+| 窗口高度 | 组件高度随内容（视频/截图为约 220×160 级别紧凑面板） | `GlobalEffectsPanelMetrics.naturalHeight(for:)` = 标题 30 + 5 + 侧栏标题 25 + 5 + 行列表 + 6，控制器未手动拖拽时自动贴合并保持顶边不动；手动拖过后记住用户高度（`globalEffectsPanelUserSized`）；最小高度 90，折叠高 30 |
+| 快捷关闭 | grouped-counters 只有折叠箭头，无关闭 × | 移除面板内 ×，保留折叠箭头；隐藏/显示仍由主界面开关与菜单栏项控制 |
+| 空态 | Firestone 无计数器时隐藏整个 widget | 保留紧凑空态：「等待对局开始…」/「本局暂无全局影响」+ 一行范围说明（避免开关打开却看不到面板） |
+
+验证：`swift build` 通过；自测 80/80 组、4,825 条断言通过；重导 `global_effects.png`（300×336pt @2x，6 行我方 / 1 行对手）确认两列配色、40pt 行高、圆形卡图、标题与折叠箭头外观与图库 011 一致。

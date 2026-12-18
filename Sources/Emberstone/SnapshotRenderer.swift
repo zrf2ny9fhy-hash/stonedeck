@@ -448,10 +448,12 @@ enum SnapshotRenderer {
                 logConfigEnabled: true,
                 isDemo: false
             )
+            let effectCounters = GlobalEffectsCounterBuilder.build(snapshot: snap)
+            let effectHeight = GlobalEffectsPanelMetrics.naturalHeight(for: effectCounters)
             render(
                 GlobalEffectsPanelView(model: effectsModel)
-                    .frame(width: GlobalEffectsPanelMetrics.width, height: GlobalEffectsPanelMetrics.height),
-                size: CGSize(width: GlobalEffectsPanelMetrics.width, height: GlobalEffectsPanelMetrics.height),
+                    .frame(width: GlobalEffectsPanelMetrics.width, height: effectHeight),
+                size: CGSize(width: GlobalEffectsPanelMetrics.width, height: effectHeight),
                 name: "global_effects",
                 dir: dir
             )
