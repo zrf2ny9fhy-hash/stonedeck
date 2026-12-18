@@ -2368,6 +2368,48 @@ final class AppModel: ObservableObject {
         if rawSnapshot != nil { applyDisplaySnapshot() }
     }
 
+    /// Firestone 式组牌器的保存入口：只有 30 张且命名有效才落盘，沿用现有 decks.json。
+    /// 已有编辑目标时更新同一副牌，不产生重复卡组。
+    @discardableResult
+    func saveBuiltDeck(
+        name: String, heroClass: HeroClass, cards: [DeckCardEntry],
+        format: String, existingID: UUID? = nil
+    ) -> (feedback: ImportFeedback, deckID: UUID?) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return (ImportFeedback(ok: false, isWarning: false, message: "请填写卡组名称"), nil)
+        }
+        let cleaned = cards.filter { $0.count > 0 }
+        let total = cleaned.reduce(0) { $0 + $1.count }
+        guard total == 30 else {
+            return (ImportFeedback(ok: false, isWarning: false, message: "组牌器需要刚好 30 张牌，现在是 \(total) 张"), nil)
+        }
+        let sorted = cleaned.sorted {
+            let ac = CardDB.shared.cost(for: $0.cardID)
+            let bc = CardDB.shared.cost(for: $1.cardID)
+            if ac != bc { return ac < bc }
+            return CardDB.shared.displayName(for: $0.cardID).localizedStandardCompare(
+                CardDB.shared.displayName(for: $1.cardID)) == .orderedAscending
+        }
+        var deck = Deck(name: trimmed, heroClass: heroClass, cards: sorted, format: format)
+        if let existingID, let index = decks.firstIndex(where: { $0.id == existingID }) {
+            let previous = decks[index]
+            deck = Deck(
+                id: previous.id, name: trimmed, heroClass: heroClass, cards: sorted,
+                format: format, createdAt: previous.createdAt,
+                externalID: previous.externalID, code: nil, historyKey: previous.historyKey
+            )
+            decks[index] = deck
+        } else {
+            decks.append(deck)
+        }
+        activeDeckID = deck.id
+        saveDecks()
+        CardArtStore.shared.prefetch(sorted.map(\.cardID))
+        if rawSnapshot != nil { applyDisplaySnapshot() }
+        return (ImportFeedback(ok: true, isWarning: false, message: "已保存「\(deck.name)」· 30 张 · \(format)"), deck.id)
+    }
+
     func deleteDeck(_ id: UUID) {
         decks.removeAll { $0.id == id }
         if activeDeckID == id {

@@ -442,6 +442,47 @@ public final class CardDB: @unchecked Sendable {
         }
     }
 
+    /// 构筑组牌器的卡池：按职业、标准/狂野与关键字搜索过滤可收藏卡牌。
+    public func collectibleCards(
+        heroClass: HeroClass,
+        standardOnly: Bool = false,
+        wildOnly: Bool = false,
+        query: String = ""
+    ) -> [CardInfo] {
+        lock.withLock {
+            let cards = Array(storage.byID.values)
+            let sets = standardOnly ? storage.standardSets : storage.wildSets
+            let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            return cards.filter { card in
+                guard card.collectible == true else { return false }
+                let type = (card.type ?? "").uppercased()
+                guard ["MINION", "SPELL", "WEAPON", "LOCATION"].contains(type) else { return false }
+                if heroClass != .neutral {
+                    let names = card.classNames.map { $0.uppercased() }
+                    if !names.isEmpty, !names.contains(heroClass.rawValue), !names.contains("NEUTRAL") { return false }
+                }
+                if standardOnly || wildOnly,
+                   !StandardRotation.isStandard(set: card.set, in: sets) { return false }
+                if !needle.isEmpty,
+                   !card.name.localizedCaseInsensitiveContains(needle),
+                   !card.plainText.localizedCaseInsensitiveContains(needle) { return false }
+                return true
+            }
+            .sorted {
+                let ac = $0.cost ?? 99
+                let bc = $1.cost ?? 99
+                if ac != bc { return ac < bc }
+                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
+            .reduce(into: [CardInfo]()) { result, card in
+                // 同名复刻（如 CORE 与扩展各一份）在组牌器只展示一次，避免同一张卡
+                // 被当成两种卡分别加到 4 张；实际卡牌身份仍用选中的那一份。
+                guard !result.contains(where: { CardDB.normalizeName($0.name) == CardDB.normalizeName(card.name) }) else { return }
+                result.append(card)
+            }
+        }
+    }
+
     public var relations: CardRelations { lock.withLock { storage.relations } }
     public func info() -> Info { lock.withLock { storage.info } }
 

@@ -148,13 +148,16 @@ struct DashboardView: View {
             RankingHistoryCard(model: model)
                 .frame(maxWidth: 760)
         case .deckbuilder:
-            ImportCard(
-                model: model,
-                importText: $importText,
-                importName: $importName,
-                feedback: $feedback,
-                openDeckDetail: { openDeckDetail(.imported($0)) }
-            )
+            VStack(spacing: 14) {
+                DeckBuilderPage(model: model)
+                ImportCard(
+                    model: model,
+                    importText: $importText,
+                    importName: $importName,
+                    feedback: $feedback,
+                    openDeckDetail: { openDeckDetail(.imported($0)) }
+                )
+            }
         }
     }
 

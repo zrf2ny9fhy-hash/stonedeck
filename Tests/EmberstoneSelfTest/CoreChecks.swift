@@ -2764,6 +2764,17 @@ enum CoreChecks {
         // 详情展示用的文本 / 类型
         expect(db.card(id: "TIME_020t2")?.plainText.isEmpty == false)
         expect(CardText.setDisplayName("TIME_TRAVEL") == "时光之旅")
+        // Deckbuilder 卡池：职业/环境/搜索过滤，只返回该职业可用的可收藏构筑卡。
+        let mageStandard = db.collectibleCards(heroClass: .mage, standardOnly: true)
+        expect(!mageStandard.isEmpty && mageStandard.allSatisfy { $0.collectible == true })
+        expect(mageStandard.allSatisfy { card in
+            let names = card.classNames.map { $0.uppercased() }
+            return names.isEmpty || names.contains("MAGE") || names.contains("NEUTRAL")
+        })
+        expect(Set(mageStandard.map(\.id)).count == mageStandard.count)
+        expect(Set(mageStandard.map { CardDB.normalizeName($0.name) }).count == mageStandard.count)
+        expect(db.collectibleCards(heroClass: .mage, standardOnly: true, query: "火球").contains { $0.name == "火球术" })
+        expect(db.collectibleCards(heroClass: .mage, wildOnly: true).count >= mageStandard.count)
         print("CARD RELATIONS SAMPLE: TIME_020 → \(db.derivedCards(of: "TIME_020").map(\.name))")
         print("CARD RELATIONS SAMPLE: CORE_GVG_061 → \(db.derivedCards(of: "CORE_GVG_061").map(\.name)); parents( CS2_101t )=\(parents.count)")
     }
