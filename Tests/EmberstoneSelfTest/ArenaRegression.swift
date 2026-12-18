@@ -153,6 +153,27 @@ extension CoreChecks {
 
 extension CoreChecks {
     static func combatFocus() {
+        expect(TrackerFocus.deck.includes("deck-generated") && !TrackerFocus.hand.includes("deck-generated"))
+        expect(TrackerFocus.matches(name: "白银之手骑士", cost: 5, query: "白银", mana: 5))
+        expect(!TrackerFocus.matches(name: "白银之手骑士", cost: 5, query: "白银", mana: 3))
+        expect(!TrackerFocus.matches(name: "白银之手骑士", cost: 5, query: "白金", mana: nil))
+        expect(TrackerFocus.matches(name: "Silver Knight", cost: 9, query: "ＳＩＬＶＥＲ", mana: 7))
+        expect(TrackerFocus.matches(name: "奉献", cost: 4, query: "", mana: 4))
+        let odds = DrawForecast(total: 20, counts: ["A": 2, "B": 18], unknown: 0, hasBottom: false)
+        for (draws, value) in [(1, 0.1), (2, 0.19473684210526316), (3, 0.28421052631578947)] {
+            expect(abs((odds.chance(cardID: "A", draws: draws) ?? -1) - value) < 1e-10)
+        }
+        expect(odds.chance(cardID: "B", draws: 3) == 1)
+        expect(odds.chance(cardID: "A", draws: 0) == nil)
+        expect(odds.chance(cardID: "A", draws: 4) == nil)
+        expect(odds.chance(cardID: "C", draws: 1) == nil)
+        let bottom = DrawForecast(total: 1, counts: ["A": 1], unknown: 0, hasBottom: true)
+        expect(bottom.blocker == .bottom && bottom.chance(cardID: "A", draws: 1) == nil)
+        expect(DrawForecast(total: 1, counts: ["A": 1], unknown: 0, hasBottom: false).chance(cardID: "A", draws: 3) == 1)
+        expect(DrawForecast(total: 2, counts: ["A": 1], unknown: 1, hasBottom: false).blocker == .incomplete)
+        expect(DrawForecast(total: 2, counts: ["A": 1], unknown: 0, hasBottom: false).blocker == .mismatch)
+        expect(DrawForecast(total: 0, counts: [:], unknown: 0, hasBottom: false).blocker == .empty)
+
         var clock = ActionClock()
         clock.change(player: 3, at: 86390)
         clock.change(player: 3, at: 86398)

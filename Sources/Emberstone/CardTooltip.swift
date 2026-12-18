@@ -335,8 +335,9 @@ final class CardTooltipController {
     }
 
     /// 把当前浮窗内容下钻到一张衍生牌（保留原卡返回栈，面板尺寸保持不变，内容自己滚动）。
-    private func showRelated(cardID: String, mode: PlayMode) {
+    fileprivate func showRelated(cardID: String, mode: PlayMode) {
         guard let current = model.content, current.cardID != cardID else { return }
+        cancelRelated()
         pendingShow?.cancel()
         pendingShow = nil
         pendingHide?.cancel()
@@ -581,6 +582,7 @@ struct CardTooltipBody: View {
     let content: CardTooltipContent
     /// 悬停「衍生牌 / 生成来源」行时是否继续下钻到该卡详情（局内详情浮窗开启；卡组详情侧栏可关闭）。
     var interactiveRelated: Bool = true
+    @State var grid = true
 
     private var card: CardInfo { content.card }
 
@@ -692,11 +694,23 @@ struct CardTooltipBody: View {
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(TooltipTheme.text.opacity(0.9))
             Spacer(minLength: 4)
+            if !content.derived.isEmpty || !content.relatedPool.isEmpty || !content.generators.isEmpty {
+                Button {
+                    CardTooltipController.shared.cancelRelated()
+                    grid.toggle()
+                } label: {
+                    Label(grid ? "列表" : "卡图", systemImage: grid ? "list.bullet" : "square.grid.2x2")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(TooltipTheme.accent)
+                        .padding(.horizontal, 5).frame(height: 18)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(TooltipTheme.accent.opacity(0.11)))
+                }.buttonStyle(.plain).help("切换关联牌视图")
+            }
             if !content.mode.shortName.isEmpty {
                 HStack(spacing: 3) {
                     Image(systemName: modeIcon)
                         .font(.system(size: 8, weight: .bold))
-                    Text(content.mode.displayName)
+                    Text(content.mode.shortName).fixedSize().help(content.mode.displayName)
                         .font(.system(size: 9, weight: .bold))
                 }
                 .foregroundStyle(content.mode.filtersDerivedByStandard ? Color(hex: 0x7CC4FF) : Color(hex: 0xF7C55A))
@@ -705,7 +719,7 @@ struct CardTooltipBody: View {
                 .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill((content.mode.filtersDerivedByStandard ? Color(hex: 0x3A86FF) : Color(hex: 0xF7C55A)).opacity(0.16)))
                 .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder((content.mode.filtersDerivedByStandard ? Color(hex: 0x3A86FF) : Color(hex: 0xF7C55A)).opacity(0.35), lineWidth: 0.8))
             }
-            Text(content.standardOnly ? "卡池按标准筛选" : (content.arenaOnly ? "卡池按竞技场当前环境筛选" : (content.wildOnly ? "卡池按狂野环境筛选" : "显示全部卡牌")))
+            Text(content.standardOnly || content.arenaOnly || content.wildOnly ? "当前卡池" : "全部卡牌")
                 .font(.system(size: 8.5, weight: .semibold))
                 .foregroundStyle(TooltipTheme.faint)
                 .lineLimit(1)
@@ -728,10 +742,14 @@ struct CardTooltipBody: View {
 
     // MARK: Card image + info
 
+    private var compactArt: Bool {
+        grid && content.derived.count + content.relatedPool.count + content.generators.count >= 2
+    }
+
     private var cardImage: some View {
         ZStack {
             TooltipCardRender(cardID: content.cardID)
-                .frame(width: 242, height: 366)
+                .frame(width: compactArt ? 165 : 242, height: compactArt ? 250 : 366)
                 .shadow(color: .black.opacity(0.55), radius: 10, x: 0, y: 6)
         }
         .frame(maxWidth: .infinity)
@@ -800,7 +818,7 @@ struct CardTooltipBody: View {
                     .foregroundStyle(TooltipTheme.accent)
                     .fixedSize()
                 if hidden > 0 {
-                    Text("另隐藏 \(hidden) 张非标准")
+                    Text("环境外 \(hidden) 张")
                         .font(.system(size: 8.5, weight: .bold))
                         .foregroundStyle(TooltipTheme.faint)
                         .fixedSize()
@@ -817,6 +835,10 @@ struct CardTooltipBody: View {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 6)
                     .fixedSize(horizontal: false, vertical: true)
+            } else if grid {
+                RelatedCardGrid(cards: cards, mode: content.mode, interactive: interactiveRelated)
+                    .id(content.cardID + title)
+                    .padding(.horizontal, 8).padding(.bottom, 4)
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(cards.enumerated()), id: \.element.id) { index, c in
@@ -982,5 +1004,81 @@ struct TooltipRelatedRow: View {
                 }
             }
         )
+    }
+}
+
+
+/// 分页仅向已有卡图缓存请求当前四张。点击才下钻，允许光标在多张牌之间来回比较。
+private struct RelatedCardGrid: View {
+    let cards: [CardInfo]
+    let mode: PlayMode
+    let interactive: Bool
+    @State private var page = 0
+    @State private var hover: String?
+
+    var body: some View {
+        let pages = (cards.count + 3) / 4
+        let current = min(page, max(0, pages - 1))
+        VStack(spacing: 5) {
+            if pages > 1 {
+                HStack {
+                    Button { page = current - 1 } label: { Image(systemName: "chevron.left").frame(width: 30, height: 18) }
+                        .disabled(current == 0).accessibilityLabel("上一组")
+                    Text("\(current + 1) / \(pages)").monospacedDigit()
+                    Button { page = current + 1 } label: { Image(systemName: "chevron.right").frame(width: 30, height: 18) }
+                        .disabled(current + 1 >= pages).accessibilityLabel("下一组")
+                }.font(.system(size: 10, weight: .bold)).buttonStyle(.plain).foregroundStyle(TooltipTheme.dim)
+            }
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 5) {
+                ForEach(cards.dropFirst(current * 4).prefix(4), id: \.id) { card in
+                    Button {
+                        CardTooltipController.shared.showRelated(cardID: card.id, mode: mode)
+                    } label: {
+                        VStack(spacing: 2) {
+                            RelatedPreviewArt(card: card)
+                                .frame(height: 152)
+                            HStack(spacing: 3) {
+                                Text(card.cost.map(String.init) ?? "–").foregroundStyle(Palette.blue)
+                                Text(card.name).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(TooltipTheme.text)
+                            }.font(.system(size: 10, weight: .semibold))
+                        }
+                        .padding(.vertical, 4).padding(.horizontal, 3)
+                        .frame(maxWidth: .infinity)
+                        .background(TooltipTheme.row)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(hover == card.id ? TooltipTheme.accent : TooltipTheme.line))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).disabled(!interactive)
+                    .onHover { inside in hover = inside ? card.id : nil }
+                    .help(card.name + "\n" + card.plainText)
+                }
+            }
+        }
+    }
+}
+
+private struct RelatedPreviewArt: View {
+    let card: CardInfo
+    @State private var image: NSImage?
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().scaledToFit()
+            } else {
+                VStack(spacing: 6) {
+                    CardArtThumb(cardID: card.id).frame(height: 32).clipped()
+                    Text(card.plainText.isEmpty ? card.name : card.plainText)
+                        .font(.system(size: 10)).lineLimit(6).foregroundStyle(TooltipTheme.dim)
+                }.padding(5)
+            }
+        }
+        .onAppear {
+            image = CardArtStore.shared.renderImage(for: card.id)
+            if image == nil { CardArtStore.shared.requestRender(card.id) }
+        }
+        .onReceive(CardArtStore.shared.$renderRevision) { _ in
+            if image == nil { image = CardArtStore.shared.renderImage(for: card.id) }
+        }
     }
 }

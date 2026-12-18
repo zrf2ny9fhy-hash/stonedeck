@@ -8,8 +8,8 @@ cd "$ROOT"
 
 PRODUCT_NAME="stonedeck"
 APP_NAME="stonedeck"
-VERSION="2.1.6"
-APP="dist/${APP_NAME}.app"
+VERSION="2.2.0"
+mkdir -p dist
 BUILD_FLAGS=(--disable-sandbox)
 
 echo "==> 编译 release"
@@ -29,8 +29,9 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$WORK/AppIcon.icns"
 
-echo "==> 组装 ${APP}"
-rm -rf "$APP"
+APP="$WORK/${APP_NAME}.app"
+echo "==> 组装 ${APP_NAME}"
+
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/$PRODUCT_NAME" "$APP/Contents/MacOS/$APP_NAME"
 cp "$WORK/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
@@ -82,7 +83,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>stonedeck v1.18.0 · 本地炉石记牌器</string>
+	<string>stonedeck · 本地炉石记牌器</string>
 </dict>
 </plist>
 PLIST
@@ -118,8 +119,17 @@ echo "designated requirement: $REQUIREMENT"
 
 echo "==> 验证应用包内的死亡骑士符文"
 "$APP/Contents/MacOS/$PRODUCT_NAME" --rune-smoke
+if [[ -n "${STONEDECK_PREVIEWS:-}" ]]; then
+    "$APP/Contents/MacOS/$PRODUCT_NAME" --demo-smoke 10
+    "$APP/Contents/MacOS/$PRODUCT_NAME" --snapshot "$STONEDECK_PREVIEWS"
+fi
 echo "==> 压缩分发 zip"
-ditto -c -k --norsrc --keepParent "$APP" "dist/${APP_NAME}-v${VERSION}-macOS.zip"
-
-echo "完成：$ROOT/$APP"
-du -sh "$APP" "dist/${APP_NAME}-v${VERSION}-macOS.zip"
+mkdir "$WORK/release"
+mv "$APP" "$WORK/release/"
+cp scripts/install_local_app.sh "$WORK/release/安装或更新.command"
+chmod +x "$WORK/release/安装或更新.command"
+ZIP="dist/${APP_NAME}-v${VERSION}-macOS.zip"
+ditto -c -k --norsrc "$WORK/release" "$WORK/release.zip"
+unzip -tq "$WORK/release.zip"
+mv -f "$WORK/release.zip" "$ZIP"
+du -sh "$ZIP"

@@ -3,6 +3,7 @@ import EmberstoneCore
 
 struct CombatNavigation: View {
     @Binding var selection: TrackerFocus
+    @Binding var searching: Bool
     let secrets: Int
     @State private var hover: TrackerFocus?
 
@@ -14,11 +15,11 @@ struct CombatNavigation: View {
                 Button { selection = selected ? .all : tab } label: {
                     Text(label)
                         .font(.system(size: 10.5, weight: selected ? .bold : .medium))
-                        .foregroundStyle(selected || hover == tab || (tab == .log && secrets > 0) ? Palette.gold : TrackerTheme.textDim)
+                        .foregroundStyle(selected || hover == tab || (tab == .log && secrets > 0) ? TrackerTheme.gold : TrackerTheme.textDim)
                         .frame(maxWidth: .infinity).frame(height: 25)
-                        .background(Palette.gold.opacity(selected ? 0.13 : hover == tab ? 0.07 : 0))
+                        .background(TrackerTheme.gold.opacity(selected ? 0.13 : hover == tab ? 0.07 : 0))
                         .overlay(alignment: .bottom) {
-                            if selected { Rectangle().fill(Palette.gold).frame(height: 2) }
+                            if selected { Rectangle().fill(TrackerTheme.gold).frame(height: 2) }
                         }
                         .contentShape(Rectangle())
                 }
@@ -29,8 +30,40 @@ struct CombatNavigation: View {
                 }
                 .help(selected && tab != .all ? "再次点击查看全部" : "查看" + label)
             }
+            Button { searching.toggle() } label: {
+                Image(systemName: searching ? "xmark" : "magnifyingglass")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(searching ? TrackerTheme.gold : TrackerTheme.textDim)
+                    .frame(width: 24, height: 25).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(searching ? "关闭搜索并清空" : "按牌名搜索当前分区")
+            .accessibilityLabel(searching ? "关闭搜索" : "搜索牌名")
         }
-        .background(Color(hex: 0x101421))
+        .background(TrackerTheme.statBar)
+    }
+}
+
+struct CombatSearch: View {
+    @Binding var query: String
+    @Binding var searching: Bool
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(TrackerTheme.gold)
+            TextField("搜索当前分区的已知牌名", text: $query)
+                .textFieldStyle(.plain).focused($typing)
+                .onAppear { typing = true }
+                .onExitCommand { searching = false }
+            if !query.isEmpty {
+                Button { query = ""; typing = true } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain).accessibilityLabel("清空牌名")
+            }
+        }
+        .font(.system(size: 11)).foregroundStyle(TrackerTheme.text)
+        .padding(.horizontal, 8).frame(height: 26)
+        .background(TrackerTheme.heroBar)
     }
 }
 
@@ -40,9 +73,9 @@ struct CombatRecordSummary: View {
     var body: some View {
         Button { expanded.toggle() } label: {
             HStack(spacing: 5) {
-                Image(systemName: "chart.bar.fill").foregroundStyle(Palette.gold)
+                Image(systemName: "chart.bar.fill").foregroundStyle(TrackerTheme.gold)
                 Text("套牌胜率")
-                Text(stats.winRateText).foregroundStyle(Palette.gold)
+                Text(stats.winRateText).foregroundStyle(TrackerTheme.gold)
                 Spacer(minLength: 2)
                 Text("\(stats.wins)胜  \(stats.losses)负")
                 Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 8))
@@ -65,7 +98,7 @@ struct ManaFilter: View {
             ForEach(0...7, id: \.self) { cost in
                 let count = counts[cost] ?? 0
                 let active = selection == cost
-                let color = active ? Palette.gold : Color(hex: 0x79BBFF)
+                let color = active ? TrackerTheme.gold : Color(hex: 0x79BBFF)
                 Button { selection = active ? nil : cost } label: {
                     VStack(spacing: 1) {
                         Text(count == 0 ? " " : String(count)).foregroundStyle(TrackerTheme.text)
@@ -113,7 +146,7 @@ struct OpponentHandStrip: View {
             }.font(.system(size: 10, weight: .medium)).foregroundStyle(TrackerTheme.textDim)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 8), spacing: 2), count: min(10, max(1, slots.count))), spacing: 3) {
                 ForEach(slots) { slot in
-                    let color = slot.knownName != nil ? Palette.gold : slot.entered == turn && turn > 0 ? Palette.green : Color(hex: 0x93B9F2)
+                    let color = slot.knownName != nil ? TrackerTheme.gold : slot.entered == turn && turn > 0 ? Palette.green : Color(hex: 0x93B9F2)
                     let active = slot.id == selected?.id
                     Button { pinned = pinned == slot.id ? nil : slot.id } label: {
                         Text(slot.label)
@@ -177,5 +210,39 @@ struct CombatClockDetails: View {
         .font(.system(size: 10, weight: .medium)).monospacedDigit()
         .foregroundStyle(TrackerTheme.text)
         .padding(10).frame(width: 202).background(Color(hex: 0x101828))
+    }
+}
+
+struct DrawForecastBar: View {
+    let forecast: DrawForecast
+    @Binding var draws: Int
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "percent").font(.system(size: 9, weight: .bold))
+                .foregroundStyle(Palette.green)
+            if let blocker = forecast.blocker {
+                Text(blocker.rawValue).foregroundStyle(TrackerTheme.textDim)
+                Spacer(minLength: 0)
+            } else {
+                Text("抽牌概率").foregroundStyle(TrackerTheme.textDim)
+                Spacer(minLength: 0)
+                ForEach(0...3, id: \.self) { n in
+                    Button { draws = n } label: {
+                        Text(n == 0 ? "关" : "\(n)抽")
+                            .foregroundStyle(n == draws ? Color.black : TrackerTheme.textDim)
+                            .frame(width: 26, height: 17)
+                            .background(RoundedRectangle(cornerRadius: 4).fill(n == draws ? Palette.green : Color.white.opacity(0.06)))
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    .accessibilityAddTraits(n == draws ? .isSelected : [])
+                }
+            }
+        }
+        .lineLimit(1).minimumScaleFactor(0.85)
+        .font(.system(size: 10, weight: .semibold))
+        .padding(.horizontal, 7).frame(height: 25)
+        .background(Color(hex: 0x101C28))
+        .help("按完整牌表估算未来几次随机抽牌中至少抽到一张同 ID 牌的概率。费用筛选不改变分母，不含定向抽牌与后续洗入。")
     }
 }

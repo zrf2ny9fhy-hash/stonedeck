@@ -108,6 +108,13 @@ enum SnapshotRenderer {
         if let snap = snaps[14] {
             show(snap, title: previewTitle)
             renderPanels("overlay_turn13")
+            overlayModel.compactPanels = ["opponent", "local"]
+            renderPanels("compact")
+            let preview = TrackerPanelView(model: overlayModel, side: .local, focus: .deck, draws: 3)
+            render(preview, size: CGSize(width: width, height: fittingHeight(preview, width: width)), name: "compact_odds", dir: dir)
+            let search = TrackerPanelView(model: overlayModel, side: .local, focus: .deck, draws: 3, searching: true, query: "银")
+            render(search, size: CGSize(width: width, height: fittingHeight(search, width: width)), name: "compact_search", dir: dir)
+            overlayModel.compactPanels = []
             render(CombatClockDetails(snapshot: snap, date: snap.lastEventAt ?? Date()), size: CGSize(width: 202, height: 72), name: "combat_clock", dir: dir)
             for (name, side, focus) in [("deck", TrackerSide.local, TrackerFocus.deck),
                                         ("hand", .local, .hand), ("board", .local, .board),
@@ -218,6 +225,8 @@ enum SnapshotRenderer {
                 print("tooltip 预览缺少卡牌：\(cardID)")
                 continue
             }
+            let related = [content.derived, content.relatedPool, content.generators].flatMap { $0.prefix(4).map(\.id) }
+            CardArtStore.shared.prefetchRendersAndWait(related, timeout: 4)
             let view = CardTooltipBody(content: content)
             let height = fittingHeight(view, width: CardTooltipController.panelWidth)
             print("TOOLTIP PREVIEW \(name): \(Int(height))pt derived=\(content.derived.map(\.name)) related=\(content.relatedPool.count) hiddenRelated=\(content.hiddenRelatedPool) gens=\(content.generators.count)")

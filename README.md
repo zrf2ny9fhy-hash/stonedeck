@@ -1,7 +1,15 @@
-# stonedeck v2.1.6
+# stonedeck v2.2.0
 
 > macOS 端的炉石传说记牌器，仿照 Firestone 的「局内悬浮记牌器」体验，用原生 Swift / SwiftUI 独立实现。
 > 默认只读取炉石自己写出的 `Power.log`、`Decks.log` 与 `Arena.log`，不读写游戏内存、不注入、不模拟任何操作；可选屏幕识别用于选牌、牌表、段位及分数等。诊断截图默认关闭。
+
+## v2.2.0 局内记牌器与覆盖安装
+
+- 双侧标题栏可分别切换精简模式，保留各自偏好。分区折叠状态在同一局内跨标签保留。
+- 点击放大镜按已知牌名搜索，支持与牌库费用柱叠加。右侧 × 退出，清除搜索后恢复原折叠状态。
+- 在我方“牌库”查看未来 1、2、3 抽至少命中一张同 ID 牌的估计概率。按完整牌库随机抽取估算。已知底牌、未知牌或数量不符时暂停估算。
+- 已知生成与洗入牌单列。关联牌支持每页四张卡图与列表切换。
+- [2.2 开发计划、资料核验和回归范围](docs/stonedeck-v2.2.md)
 
 ## v2.1.6 狂野选牌修复与对局信息
 
@@ -52,9 +60,9 @@
 
 ## 已发布版本下载
 
-- 最新版：[GitHub Releases · stonedeck v2.1.6](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（Apple Silicon，macOS 14+，公开仓库，所有人可直接下载）
-- 直接下载：[stonedeck-v2.1.6-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v2.1.6/stonedeck-v2.1.6-macOS.zip)
-- 解压后把 `stonedeck.app` 拖进「应用程序」；首次打开如果被 Gatekeeper 拦截，右键选择「打开」。只需要保留一个 `stonedeck.app`，不要复制多份。
+- 最新版：[GitHub Releases · stonedeck v2.2.0](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（Apple Silicon，macOS 14+，公开仓库，所有人可直接下载）
+- 直接下载：[stonedeck-v2.2.0-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v2.2.0/stonedeck-v2.2.0-macOS.zip)
+- 解压后双击 `安装或更新.command`，自动替换并打开 `/Applications/stonedeck.app`。成功后会将解压目录中的应用移入废纸篓。保留 ZIP 即可。
 
 ![双面板悬浮记牌器](docs/screenshots/overlay_duo.png)
 
@@ -244,7 +252,7 @@ Firestone 是 Windows 上（Overwolf 平台）非常流行的炉石伴侣，核�
 
 ## 快速开始
 
-1. 把 `dist/stonedeck.app`（或解压 zip 得到的 `stonedeck.app`）安装到固定位置，推荐 `/Applications/stonedeck.app`。也可以运行 `scripts/install_local_app.sh [App或zip]`：它会覆盖安装到固定路径并打开；以后更新继续用同一个脚本即可。版本 v2.0.38。
+1. 解压完整安装包，双击与应用同目录的 `安装或更新.command`。开发环境可在打包后运行 `scripts/install_local_app.sh`，也可显式传入 ZIP 路径。更新时无需先卸载。
    菜单栏会出现火焰图标，同时打开主控制台。
 2. **先看效果**：点击主页的「**开始演示对局**」。约 3 秒后屏幕左右两边各出现一块窄面板（左对手、右我方），完整播放一局 21 回合的圣骑士 vs 法师演示对局并循环重播。演示使用真实的日志解析链路。
 3. **接入真实炉石**：
@@ -256,7 +264,7 @@ Firestone 是 Windows 上（Overwolf 平台）非常流行的炉石伴侣，核�
    - 进入选牌页后点击卡组：开启「自动跟随炉石选牌」时，控制台会显示「授权屏幕录制」按钮；点击授权成功后无需点「开始」就能在悬浮窗看到该套牌（不会再每次启动自动弹权限）。未授权或未开启时，仍会在点击「开始」后由炉石日志（`Decks.log`）提供本次卡组。竞技场在「开始」时同样会读取本次选牌。无需先把卡组导入工具。
 4. 也可以把卡组代码/卡组文本粘贴到「卡组导入」中导入自己的卡组。进入对局后会自动检测当前卡组：开始时先显示当前选中的卡组，随着起手牌与抽牌揭示，匹配到正确的卡组后标题变为卡组名并出现绿色「自动识别 / 来自炉石」标记，列表里对应卡组会标「本局识别」；战绩按卡组身份归档。主控制台「我的卡组」每行会显示该卡组的累计胜率，点「详情」可看卡表、代码与对局详情。
 5. 左右两块悬浮面板和「全局效果」小面板都可以按住空白处/标题栏拖动，位置会被分别记住；拖动四边/四角可调整宽高。点全局效果小面板右上角的 `−` 可最小化到标题栏，再点一次恢复展开；点左右面板左上角的 × 可临时收起对局面板，点全局效果小面板右上角的 × 可隐藏该面板。菜单栏图标里可以显示/隐藏悬浮窗与全局效果面板、开始/停止演示、退出。
-6. 请只保留并运行一个 stonedeck（推荐用 `dist/stonedeck.app`）；新版本启动时会自动关闭同 bundle id 的旧副本。如果之前复制过「Emberstone 2.app」等多个旧副本，建议删除旧副本，避免手动再次启动它们。
+6. 从「应用程序」启动 stonedeck。更新器校验签名与版本，保留用户数据和授权设置。名称固定为 stonedeck，版本在客户端内查看。
 
 ## 直播（B站直播姬）
 
@@ -313,7 +321,7 @@ swift run --disable-sandbox EmberstoneSelfTest
 # 开发时直接运行 App（可加 --demo 自动开始演示，--no-dashboard 只显示悬浮窗）
 swift run --disable-sandbox stonedeck --demo
 
-# 重新生成 stonedeck.app 与 zip（图标、Info.plist、资源包；优先 Apple Development 签名，否则退回 ad-hoc）
+# 重新签名打包，默认需要 Apple Development 证书，临时应用在打包结束后清理
 scripts/package_app.sh
 ```
 
@@ -390,7 +398,7 @@ Tests/EmberstoneSelfTest/         # 核心自测可执行目标（Check.swift / 
 scripts/package_app.sh            # 打包脚本（固定 Apple Development 签名并校验 designated requirement）
 scripts/install_local_app.sh      # 安装/更新到固定路径；旧 ad-hoc 授权可一次性 --reset-screen-permission
 docs/screenshots/                 # 界面预览图
-dist/                             # 构建产物：stonedeck.app 与 stonedeck-v2.0.38-macOS.zip
+dist/                             # 发布 ZIP，内含 stonedeck.app 和安装或更新.command
 ```
 
 ## 设计要点
@@ -432,5 +440,5 @@ dist/                             # 构建产物：stonedeck.app 与 stonedeck-v
 - 只认炉石**最新会话目录**的 `Power.log` / `Decks.log`：重启炉石后、新对局写出新日志前，悬浮窗会先收起等待开局，不会继续显示上一个会话的旧对局；新会话的收藏卡组也会在重启后重新读取。
 - 刚启动炉石、还在选牌页时 `Power.log` 可能尚未创建（`Decks.log` 已可读取，收藏卡组能正常显示）；日志配置已启用时控制台显示「日志已启用 · 等待开局」，点击「开始」进入对局后会创建 `Power.log`。选牌页不点「开始」就同步套牌需要「授权屏幕录制」。
 - 自动显示只在炉石（或本应用）处于前台时出现，切到其他应用、系统桌面概览/调度中心（Mission Control / 显示桌面）会自动收起。手动点「显示记牌器页面」也只在 stonedeck 或炉石位于前台时显示；切到 Finder/聊天/桌面时隐藏，避免把面板留在别的窗口上。关闭主界面后再次点击 App 图标会重新打开；stonedeck 处于前台时按 ⌘Q 退出（炉石在前台时 ⌘Q 仍交给炉石，避免误退出游戏）。对局面板最小尺寸 200×240，左上角关闭键区域不参与缩放；全局效果面板最小尺寸 200×240，右上角关闭键区域不参与缩放。
-- 同时运行多个 stonedeck 副本会各自创建一套悬浮窗，并各自请求屏幕录制权限（macOS 会把不同副本当成不同 App），可能看到左右面板来自不同副本/旧版本的错乱。新版本会在启动时关闭其它同 bundle id 的实例，但手动复制出来的 `stonedeck 2.app` 等副本仍可能被误启动；请删除副本，只保留 `dist/stonedeck.app`。
-- App 优先用本机 Apple Development 身份签名；如果通过压缩包拷贝到其他 Mac 被 Gatekeeper 拦截，可右键「打开」，或在终端执行 `xattr -dr com.apple.quarantine stonedeck.app`。对外稳定分发建议 Developer ID + 公证；没有 Apple Development 证书的构建环境会自动退回 ad-hoc，此时系统授权按二进制/副本区分，重新打包后可能需要重新授权。
+- 安装脚本只维护 /Applications/stonedeck.app。不会搜索并删除手动备份、外接盘或其他目录中的应用。不要从备份或解压目录直接运行。
+- 本机包使用 Apple Development 签名，未做 Developer ID 公证。其他 Mac 可能受到系统安全策略限制。若签名要求不同，覆盖安装会停止并保留原件。

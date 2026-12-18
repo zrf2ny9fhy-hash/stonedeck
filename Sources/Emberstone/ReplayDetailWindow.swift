@@ -38,7 +38,7 @@ final class ReplayDetailWindowManager: NSObject, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        w.title = "对局回放 · \(AppVersion.short)"
+        w.title = "对局回放"
         w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true
         w.isMovableByWindowBackground = true

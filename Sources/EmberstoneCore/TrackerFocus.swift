@@ -9,7 +9,7 @@ public enum TrackerFocus: String, CaseIterable, Sendable {
         let key = id.hasPrefix("opp-") ? String(id.dropFirst(4)) : id
         switch self {
         case .all: return true
-        case .deck: return key == "deck" || key == "deck-bottom"
+        case .deck: return key == "deck" || key == "deck-bottom" || key == "deck-generated"
         case .hand: return key == "hand"
         case .board: return key == "board"
         case .log: return ["key-cards", "other", "secret-candidates", "discoveries"].contains(key)
@@ -18,6 +18,11 @@ public enum TrackerFocus: String, CaseIterable, Sendable {
 
     public static func roundLabel(_ turn: Int) -> String {
         turn > 0 ? "第\((turn + 1) / 2)回合" : "起手"
+    }
+
+    public static func matches(name: String, cost: Int, query: String, mana: Int?) -> Bool {
+        if let mana, manaBucket(cost) != mana { return false }
+        return query.isEmpty || name.range(of: query, options: [.caseInsensitive, .widthInsensitive]) != nil
     }
 
     public static func manaBucket(_ cost: Int) -> Int {

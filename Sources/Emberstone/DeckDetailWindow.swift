@@ -38,7 +38,7 @@ final class DeckDetailWindowManager: NSObject, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        w.title = "卡组详情 · \(AppVersion.short)"
+        w.title = "卡组详情"
         w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true
         w.isMovableByWindowBackground = true

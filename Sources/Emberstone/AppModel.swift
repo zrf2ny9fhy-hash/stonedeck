@@ -271,6 +271,12 @@ final class AppModel: ObservableObject {
     /// 桌面客户端里的「显示记牌器页面」按钮：不依赖当前是否有对局，手动把悬浮窗叫出来。
     @Published var manualOverlayVisible: Bool = false
     /// 用户拖动面板边缘手动调整后的尺寸（key: local / opponent）。为空时保持自适应尺寸。
+    @Published var compactPanels: Set<String> = [] {
+        didSet {
+            guard !isPreview else { return }
+            UserDefaults.standard.set(compactPanels.sorted(), forKey: "compactPanelsV1")
+        }
+    }
     @Published var overlayPanelSizes: [String: CGSize] = [:]
     /// 用户点了悬浮窗左上角的关闭键 → 本局收起两块面板；下一局自动恢复，也可从菜单栏立即重新显示
     @Published private(set) var overlayDismissedThisGame: Bool = false
@@ -520,6 +526,7 @@ final class AppModel: ObservableObject {
     /// preview = true 时不启动日志监听与定时器，仅用于离屏渲染与测试。
     init(preview: Bool = false) {
         self.isPreview = preview
+        if !preview { compactPanels = Set(UserDefaults.standard.stringArray(forKey: "compactPanelsV1") ?? []) }
         let defaults = UserDefaults.standard
         if defaults.object(forKey: "overlayEnabled") != nil {
             overlayEnabled = defaults.bool(forKey: "overlayEnabled")
@@ -1043,7 +1050,7 @@ final class AppModel: ObservableObject {
 
     private static func trackerLocation(sectionID: String) -> (side: TrackerSide, zone: TrackerZone)? {
         switch sectionID {
-        case "deck", "deck-bottom": return (.local, .deck)
+        case "deck", "deck-bottom", "deck-generated": return (.local, .deck)
         case "opp-deck", "opp-deck-bottom": return (.opponent, .deck)
         case "hand": return (.local, .hand)
         case "opp-hand": return (.opponent, .hand)

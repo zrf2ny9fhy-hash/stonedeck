@@ -19,6 +19,12 @@ struct TrackerPanelView: View {
     @State var focus: TrackerFocus = .all
     @State var expandedStats = false
     var initialMana: Int? = nil
+    @State var draws = 1
+    @State var searching = false
+    @State var query = ""
+    @State private var searchCollapsed: Set<String> = []
+    @State private var collapsed: Set<String> = []
+    private var compact: Bool { model.compactPanels.contains(side.key) }
     @State private var bodyContentHeight: CGFloat = 0
     /// 面板当前实际高度：由几何信息实时测量（用户拖动窗口改大小时随窗口变化，用于滚动视口上限）
     @State private var headerHeight: CGFloat = 0
@@ -77,13 +83,13 @@ struct TrackerPanelView: View {
                         Color.clear.preference(key: CombatHeaderHeightKey.self, value: geometry.size.height)
                     })
                     .onPreferenceChange(CombatHeaderHeightKey.self) { headerHeight = $0 }
-                if model.showCounters, countersVisible(snapshot: snap) {
+                if !compact, model.showCounters, countersVisible(snapshot: snap) {
                     TrackerCountersStrip(
                         counters: side == .local ? snap.localCounters : snap.opponentCounters,
                         peaks: side == .local ? snap.localPeaks : snap.opponentPeaks
                     )
                 }
-                if side == .local {
+                if !compact && side == .local {
                     CombatRecordSummary(stats: model.winStats(), expanded: $expandedStats)
                 }
                 if side == .local && snap.phase == .ended {
@@ -94,19 +100,25 @@ struct TrackerPanelView: View {
                 }
                 // 分节列表放进滚动视口：内容少时与内容等高，内容多（牌库/手牌/其他很长）时高度封顶、在面板内滚动，
                 // 保证整块面板始终完整落在屏幕可见区域内（窗口控制器按同样公式限制面板高度）。
-                CombatNavigation(selection: $focus, secrets: side == .opponent ? snap.opponentSecrets.filter { $0.isActive }.count : 0)
+                CombatNavigation(selection: $focus, searching: $searching, secrets: side == .opponent ? snap.opponentSecrets.filter { $0.isActive }.count : 0)
+                if searching {
+                    CombatSearch(query: $query, searching: $searching)
+                }
                 let limit = bodyViewportLimit(snapshot: snap)
                 let overflows = bodyContentHeight > limit + 1
                 ScrollViewReader { scroll in
                     ScrollView(.vertical, showsIndicators: overflows) {
                         VStack(spacing: 0) {
                             Color.clear.frame(height: 0).id("combat-top")
-                            if side == .local && expandedStats { TrackerStatsBlock(stats: model.winStats()) }
+                            if !compact && side == .local && expandedStats { TrackerStatsBlock(stats: model.winStats()) }
                             TrackerBody(
                                 snapshot: snap,
                                 side: side,
                                 focus: focus,
                                 mana: initialMana,
+                                collapsed: query.isEmpty ? $collapsed : $searchCollapsed,
+                                draws: $draws,
+                                query: query,
                                 linkSource: model.activeLinkSource,
                                 recentHandIDs: model.recentlyDrawnHandIDs,
                                 manuallyExcludedSecretCardIDs: model.manuallyExcludedSecretCardIDs,
@@ -133,6 +145,12 @@ struct TrackerPanelView: View {
                     .id("\(snap.gameCreatedToken)-\(focus.rawValue)")
                     .frame(maxHeight: limit)
                     .scrollBounceBehavior(.basedOnSize)
+                    .onChange(of: query) { _, _ in
+                        searchCollapsed.removeAll()
+                        scroll.scrollTo("combat-top", anchor: .top)
+                        CardTooltipController.shared.dismissAll()
+                        model.clearTrackerRowHover()
+                    }
                     .onChange(of: expandedStats) { _, open in
                         if open { scroll.scrollTo("combat-top", anchor: .top) }
                     }
@@ -141,7 +159,21 @@ struct TrackerPanelView: View {
                     CardTooltipController.shared.dismissAll()
                     model.clearTrackerRowHover()
                 }
+                .onChange(of: searching) { _, open in
+                    if !open { query = "" }
+                    NotificationCenter.default.post(name: .trackerContentChanged, object: model)
+                }
+                .onChange(of: compact) { _, _ in
+                    expandedStats = false
+                    CardTooltipController.shared.dismissAll()
+                    model.clearTrackerRowHover()
+                    NotificationCenter.default.post(name: .trackerContentChanged, object: model)
+                }
                 .onChange(of: snap.gameCreatedToken) { _, _ in
+                    searching = false
+                    query = ""
+                    collapsed.removeAll()
+                    draws = 1
                     focus = .all
                     expandedStats = false
                 }
@@ -153,6 +185,8 @@ struct TrackerPanelView: View {
             }
         }
         .onChange(of: model.isShowingDeckPreview) { _, _ in
+            searching = false
+            query = ""
             focus = .all
             expandedStats = false
         }
@@ -178,8 +212,9 @@ struct TrackerPanelView: View {
         }
         // 英雄头包含职业、身份、法力与资源栏。窄窗始终保留至少一行牌的滚动空间。
         var fixed: CGFloat = 24 + (headerHeight > 0 ? headerHeight : (side == .local ? 99 : 60))
-        if model.showCounters, countersVisible(snapshot: snap) { fixed += TrackerCountersStrip.height }
-        fixed += 25 + (side == .local ? 21 : 0) // 分区导航与可展开的战绩摘要
+        if !compact, model.showCounters, countersVisible(snapshot: snap) { fixed += TrackerCountersStrip.height }
+        fixed += 25 + (side == .local && !compact ? 21 : 0) // 分区导航与可展开的战绩摘要
+        if searching { fixed += 26 }
         if side == .local && snap.phase == .ended { fixed += 24 }
         if snap.phase == .mulligan { fixed += 22 }
         return max(24, panelMax - fixed)
@@ -248,7 +283,7 @@ struct TrackerDeckPreviewContent: View {
                 TrackerSectionsBody(
                     sections: TrackerRows.previewSections(deck: deck),
                     mode: .unknown,
-                    showsSectionHeaders: false
+                    showsSectionHeaders: false, collapsed: .constant([])
                 )
                     .padding(.top, 2)
                     .padding(.bottom, 1)
@@ -446,6 +481,23 @@ struct TrackerTitleBar: View {
                     .fixedSize()
             }
             Spacer(minLength: 2)
+            if !model.isShowingDeckPreview, model.snapshot != nil {
+                let small = model.compactPanels.contains(side.key)
+                Button {
+                    if small { model.compactPanels.remove(side.key) }
+                    else { model.compactPanels.insert(side.key) }
+                } label: {
+                    Image(systemName: small ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(small ? Palette.gold : TrackerTheme.textDim)
+                        .frame(width: 18, height: 17)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.08)))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(small ? "恢复完整面板" : "精简此侧面板")
+                .accessibilityLabel(small ? "恢复完整面板" : "精简此侧面板")
+            }
             if model.isDemoRunning {
                 Text("演示")
                     .font(.system(size: 8.5, weight: .bold))
@@ -605,6 +657,24 @@ struct TrackerHeroHeader: View {
         return "\(role) ID \(id)"
     }
 
+    private var compactHeader: some View {
+        HStack(spacing: 4) {
+            ClassBadge(heroClass: player.heroClass, size: 17)
+            Text(title).font(.system(size: 10.5, weight: .bold))
+                .foregroundStyle(TrackerTheme.text).lineLimit(1).minimumScaleFactor(0.8).help(title)
+            Spacer(minLength: 0)
+            if side == .local && snapshot.mode == .arena {
+                Text("\(model.currentArenaWins)胜\(model.currentArenaLosses)负")
+                    .font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.gold).fixedSize()
+            } else if side == .local, let pos = model.currentGameRankPosition {
+                Text(pos.tinyTitle + (model.currentGameRankStars.map { " \($0)★" } ?? ""))
+                    .font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.gold).fixedSize()
+            }
+            TrackerHealthBadge(player: player).fixedSize()
+        }
+        .padding(.horizontal, 6).frame(height: 26)
+    }
+
     private var stats: [TrackerStatItem] {
         if side == .local {
             let attack = snapshot.localBoard.reduce(0) { $0 + $1.attack }
@@ -626,6 +696,9 @@ struct TrackerHeroHeader: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if model.compactPanels.contains(side.key) {
+                compactHeader
+            } else {
             HStack(alignment: .center, spacing: 6) {
                 ClassBadge(heroClass: player.heroClass, size: 26)
                 VStack(alignment: .leading, spacing: 1) {
@@ -741,6 +814,7 @@ struct TrackerHeroHeader: View {
                 TrackerManaCrystals(player: player)
             }
 
+            }
             TrackerStatStrip(stats: stats)
         }
         .background(TrackerTheme.heroBar)
