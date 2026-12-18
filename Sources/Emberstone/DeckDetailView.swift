@@ -257,7 +257,7 @@ struct DeckDetailView: View {
                         .layoutPriority(1)
                     MiniChip(text: sourceTitle, tint: Palette.accent)
                     if let fmt = displayDeck.format, !fmt.isEmpty {
-                        MiniChip(text: fmt, tint: Color(hex: 0x62B8FF))
+                        MiniChip(text: fmt, tint: Color(hex: 0xD4B5F0))
                     }
                 }
                 Text(headerSubtitle)
@@ -303,10 +303,10 @@ struct DeckDetailView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x141D2D)))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x2B142D)))
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color(hex: 0x2B3A52), lineWidth: 1)
+                .strokeBorder(Color(hex: 0x4F2B52), lineWidth: 1)
         )
     }
 
@@ -372,10 +372,10 @@ struct DeckDetailView: View {
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(hex: 0x0E1522)))
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(hex: 0x200E22)))
         .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(Color(hex: 0x243047), lineWidth: 1)
+                .strokeBorder(Color(hex: 0x442447), lineWidth: 1)
         )
         .popover(isPresented: $showVariantEditor, arrowEdge: .bottom) {
             variantEditor
@@ -402,8 +402,8 @@ struct DeckDetailView: View {
                     .foregroundStyle(Palette.textPrimary)
                     .padding(.horizontal, 7)
                     .frame(height: 26)
-                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x0B111C)))
-                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x2A3A52), lineWidth: 1))
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x1B0B1C)))
+                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x4F2A52), lineWidth: 1))
             }
             Text("选择要合并的其它版本")
                 .font(.system(size: 10.5, weight: .bold))
@@ -458,7 +458,7 @@ struct DeckDetailView: View {
         }
         .padding(14)
         .frame(width: 380)
-        .background(Color(hex: 0x121A29))
+        .background(Color(hex: 0x271229))
     }
 
     private func variantCandidateRow(_ cand: DeckVariantCandidate) -> some View {
@@ -491,8 +491,8 @@ struct DeckDetailView: View {
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(selected ? Palette.accent.opacity(0.12) : Color(hex: 0x172132)))
-            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(selected ? Palette.accent.opacity(0.5) : Color(hex: 0x25334A), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(selected ? Palette.accent.opacity(0.12) : Color(hex: 0x301732)))
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(selected ? Palette.accent.opacity(0.5) : Color(hex: 0x47254A), lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
@@ -535,10 +535,10 @@ struct DeckDetailView: View {
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(hex: 0x0E1522)))
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(hex: 0x200E22)))
         .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(Color(hex: 0x243047), lineWidth: 1)
+                .strokeBorder(Color(hex: 0x442447), lineWidth: 1)
         )
     }
 
@@ -715,10 +715,10 @@ struct DeckDetailView: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .contentShape(Rectangle())
         .onTapGesture { }
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x101825)))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x231025)))
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color(hex: 0x25334A), lineWidth: 1)
+                .strokeBorder(Color(hex: 0x47254A), lineWidth: 1)
         )
     }
 
@@ -744,10 +744,10 @@ struct DeckDetailView: View {
         }
         .padding(.horizontal, 5)
         .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: 0x172132)))
+        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: 0x301732)))
         .overlay(
             RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .strokeBorder(Color(hex: 0x25334A), lineWidth: 1)
+                .strokeBorder(Color(hex: 0x47254A), lineWidth: 1)
         )
     }
 
@@ -795,10 +795,10 @@ struct DeckDetailView: View {
             .padding(12)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x101825)))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x231025)))
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color(hex: 0x25334A), lineWidth: 1)
+                .strokeBorder(Color(hex: 0x47254A), lineWidth: 1)
         )
     }
 
@@ -893,10 +893,10 @@ struct DeckDetailView: View {
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x172132)))
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x301732)))
         .overlay(
             RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .strokeBorder(Color(hex: 0x25334A), lineWidth: 1)
+                .strokeBorder(Color(hex: 0x47254A), lineWidth: 1)
         )
     }
 
@@ -930,10 +930,10 @@ struct DeckDetailView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x101825)))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x231025)))
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color(hex: 0x25334A), lineWidth: 1)
+                .strokeBorder(Color(hex: 0x47254A), lineWidth: 1)
         )
     }
 
@@ -988,10 +988,10 @@ struct DeckDetailView: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .contentShape(Rectangle())
         .onTapGesture { }
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x101825)))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: 0x231025)))
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color(hex: 0x25334A), lineWidth: 1)
+                .strokeBorder(Color(hex: 0x47254A), lineWidth: 1)
         )
     }
 
@@ -1015,10 +1015,10 @@ struct DeckDetailView: View {
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x172132)))
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x301732)))
         .overlay(
             RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .strokeBorder(Color(hex: 0x25334A), lineWidth: 1)
+                .strokeBorder(Color(hex: 0x47254A), lineWidth: 1)
         )
     }
 }

@@ -15,24 +15,25 @@ extension Color {
 }
 
 enum Palette {
-    static let bgTop = Color(hex: 0x101725)
-    static let bgBottom = Color(hex: 0x070A11)
-    static let card = Color(hex: 0x141B29, opacity: 0.92)
-    static let cardStroke = Color(hex: 0x2B3750, opacity: 0.85)
-    static let strokeStrong = Color(hex: 0x3D4C6B, opacity: 0.9)
-    static let accent = Color(hex: 0xFF8B2E)
-    static let accentDeep = Color(hex: 0xEB4E22)
-    static let accentSoft = Color(hex: 0xFFB25C)
-    static let textPrimary = Color(hex: 0xF2F5FB)
-    static let textSecondary = Color(hex: 0xA7B3C9)
-    static let textTertiary = Color(hex: 0x738099)
-    static let gold = Color(hex: 0xF7C55A)
-    static let green = Color(hex: 0x4AD488)
+    // Firestone app-window 配色：深茄紫底、紫红描边、金色主强调。
+    static let bgTop = Color(hex: 0x1E1024)
+    static let bgBottom = Color(hex: 0x0C0710)
+    static let card = Color(hex: 0x241629, opacity: 0.94)
+    static let cardStroke = Color(hex: 0x3A2440, opacity: 0.9)
+    static let strokeStrong = Color(hex: 0x55305A, opacity: 0.9)
+    static let accent = Color(hex: 0xD9A441)
+    static let accentDeep = Color(hex: 0x9C5A28)
+    static let accentSoft = Color(hex: 0xF0CB79)
+    static let textPrimary = Color(hex: 0xEFE3EF)
+    static let textSecondary = Color(hex: 0xA892AB)
+    static let textTertiary = Color(hex: 0x7D6A82)
+    static let gold = Color(hex: 0xE8B552)
+    static let green = Color(hex: 0x55C18D)
     static let red = Color(hex: 0xFF6B6B)
     static let blue = Color(hex: 0x56A9FF)
-    static let purple = Color(hex: 0xB47CFF)
-    static let panelTop = Color(hex: 0x141B29, opacity: 0.96)
-    static let panelBottom = Color(hex: 0x0A0E17, opacity: 0.96)
+    static let purple = Color(hex: 0xC08DE0)
+    static let panelTop = Color(hex: 0x27182B, opacity: 0.96)
+    static let panelBottom = Color(hex: 0x150B19, opacity: 0.96)
 }
 
 /// 悬浮记牌器配色：参照 Firestone 局内覆盖层——深蓝黑半透明面板、窄行、方形费用宝石、浅灰分节标题条。

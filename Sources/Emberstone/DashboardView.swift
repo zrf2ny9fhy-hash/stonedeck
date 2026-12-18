@@ -76,9 +76,9 @@ struct DashboardView: View {
 struct DashboardBackground: View {
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color(hex: 0x0E1420), Color(hex: 0x06080E)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(colors: [Color(hex: 0x1E0E20), Color(hex: 0x0D060E)], startPoint: .topLeading, endPoint: .bottomTrailing)
             RadialGradient(colors: [Palette.accent.opacity(0.13), Color.clear], center: UnitPoint(x: 0.04, y: -0.04), startRadius: 10, endRadius: 420)
-            RadialGradient(colors: [Color(hex: 0x2F5BC9).opacity(0.13), Color.clear], center: UnitPoint(x: 1.0, y: 1.0), startRadius: 10, endRadius: 520)
+            RadialGradient(colors: [Color(hex: 0x6B2B78).opacity(0.13), Color.clear], center: UnitPoint(x: 1.0, y: 1.0), startRadius: 10, endRadius: 520)
         }
         .ignoresSafeArea()
     }
@@ -194,10 +194,10 @@ struct CardShell<Content: View, Trailing: View>: View {
             .frame(height: 34)
             .frame(maxWidth: .infinity)
             .background(
-                LinearGradient(colors: [Color(hex: 0x1F2838), Color(hex: 0x18202E)], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [Color(hex: 0x361F38), Color(hex: 0x2C182E)], startPoint: .top, endPoint: .bottom)
             )
             .overlay(alignment: .bottom) {
-                Rectangle().fill(Color(hex: 0x080C14).opacity(0.85)).frame(height: 1)
+                Rectangle().fill(Color(hex: 0x130814).opacity(0.85)).frame(height: 1)
             }
 
             VStack(alignment: .leading, spacing: 12) {
@@ -208,7 +208,7 @@ struct CardShell<Content: View, Trailing: View>: View {
         }
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(LinearGradient(colors: [Color(hex: 0x141C2B), Color(hex: 0x0E1420)], startPoint: .top, endPoint: .bottom))
+                .fill(LinearGradient(colors: [Color(hex: 0x29142B), Color(hex: 0x1E0E20)], startPoint: .top, endPoint: .bottom))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -377,8 +377,8 @@ struct LogCard: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x0A0F19)))
-                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x263249), lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x180A19)))
+                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x462649), lineWidth: 1))
 
                 HStack(spacing: 8) {
                     Button {
@@ -451,7 +451,7 @@ struct ImportCard: View {
             VStack(alignment: .leading, spacing: 9) {
                 ZStack(alignment: .topLeading) {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(Color(hex: 0x0A0F19))
+                        .fill(Color(hex: 0x180A19))
                     if importText.isEmpty {
                         Text("粘贴卡组代码（如 AAECAZ8F...），或炉石格式卡组文本（如 2x (1) 银色侍从）")
                             .font(.system(size: 11.5))
@@ -468,7 +468,7 @@ struct ImportCard: View {
                         .padding(.vertical, 5)
                         .frame(height: 68)
                 }
-                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x263249), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x462649), lineWidth: 1))
 
                 HStack(spacing: 8) {
                     TextField("卡组名称（可选）", text: $importName)
@@ -477,8 +477,8 @@ struct ImportCard: View {
                         .foregroundStyle(Palette.textPrimary)
                         .padding(.horizontal, 10)
                         .frame(height: 32)
-                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x0A0F19)))
-                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x263249), lineWidth: 1))
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x180A19)))
+                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x462649), lineWidth: 1))
                     Button("导入卡组") {
                         let result = model.importDeck(text: importText, name: importName)
                         feedback = result
@@ -577,7 +577,7 @@ struct OpponentPlanCard: View {
             VStack(alignment: .leading, spacing: 9) {
                 ZStack(alignment: .topLeading) {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(Color(hex: 0x0A0F19))
+                        .fill(Color(hex: 0x180A19))
                     if planText.isEmpty {
                         Text("粘贴对手卡组代码或卡组文本（如 2x (1) 银色侍从）；对手为对应职业时，左侧面板按牌表显示剩余牌")
                             .font(.system(size: 11.5))
@@ -594,7 +594,7 @@ struct OpponentPlanCard: View {
                         .padding(.vertical, 5)
                         .frame(height: 50)
                 }
-                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x263249), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x462649), lineWidth: 1))
 
                 HStack(spacing: 8) {
                     TextField("牌表名称（可选）", text: $planName)
@@ -603,8 +603,8 @@ struct OpponentPlanCard: View {
                         .foregroundStyle(Palette.textPrimary)
                         .padding(.horizontal, 10)
                         .frame(height: 32)
-                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x0A0F19)))
-                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x263249), lineWidth: 1))
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x180A19)))
+                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x462649), lineWidth: 1))
                     Button("导入对手牌表") {
                         let result = model.importOpponentPlan(text: planText, name: planName)
                         feedback = result
@@ -711,8 +711,8 @@ struct OpponentPlanCard: View {
                                 }
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 6)
-                                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x0E1420)))
-                                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x1E293D), lineWidth: 1))
+                                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x1E0E20)))
+                                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x3A1E3D), lineWidth: 1))
                             }
                         }
                     }
@@ -777,7 +777,7 @@ struct SavedDeckRow: View {
                     .foregroundStyle(Palette.textSecondary)
                     .padding(.horizontal, 8)
                     .frame(height: 21)
-                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: 0x232E42)))
+                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: 0x3F2342)))
             }
             Button("详情", action: detail)
                 .buttonStyle(.plain)
@@ -798,8 +798,8 @@ struct SavedDeckRow: View {
         }
         .padding(.horizontal, 8)
         .frame(height: 38)
-        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(isActive ? Color(hex: 0x1E293C) : Color(hex: 0x161E2D)))
-        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(isActive ? Palette.accent.opacity(0.42) : Color(hex: 0x263349), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(isActive ? Color(hex: 0x391E3C) : Color(hex: 0x2B162D)))
+        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(isActive ? Palette.accent.opacity(0.42) : Color(hex: 0x462649), lineWidth: 1))
     }
 }
 
@@ -993,12 +993,12 @@ struct RankBracketCard: View {
                                 .frame(height: 22)
                                 .background(
                                     RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                        .fill(model.activeRankLadder == ladder ? Palette.accent.opacity(0.20) : Color(hex: 0x141D2D))
+                                        .fill(model.activeRankLadder == ladder ? Palette.accent.opacity(0.20) : Color(hex: 0x2B142D))
                                 )
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                                         .strokeBorder(
-                                            model.activeRankLadder == ladder ? Palette.accent.opacity(0.55) : Color(hex: 0x243047),
+                                            model.activeRankLadder == ladder ? Palette.accent.opacity(0.55) : Color(hex: 0x442447),
                                             lineWidth: 1
                                         )
                                 )
@@ -1047,7 +1047,7 @@ struct RankBracketCard: View {
                         .padding(.horizontal, 8)
                         .frame(maxWidth: .infinity)
                         .frame(height: 26)
-                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x0E1522)))
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x200E22)))
                         .overlay(
                             RoundedRectangle(cornerRadius: 5, style: .continuous)
                                 .strokeBorder(Palette.accent.opacity(0.34), lineWidth: 1)
@@ -1148,10 +1148,10 @@ struct RankBracketCard: View {
                         .frame(height: 180)
                     }
                 }
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(hex: 0x0E1522)))
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(hex: 0x200E22)))
                 .overlay(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(Color(hex: 0x243047), lineWidth: 1)
+                        .strokeBorder(Color(hex: 0x442447), lineWidth: 1)
                 )
 
                 if unrankedCount > 0 {
@@ -1234,7 +1234,7 @@ struct RankBracketCard: View {
                     .padding(.horizontal, 8)
                     .frame(maxWidth: .infinity)
                     .frame(height: 26)
-                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x0E1522)))
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x200E22)))
                     .overlay(
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
                             .strokeBorder(Palette.gold.opacity(0.38), lineWidth: 1)
@@ -1308,11 +1308,11 @@ struct RankBracketCard: View {
             .padding(.vertical, 4)
             .background(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(selected ? Palette.accent.opacity(0.20) : Color(hex: 0x141D2D))
+                    .fill(selected ? Palette.accent.opacity(0.20) : Color(hex: 0x2B142D))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .strokeBorder(selected ? Palette.accent.opacity(0.55) : Color(hex: 0x243047), lineWidth: 1)
+                    .strokeBorder(selected ? Palette.accent.opacity(0.55) : Color(hex: 0x442447), lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
@@ -1362,10 +1362,10 @@ struct RankBracketCard: View {
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x172132)))
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x301732)))
             .overlay(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .strokeBorder(Color(hex: 0x25334A), lineWidth: 1)
+                    .strokeBorder(Color(hex: 0x47254A), lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
@@ -1581,8 +1581,8 @@ struct ArenaRunsCard: View {
             .padding(.horizontal, 7)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x161F2E)))
-            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x243046), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x2C162E)))
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x432446), lineWidth: 1))
         }
         .buttonStyle(.plain)
         .help("打开本轮竞技场详情：套牌牌表、对阵全职业胜率、逐场对局记录")
@@ -1691,7 +1691,7 @@ struct HistoryCard: View {
                         .overlay(
                             RoundedRectangle(cornerRadius: 4, style: .continuous)
                                 .strokeBorder(
-                                    model.historyModeFilter == filter ? Palette.accent.opacity(0.34) : Color(hex: 0x263349),
+                                    model.historyModeFilter == filter ? Palette.accent.opacity(0.34) : Color(hex: 0x462649),
                                     lineWidth: 0.8
                                 )
                         )
@@ -1735,7 +1735,7 @@ struct HistoryCard: View {
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .strokeBorder(selected ? Palette.gold.opacity(0.34) : Color(hex: 0x263349), lineWidth: 0.8)
+                        .strokeBorder(selected ? Palette.gold.opacity(0.34) : Color(hex: 0x462649), lineWidth: 0.8)
                 )
         }
         .buttonStyle(.plain)
@@ -1758,8 +1758,8 @@ struct SummaryStat: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x18212F)))
-        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x263349), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x2D182F)))
+        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x462649), lineWidth: 1))
     }
 }
 
@@ -1816,8 +1816,8 @@ struct HistoryRow: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x161F2E)))
-        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x243046), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x2C162E)))
+        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color(hex: 0x432446), lineWidth: 1))
     }
 }
 
@@ -1938,14 +1938,14 @@ struct CollectionDeckRow: View {
                 .foregroundStyle(Palette.textSecondary)
                 .padding(.horizontal, 8)
                 .frame(height: 21)
-                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: 0x232E42)))
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color(hex: 0x3F2342)))
         }
         .padding(.horizontal, 8)
         .frame(height: 38)
-        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(isSelected ? Color(hex: 0x1E293C) : Color(hex: 0x161E2D)))
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(isSelected ? Color(hex: 0x391E3C) : Color(hex: 0x2B162D)))
         .overlay(
             RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .strokeBorder(isSelected ? Palette.accent.opacity(0.42) : Color(hex: 0x263349), lineWidth: 1)
+                .strokeBorder(isSelected ? Palette.accent.opacity(0.42) : Color(hex: 0x462649), lineWidth: 1)
         )
     }
 }
@@ -2036,7 +2036,7 @@ struct LearnedDeckRow: View {
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 2, style: .continuous).fill(Color(hex: 0x1C283B))
+                    RoundedRectangle(cornerRadius: 2, style: .continuous).fill(Color(hex: 0x381C3B))
                     RoundedRectangle(cornerRadius: 2, style: .continuous)
                         .fill(LinearGradient(colors: [Palette.accentSoft, Palette.accent], startPoint: .leading, endPoint: .trailing))
                         .frame(width: max(3, geo.size.width * progress))
@@ -2046,10 +2046,10 @@ struct LearnedDeckRow: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x161F2E)))
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x2C162E)))
         .overlay(
             RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .strokeBorder(isActive ? Palette.green.opacity(0.45) : Color(hex: 0x243046), lineWidth: 1)
+                .strokeBorder(isActive ? Palette.green.opacity(0.45) : Color(hex: 0x432446), lineWidth: 1)
         )
     }
 }
@@ -2082,7 +2082,7 @@ struct CardDatabaseCard: View {
                 HStack(spacing: 6) {
                     SummaryStat(value: "\(info.cardCount)", title: "卡牌总数", tint: Palette.textPrimary)
                     SummaryStat(value: "\(info.relationCount)", title: "衍生关系", tint: Palette.accentSoft)
-                    SummaryStat(value: "\(info.standardSets.count)", title: "标准系列", tint: Color(hex: 0x62B8FF))
+                    SummaryStat(value: "\(info.standardSets.count)", title: "标准系列", tint: Color(hex: 0xD4B5F0))
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("全部卡牌（含未收藏令牌与衍生卡）· 数据更新 \(updatedText)")
@@ -2178,7 +2178,7 @@ struct BattlegroundsScoreCard: View {
                 HStack(spacing: 10) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(LinearGradient(colors: [Color(hex: 0x2B3D62), Color(hex: 0x16243A)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .fill(LinearGradient(colors: [Color(hex: 0x5D2B62), Color(hex: 0x37163A)], startPoint: .topLeading, endPoint: .bottomTrailing))
                             .frame(width: 54, height: 54)
                         Image(systemName: "dice.fill")
                             .font(.system(size: 22, weight: .bold))
