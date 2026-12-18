@@ -3,10 +3,17 @@
 > 本版并入：《stonedeck「学习我的打法」开发文档（v0.4，经审阅修订）》全文，见篇末「附篇：打法学习 / D5–D6」。附篇保留原 §0–§14 编号，文内 § 引用均指附篇。
 > 适用基线：stonedeck **v2.0.38**（2026-12-18 自测 **73 组 / 4606 条断言通过**）
 > 代码范围：`Sources/EmberstoneCore`（解析与快照）+ `Sources/Emberstone`（App/UI）+ `Tests/EmberstoneSelfTest` + `scripts/` + `docs/`
-> 当前版本 v2.2.10。新工作按 [2.2 开发与验收计划](stonedeck-v2.2.md) 跟踪。
+> 当前版本 v2.2.11。新工作按 [2.2 开发与验收计划](stonedeck-v2.2.md) 跟踪。
 > 定位：面向 Firestone 功能对齐的可执行开发文档；已实现项在 §0.0、§0.3、§1.2 和各节标题中标注，未标注的 P1 及之后项目默认尚未实现。
 
 ## 当前开发计划（v2.0.38 之后）
+
+### v2.2.11 · 竞技场选英雄误算入选牌修复
+
+- 用户反馈竞技场选牌时选择战士职业也算入了选牌。定位 `ArenaLogParser.feed`：
+  - 真实日志（2026-12-19 06:39 Arena.log）顺序：`OnBegin`（phase=choosingHero）→ `SetDraftMode - DRAFTING`（原代码立即 phase=drafting）→ `Client chooses: 安海尔德 (HERO_01e)` → `OnChosen(): hero=HERO_01e`。`SetDraftMode - DRAFTING` 在选英雄阶段也会出现，过早切到 drafting 导致把英雄卡当第 1 张选牌。
+  - 修复：`SetDraftMode - DRAFTING` 仅在 `state.heroCardID != nil`（已收到 OnChosen）时才切 drafting；`Client chooses` 对 `HERO_` 前缀的英雄卡一律忽略（双保险）。
+- 新增回归测试 `arenaLogChoosingHeroNotCounted`；记录见 [2.2 计划 §8.14](stonedeck-v2.2.md#814-v2211竞技场选英雄误算入选牌修复)。
 
 ### v2.2.10 · 覆盖层标记位置校准（T06/T07）
 

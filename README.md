@@ -1,4 +1,9 @@
-# stonedeck v2.2.10
+# stonedeck v2.2.11
+
+## v2.2.11 竞技场选英雄误算入选牌修复
+
+- **选英雄被算成第 1 张选牌**：竞技场选英雄阶段的日志顺序是 `OnBegin → SetDraftMode - DRAFTING → Client chooses: 安海尔德 (HERO_01e) → OnChosen(): hero=…`。原先 `SetDraftMode - DRAFTING` 会立刻把阶段从 `choosingHero` 切到 `drafting`，导致选英雄那行 `Client chooses` 把战士英雄卡（`HERO_01e`）误算成选牌。
+- 修复：`SetDraftMode - DRAFTING` 只在已收到 `OnChosen(): hero=` 后才切到 drafting；`Client chooses` 里对 `HERO_` 前缀的英雄卡一律过滤（双保险）。
 
 ## v2.2.10 覆盖层标记位置校准（T06/T07）
 

@@ -276,3 +276,11 @@ Power.log / Decks.log / Arena.log → 解析器 → GameSnapshot → 牌表补�
 | 随从序号整体偏左 | `boardX` 用 18%–82% 均分（左对齐），而炉石随从是居中对称排列 | `boardX` 改为居中对称：7 个槽位 33%–67%，N 个随从取连续 N 槽并整体居中（奇数个中间居中、偶数个对称两侧） |
 
 验证：`swift build` 通过；自测 80/80 组、4,830 条断言通过；快照 `overlay_board_hand.png`（1600×900）显示 4 个对手手牌圆标在顶部 5%–7%（此前在 11%+ 偏下）、3 个我方随从序号在 56% 高度居中对称（此前在 80% 英雄区）。校准基于真实对局截图（炉石窗口 1512×892）实测的卡背/随从位置比例。
+
+### 8.14 v2.2.11：竞技场选英雄误算入选牌修复
+
+| 问题 | 原因 | 修正 |
+| --- | --- | --- |
+| 竞技场选牌时选择战士职业也被算入选牌（牌表第 1 张变成英雄卡 `HERO_01e`） | 真实日志顺序 `OnBegin`（choosingHero）→ `SetDraftMode - DRAFTING` → `Client chooses: 安海尔德 (HERO_01e)` → `OnChosen(): hero=`；原 `SetDraftMode - DRAFTING` 无条件把 phase 切到 drafting，导致选英雄的 `Client chooses` 被 `state.cards.append` | `SetDraftMode - DRAFTING` 改为仅 `state.heroCardID != nil` 时才切 drafting；`Client chooses` 增加 `!picked.hasPrefix("HERO_")` 过滤（双保险，即使 phase 状态异常也不会把英雄卡算进牌表） |
+
+验证：`swift build` 通过；自测 81/81 组、4,837 条断言（新增 `arenaLogChoosingHeroNotCounted`）；真实 Arena.log（2026-12-19 06:39 这局 9613875906）复算：28 次 `Client chooses` 中 1 次为英雄 `HERO_01e`、27 次真实选牌，修复后英雄不再计入，最终 30 张牌表由 `OnChoicesAndContents` 完整列表对齐（`arena_decks.json` 三条记录均 30 张且无英雄卡）。

@@ -32,6 +32,7 @@ let checks: [(String, () throws -> Void)] = [
     ("playstyleProfileLearnsHistoryAndMulligan", CoreChecks.playstyleProfileLearnsHistoryAndMulligan),
     ("deathKnightRuneRequirements", CoreChecks.deathKnightRuneRequirements),
     ("arenaLogDraftTracking", CoreChecks.arenaLogDraftTracking),
+    ("arenaLogChoosingHeroNotCounted", CoreChecks.arenaLogChoosingHeroNotCounted),
     ("arenaRedraftReplay", CoreChecks.arenaRedraftReplay),
     ("reconnectAndRewards", CoreChecks.reconnectAndRewards),
     ("lobbyPagesAndDuration", CoreChecks.lobbyPagesAndDuration),

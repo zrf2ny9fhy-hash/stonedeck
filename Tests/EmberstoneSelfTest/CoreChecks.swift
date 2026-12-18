@@ -334,6 +334,33 @@ enum CoreChecks {
         expect(parser.state.phase == .choosingHero)
     }
 
+    /// Arena.log：选英雄阶段的 `SetDraftMode - DRAFTING` 与 `Client chooses: 英雄 (HERO_xx)` 不应算入选牌。
+    /// 真实日志（见 2026-12-19 06:39 的 Arena.log）顺序：
+    ///   OnBegin → SetDraftMode - DRAFTING → Client chooses 英雄(HERO_xx) → OnChosen(): hero= → 后续选牌…
+    static func arenaLogChoosingHeroNotCounted() {
+        let parser = ArenaLogParser()
+        parser.feed([
+            "D 12:00:00.0000000 Arena.Debug() - [Arena] DraftManager.OnBegin - Got new draft deck with ID: 9613875906",
+            "D 12:00:00.1000000 Arena.Debug() - [Arena] SetDraftMode - DRAFTING",
+            "D 12:00:01.0000000 Arena.Debug() - [Arena] Client chooses: 安海尔德 (HERO_01e)",
+        ])
+        // 选英雄的 Client chooses 之前不应进入 drafting，也不应把英雄算入 cards。
+        expect(parser.state.heroCardID == nil)
+        expect(parser.state.cards.isEmpty)
+        expect(parser.state.phase == .choosingHero)
+
+        parser.feed([
+            "D 12:00:02.0000000 Arena.Debug() - [Arena] DraftManager.OnChosen(): hero=HERO_01e premium=STANDARD",
+        ])
+        expect(parser.state.heroCardID == "HERO_01e")
+        expect(parser.state.phase == .drafting)
+        expect(parser.state.cards.isEmpty)
+
+        // 后续真正的选牌才计入。
+        parser.feed(["D 12:00:03.0000000 Arena.Debug() - [Arena] Client chooses: 偃息的焰喉 (WW_375)"])
+        expect(parser.state.cards == ["WW_375"])
+    }
+
     /// 竞技场「你的等级 996」与天梯选牌页的亮星计数。
     static func arenaRatingAndRankStarsOCR() {
         typealias Line = ArenaRatingTextParser.Line

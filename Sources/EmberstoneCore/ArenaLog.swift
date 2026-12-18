@@ -157,7 +157,12 @@ public final class ArenaLogParser {
         }
         if line.contains("SetDraftMode - DRAFTING") {
             commitPendingDeck()
-            state.phase = .drafting
+            // 「DRAFTING」在选英雄阶段也会出现（选英雄也是 draft 模式的一部分）。
+            // 只有已经收到 `OnChosen(): hero=`（即真正开始选牌）才切到 drafting，
+            // 否则保持 choosingHero，避免把选英雄的 `Client chooses: 安海尔德 (HERO_xx)` 误算成选牌。
+            if state.heroCardID != nil {
+                state.phase = .drafting
+            }
             return
         }
         if line.contains("SetDraftMode - ACTIVE_DRAFT_DECK") {
@@ -185,6 +190,9 @@ public final class ArenaLogParser {
         }
         if line.contains("Client chooses:") {
             guard let picked = Self.pickedCardID(in: line), !picked.isEmpty else { return }
+            // 选英雄也是一次 `Client chooses`（`Client chooses: 安海尔德 (HERO_01e)`），
+            // 英雄卡（HERO_ 前缀）不是选牌，直接忽略，避免误算入 30 张牌表。
+            guard !picked.hasPrefix("HERO_") else { return }
             // 重选/换牌阶段由 Draft deck contains card 的完整列表决定，避免把 5 张追加到 30 张。
             if state.phase == .drafting {
                 state.cards.append(picked)
