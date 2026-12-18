@@ -120,6 +120,7 @@ struct DashboardTabStrip: View {
     let options: [DashboardTabOption]
     let selectedID: String
     let onSelect: (String) -> Void
+    @State private var hoveredID: String?
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -140,7 +141,8 @@ struct DashboardTabStrip: View {
                         .frame(height: 30)
                         .background(
                             RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .fill(active ? Palette.gold.opacity(0.10) : Color.clear)
+                                .fill(active ? Palette.gold.opacity(0.10)
+                                      : (option.id == hoveredID ? Palette.gold.opacity(0.065) : Color.clear))
                         )
                         .overlay(alignment: .bottom) {
                             if active {
@@ -152,6 +154,10 @@ struct DashboardTabStrip: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .onHover { inside in
+                        if inside { hoveredID = option.id }
+                        else if hoveredID == option.id { hoveredID = nil }
+                    }
                 }
             }
         }
@@ -162,10 +168,11 @@ struct DashboardTabStrip: View {
 struct DashboardSideRail: View {
     let selectedID: String
     let onSelect: (String) -> Void
+    @State private var hoveredID: String?
 
     var body: some View {
         VStack(spacing: 4) {
-            ForEach(DashboardSection.allCases) { section in
+            ForEach(Array(DashboardSection.allCases.enumerated()), id: \.offset) { index, section in
                 let active = section.rawValue == selectedID
                 Button {
                     onSelect(section.rawValue)
@@ -182,7 +189,8 @@ struct DashboardSideRail: View {
                     .frame(width: 55, height: 52)
                     .background(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(active ? Palette.gold.opacity(0.11) : Color.clear)
+                            .fill(active ? Palette.gold.opacity(0.11)
+                                  : (section.rawValue == hoveredID ? Palette.gold.opacity(0.055) : Color.clear))
                     )
                     .overlay(alignment: .leading) {
                         if active {
@@ -195,7 +203,12 @@ struct DashboardSideRail: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .help(section.title)
+                .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+                .onHover { inside in
+                    if inside { hoveredID = section.rawValue }
+                    else if hoveredID == section.rawValue { hoveredID = nil }
+                }
+                .help("\(section.title)（⌘\(index + 1)）")
             }
             Spacer(minLength: 0)
         }
