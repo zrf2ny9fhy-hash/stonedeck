@@ -1,6 +1,13 @@
 import SwiftUI
 import EmberstoneCore
 
+private enum MyDeckSort: String, CaseIterable, Identifiable {
+    case recent = "最近更新"
+    case name = "名称"
+    case winRate = "胜率"
+    var id: String { rawValue }
+}
+
 /// Firestone「My Decks」风格：套牌 tile 网格 + 搜索 / 格式 / 职业筛选。
 /// 只负责展示与筛选；详情窗口、悬浮套牌预览仍复用现有入口。
 struct MyDecksPage: View {
@@ -9,6 +16,8 @@ struct MyDecksPage: View {
     @State private var query = ""
     @State private var format = "全部格式"
     @State private var heroClassRaw = "ALL"
+    @State private var sort: MyDeckSort = .recent
+    @State private var hoveredDeckID: String?
 
     private var classes: [HeroClass] {
         Array(Set(model.collectionDecks.compactMap(\.heroClass))).sorted { $0.rawValue < $1.rawValue }
@@ -23,6 +32,26 @@ struct MyDecksPage: View {
         }.sorted { $0.updatedAt > $1.updatedAt }
     }
 
+    private var visibleDecks: [CollectionDeck] {
+        let base = filtered
+        switch sort {
+        case .recent:
+            return base
+        case .name:
+            return base.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        case .winRate:
+            let rates = Dictionary(uniqueKeysWithValues: base.map {
+                ($0.id, model.winStats(forCollectionDeck: $0).winRate ?? -1)
+            })
+            return base.sorted {
+                let ar = rates[$0.id] ?? -1
+                let br = rates[$1.id] ?? -1
+                if ar != br { return ar > br }
+                return $0.updatedAt > $1.updatedAt
+            }
+        }
+    }
+
     private var classTitle: String {
         heroClassRaw == "ALL" ? "全部职业" : (HeroClass(rawValue: heroClassRaw)?.displayName ?? "全部职业")
     }
@@ -34,9 +63,18 @@ struct MyDecksPage: View {
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Palette.gold)
                 Spacer()
-                Text("\(filtered.count) / \(model.collectionDecks.count) 副")
+                Text("\(visibleDecks.count) / \(model.collectionDecks.count) 副")
                     .font(.system(size: 9.5))
                     .foregroundStyle(Palette.textTertiary)
+                Menu {
+                    ForEach(MyDeckSort.allCases) { value in
+                        Button(value.rawValue) { sort = value }
+                    }
+                } label: {
+                    filterLabel("排序：\(sort.rawValue)")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
             }
             HStack(spacing: 8) {
                 TextField("搜索套牌…", text: $query)
@@ -75,14 +113,14 @@ struct MyDecksPage: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.textSecondary)
                     .padding(.vertical, 18)
-            } else if filtered.isEmpty {
+            } else if visibleDecks.isEmpty {
                 Text("没有符合筛选条件的套牌。")
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.textSecondary)
                     .padding(.vertical, 18)
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 10)], spacing: 10) {
-                    ForEach(filtered) { deck in
+                    ForEach(visibleDecks) { deck in
                         deckTile(deck)
                     }
                 }
@@ -169,7 +207,14 @@ struct MyDecksPage: View {
             .padding(.vertical, 6)
         }
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(hex: 0x1A0F1E)))
-        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Palette.cardStroke, lineWidth: 1))
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(hoveredDeckID == deck.id ? Palette.gold.opacity(0.62) : Palette.cardStroke, lineWidth: 1)
+        )
+        .onHover { inside in
+            if inside { hoveredDeckID = deck.id }
+            else if hoveredDeckID == deck.id { hoveredDeckID = nil }
+        }
         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .contextMenu {
             Button("查看详情") { openDeckDetail(deck) }
