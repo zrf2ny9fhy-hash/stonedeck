@@ -93,3 +93,58 @@ extension CoreChecks {
         expect(gate.observe(arena: true, battlegrounds: false, rating: 996, at: 21) == .arena)
     }
 }
+
+extension CoreChecks {
+    static func reconnectAndRewards() {
+        let parser = ArenaLogParser()
+        let header = "DraftManager.OnChoicesAndContents - Draft Deck ID: 123, Hero Card = HERO_09"
+        let active = "SetDraftMode - ACTIVE_DRAFT_DECK"
+        let redraft = "SetDraftMode - REDRAFTING"
+        let pick = "D 11:12:01.0000000 [Arena] Client chooses: 甲 (A)"
+        let second = "D 11:12:03.0000000 [Arena] Client chooses: 甲 (A)"
+        parser.feed([header, active, redraft, pick])
+        parser.reconnect()
+        expect(parser.state.deckID == nil)
+        parser.feed([header, active, redraft, pick, second])
+        expect(parser.state.redraftPicks == ["A","A"])
+        parser.feed([active, redraft, second])
+        expect(parser.state.redraftPicks == ["A","A"])
+        let deck = CollectionDeck(id: "123", name: "测试", code: "test",
+                                  cards: [DeckCardEntry(cardID: "A", count: 30)], heroClassRaw: nil, format: nil)
+        expect(parser.confirm(deck))
+        parser.feed([redraft, "Client chooses: 乙 (B)"])
+        expect(parser.state.previewCards(saved: nil).count == 31)
+        parser.reconnect()
+        parser.feed([header, active])
+        expect(parser.state.previewCards(saved: nil).last == "B")
+        parser.feed("SetDraftMode - IN_REWARDS")
+        expect(parser.state.phase == .rewards && parser.state.redraftPicks.isEmpty)
+        expect(!parser.confirm(deck))
+        parser.reconnect()
+        parser.feed([header, active])
+        expect(parser.state.confirmed == nil)
+        parser.feed([redraft, pick])
+        parser.reconnect()
+        parser.feed([header.replacingOccurrences(of: "123", with: "456"), active])
+        expect(parser.state.redraftPicks.isEmpty && parser.state.confirmed == nil)
+    }
+
+    static func lobbyPagesAndDuration() {
+        expect(LobbyPage.resolve(titles: ["标准模式"], arena: false, battlegrounds: false) == .ranked(.standard))
+        expect(LobbyPage.resolve(titles: ["狂野"], arena: false, battlegrounds: false) == .ranked(.wild))
+        expect(LobbyPage.resolve(titles: ["标准","狂野"], arena: false, battlegrounds: false) == .conflict)
+        expect(LobbyPage.resolve(titles: ["标准"], arena: true, battlegrounds: false) == .conflict)
+        expect(LobbyPage.resolve(titles: [], arena: true, battlegrounds: true) == .conflict)
+        expect(LobbyPage.resolve(titles: [], arena: false, battlegrounds: false) == .unknown)
+        expect(LobbyPage.resolve(titles: [], arena: true, battlegrounds: false) == .arena)
+        expect(LobbyPage.resolve(titles: [], arena: false, battlegrounds: true) == .battlegrounds)
+        let now = Date()
+        var replay = ReplayDocument(id: "test", startedAt: now, endedAt: now.addingTimeInterval(547),
+            deckName: "", localHeroClassRaw: "", opponentHeroClassRaw: "", resultRaw: "win", modeRaw: nil, frames: [])
+        expect(replay.durationLabel == "9:07")
+        replay.endedAt = now.addingTimeInterval(-1)
+        expect(replay.durationLabel == "时长未知")
+        replay.endedAt = nil
+        expect(replay.durationLabel == "时长未知")
+    }
+}

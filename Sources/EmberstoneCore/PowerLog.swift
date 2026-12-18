@@ -113,9 +113,11 @@ public struct SummonEvent: Sendable, Hashable {
     public let playerEntityID: Int
     public let turn: Int
     public let fromHand: Bool
+    public let originalCardID: String?
     public let at: Date?
 
-    public init(entityID: Int, playerEntityID: Int, turn: Int, fromHand: Bool, at: Date? = nil) {
+    public init(entityID: Int, playerEntityID: Int, turn: Int, fromHand: Bool, at: Date? = nil, originalCardID: String? = nil) {
+        self.originalCardID = originalCardID
         self.entityID = entityID
         self.playerEntityID = playerEntityID
         self.turn = turn
@@ -1263,7 +1265,7 @@ public final class PowerLogParser {
                     playerEntityID: player.id,
                     turn: game.currentTurn,
                     fromHand: old == .hand,
-                    at: currentLineDate
+                    at: currentLineDate, originalCardID: game.effectiveCardID(for: e)
                 ))
             }
         }

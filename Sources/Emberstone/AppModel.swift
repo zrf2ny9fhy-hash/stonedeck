@@ -315,6 +315,20 @@ final class AppModel: ObservableObject {
     }
     /// 识别候选需要连续出现两帧才写入，避免单帧 OCR 误判。
     private var rankObservationGate = RankObservationGate()
+    private var lobbyPage: LobbyPage = .unknown
+    private(set) var pageRevision = 0
+    func updateLobbyPage(_ page: LobbyPage) {
+        guard page != lobbyPage else { return }
+        lobbyPage = page
+        pageRevision += 1
+        rankObservationGate.reset()
+        if case .ranked = page { leaveArenaScreen() }
+        if page == .battlegrounds {
+            arenaScreenSuppression = true
+            if showingDeckPreview { clearDeckPreview() }
+            recomputeOverlayVisibility()
+        }
+    }
     /// 当前「记录胜率」卡片所展示的天梯（跟随 historyModeFilter 的标准/狂野；其他过滤保留上一次）。
     @Published private(set) var activeRankLadder: RankedLadder = .standard {
         didSet { if oldValue != activeRankLadder { saveRankLaddersIfNeeded() } }
@@ -639,7 +653,7 @@ final class AppModel: ObservableObject {
     private func setupArenaMonitor() {
         arenaMonitor.onReset = { [weak self] in
             self?.trace(TraceEvent(.arena, reset: true))
-            self?.arenaLogParser.reset()
+            self?.arenaLogParser.reconnect()
             self?.lastArenaDraftSnapshot = ArenaDraftSnapshot()
             self?.arenaDraftDeck = nil
             if self?.arenaDraftInProgress == true { self?.arenaDraftInProgress = false }
@@ -661,8 +675,20 @@ final class AppModel: ObservableObject {
     /// 把 Arena.log 的选牌/牌库状态变成右侧可显示的 Deck。
     private func applyArenaDraftSnapshot(_ state: ArenaDraftSnapshot) {
         guard !isDemoRunning else { return }
+        if state.phase == .rewards {
+            arenaDraftDeck = nil
+            lastArenaDeck = nil
+            arenaDraftInProgress = false
+            if previewDeckKind == .arena { clearDeckPreview() }
+            if snapshot == nil || snapshot?.phase == .ended {
+                cancelRecapTimer()
+                arenaScreenSuppression = true
+                recomputeOverlayVisibility()
+            }
+            return
+        }
         guard state.phase == .drafting || state.phase == .activeDeck
-                || state.phase == .redrafting || state.phase == .rewards else {
+                || state.phase == .redrafting else {
             if state.phase == .choosingHero {
                 arenaDraftDeck = nil
                 lastArenaDeck = nil
@@ -1372,7 +1398,7 @@ final class AppModel: ObservableObject {
     /// - 正在三选一且有 Arena.log 选牌状态：显示已选牌；
     /// - 选英雄或没有任何可用数据：隐藏，避免显示上一轮旧套牌。
     func followArenaFromScreen(active: Bool) {
-        guard !isDemoRunning else { return }
+        guard !isDemoRunning, lastArenaDraftSnapshot.phase != .rewards else { return }
         if deckEditorPreviewActive { deckEditorPreviewActive = false }
         if deckEditorRuneSlots != nil { deckEditorRuneSlots = nil }
         if active, let deck = arenaDraftDeck ?? lastArenaDeck {
@@ -1502,6 +1528,10 @@ final class AppModel: ObservableObject {
 
     /// 对局结束后要恢复显示的卡组：优先本局实际用到的卡组，其次当前选中的收藏/导入卡组。
     private var postgameDeck: Deck? {
+        if lastStartedKind == .arena || snapshot?.mode == .arena {
+            if lastArenaDraftSnapshot.phase == .rewards { return nil }
+            return arenaDraftDeck ?? lastArenaDeck ?? lastGameDeck
+        }
         if let deck = lastGameDeck { return deck }
         if let selected = selectedCollectionDeck { return selected.asDeck() }
         if let id = autoDetectedDeckID, let deck = decks.first(where: { $0.id == id }) { return deck }
@@ -1784,6 +1814,14 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func acceptsRankCapture(_ ladder: RankedLadder) -> Bool {
+        switch lobbyPage {
+        case .arena, .battlegrounds, .conflict: return false
+        case let .ranked(current): return ladder == current
+        case .unknown: return true
+        }
+    }
+
     /// Watcher 在开局后自动识别到段位时调用。
     func applyScreenDetectedRank(_ position: RankPosition, mode: PlayMode? = nil) {
         selectRankPosition(position, source: .screen, ladder: mode.flatMap { RankedLadder(mode: $0) })
@@ -1799,19 +1837,21 @@ final class AppModel: ObservableObject {
         source: ScreenRankObservationSource,
         confidence: Double
     ) -> Bool {
+        guard acceptsRankCapture(ladder) else { return false }
         let currentPosition = rankPositionsByLadder[ladder.rawValue]
         let currentStars = rankStarsByLadder[ladder.rawValue]
-        let changed = currentPosition != position || (stars != nil && currentStars != stars)
+        let changed = (source == .lobby && ladder != activeRankLadder) || currentPosition != position || (stars != nil && currentStars != stars)
         if !changed {
             rankObservationGate.reset()
             return true
         }
-        let key = "\(ladder.rawValue)|\(position.encoded)|\(stars.map(String.init) ?? "-")"
+        let key = "\(source.rawValue)|\(ladder.rawValue)|\(position.encoded)|\(stars.map(String.init) ?? "-")"
         guard rankObservationGate.observe(key, confidence: confidence) else {
             rankDetectionStatus = "正在确认屏幕识别结果（\(ladder.title) \(position.title)"
                 + (stars.map { " · \($0)星" } ?? "") + "）…"
             return false
         }
+        if source == .lobby, ladder != activeRankLadder { selectRankLadder(ladder) }
         selectRankPosition(position, source: .screen, ladder: ladder)
         if let stars { applyScreenDetectedRankStars(stars, ladder: ladder) }
         return true

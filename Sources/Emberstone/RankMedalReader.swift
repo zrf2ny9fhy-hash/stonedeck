@@ -175,13 +175,14 @@ final class RankMedalWatcher {
         busy = true
         lastAttemptAt = Date()
         attempts += 1
+        let revision = model.pageRevision
         Task { @MainActor in
             defer { self.busy = false }
             guard let guess = await RankMedalCamera.captureAndRecognize() else { return }
             // 置信度不够时不覆盖当前段位，等下一次重试
             guard guess.digitConfidence >= 0.60, guess.leagueConfidence >= 0.60 else { return }
             // 等待截图期间可能已经换局或用户手动设置了段位
-            guard token == self.currentToken, !model.isManualRankLockedForCurrentGame() else { return }
+            guard revision == model.pageRevision, model.snapshot?.gameCreatedToken == token, model.snapshot?.phase != .ended, token == self.currentToken, !model.isManualRankLockedForCurrentGame() else { return }
             // 天梯选牌页能同时读出「联赛+级数+星数」，是更强的信号；对局内徽章更小、受背景光影响，
             // 已有选牌页识别结果时不要用这里的低置信颜色分类把它覆盖（实测铂金5曾被误判成青铜5）。
             if let ladder = RankedLadder(mode: snap.mode),
@@ -223,10 +224,13 @@ final class RankMedalWatcher {
         busy = true
         postGameAttempts += 1
         lastPostGameAttemptAt = Date()
+        let revision = model.pageRevision
         Task { @MainActor in
             defer { self.busy = false }
             guard let image = await RankMedalCamera.captureWindowImage(),
-                  self.postGameToken == token,
+                  self.postGameToken == token, revision == model.pageRevision,
+                  model.snapshot?.gameCreatedToken == token, model.snapshot?.phase == .ended,
+                  !model.isManualRankLockedForCurrentGame(),
                   let result = PostGameRankOCR.recognize(image: image) else { return }
             if self.model.submitScreenRankObservation(
                 ladder: ladder, position: result.position, stars: result.stars,

@@ -700,6 +700,8 @@ public enum GameSnapshotBuilder {
                 )
             }
         }
+        // 场上与历史记录按实体去重，变形不应改写打出时的牌。
+        let entered = Set(state.summonEvents.map(\.entityID))
         for e in state.entities.values where e.zone == .play {
             guard let cid = state.effectiveCardID(for: e), let info = cardDB.card(id: cid) else { continue }
             let owner = ownerEntityID(of: e, state: state)
@@ -708,7 +710,8 @@ public enum GameSnapshotBuilder {
             // 「本牌/本随从」是牌自身的减费/成长，不是全局影响（例如恩佐斯的自我减费）。
             let isSelfOnlyText = info.plainText.contains("本牌") || info.plainText.contains("本随从")
             let hasPersistentText = hasWholeGameEffectText(info.plainText) && !isSelfOnlyText
-            guard isAura || hasPersistentText else { continue }
+            guard !e.tagBool("SILENCED"), isAura || hasPersistentText else { continue }
+            if !isAura && entered.contains(e.id) { continue }
             var sourceCardID: String?
             var sourceName: String?
             if (info.type ?? "").uppercased() == "ENCHANTMENT",
@@ -725,25 +728,26 @@ public enum GameSnapshotBuilder {
             )
         }
         for ev in state.summonEvents {
-            guard let e = state.entities[ev.entityID], let cid = state.effectiveCardID(for: e), let info = cardDB.card(id: cid) else { continue }
+            guard let e = state.entities[ev.entityID], let cid = ev.originalCardID ?? state.effectiveCardID(for: e), let info = cardDB.card(id: cid) else { continue }
             let isSelfOnlyText = info.plainText.contains("本牌") || info.plainText.contains("本随从")
             guard hasWholeGameEffectText(info.plainText), !isSelfOnlyText else { continue }
+            guard ev.playerEntityID == localID || ev.playerEntityID == oppID else { continue }
+            // 召唤出的战吼随从不等同于从手牌打出。
+            if !ev.fromHand && info.plainText.contains("战吼") { continue }
+            if (info.mechanics ?? []).contains("AURA") { continue }
             let ownerIsLocal = ev.playerEntityID == localID
-            let key = "\(GlobalEffectInfo.Kind.persistent.rawValue)|\(cid)|\(ownerIsLocal)"
-            if globalByKey[key] == nil {
-                var sourceCardID: String?
-                var sourceName: String?
-                if (e.cardType ?? "").uppercased() == "SPELL", !ev.fromHand,
-                   let creatorID = e.tagInt("CREATOR"), let creator = state.entities[creatorID],
-                   let sourceCID = state.effectiveCardID(for: creator), !sourceCID.isEmpty, sourceCID != cid {
-                    sourceCardID = sourceCID
-                    sourceName = cardDB.displayName(for: sourceCID)
-                }
-                mergeGlobal(
-                    cardID: cid, ownerIsLocal: ownerIsLocal, kind: .persistent, turn: ev.turn,
-                    sourceCardID: sourceCardID, sourceName: sourceName
-                )
+            var sourceCardID: String?
+            var sourceName: String?
+            if (e.cardType ?? "").uppercased() == "SPELL", !ev.fromHand,
+               let creatorID = e.tagInt("CREATOR"), let creator = state.entities[creatorID],
+               let sourceCID = state.effectiveCardID(for: creator), !sourceCID.isEmpty, sourceCID != cid {
+                sourceCardID = sourceCID
+                sourceName = cardDB.displayName(for: sourceCID)
             }
+            mergeGlobal(
+                cardID: cid, ownerIsLocal: ownerIsLocal, kind: .persistent, turn: ev.turn,
+                sourceCardID: sourceCardID, sourceName: sourceName
+            )
         }
         let globalEffects = globalByKey.values.map { agg in
             GlobalEffectInfo(

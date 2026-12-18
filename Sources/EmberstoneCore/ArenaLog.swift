@@ -41,6 +41,19 @@ public final class ArenaLogParser {
     public private(set) var state = ArenaDraftSnapshot()
     private var pendingDeckCards: [String]?
     private var readingDeck = false
+    private var interrupted: ArenaDraftSnapshot?
+    private var pickLines = Set<String>()
+
+    /// 仅在日志监视器重连时保留一份候选，直到相同 ID 再次出现。
+    public func reconnect() {
+        let backup = state.deckID == nil ? interrupted : state
+        let seen = pickLines
+        reset()
+        if let backup, backup.phase == .activeDeck || backup.phase == .redrafting {
+            interrupted = backup
+            pickLines = seen
+        }
+    }
 
     // 两个日志监视器独立回调。仅在短时间内等待相同 ID 的重选批次。
     private var waitingEdit: (CollectionDeck, TimeInterval)?
@@ -79,6 +92,8 @@ public final class ArenaLogParser {
     public init() {}
 
     public func reset() {
+        interrupted = nil
+        pickLines.removeAll()
         waitingEdit = nil
         state = ArenaDraftSnapshot()
         pendingDeckCards = nil
@@ -94,6 +109,8 @@ public final class ArenaLogParser {
     public func feed(_ line: String) {
         if line.contains("DraftManager.OnBegin - Got new draft deck with ID:") {
             let id = Self.value(after: "with ID:", in: line)?.split(separator: " ").first.map(String.init)
+            interrupted = nil
+            pickLines.removeAll()
             state = ArenaDraftSnapshot()
             state.deckID = id
             state.phase = .choosingHero
@@ -112,7 +129,13 @@ public final class ArenaLogParser {
             if let id = Self.value(after: "Draft Deck ID:", in: line)?.split(separator: ",").first
                 .map({ $0.trimmingCharacters(in: .whitespaces) }) {
                 if state.deckID != id {
-                    state = ArenaDraftSnapshot()
+                    if let previous = interrupted, previous.deckID == id {
+                        state = previous
+                    } else {
+                        state = ArenaDraftSnapshot()
+                        pickLines.removeAll()
+                    }
+                    interrupted = nil
                 }
                 state.deckID = id
             }
@@ -144,12 +167,19 @@ public final class ArenaLogParser {
         }
         if line.contains("SetDraftMode - REDRAFTING") {
             commitPendingDeck()
-            if state.phase != .redrafting { state.redraftPicks = [] }
+            // ACTIVE → REDRAFTING 也可能只是同一轮重连。仅最终确认后清空。
+            if state.phase != .redrafting && state.redraftPicks.isEmpty {
+                pickLines.removeAll()
+            }
             state.phase = .redrafting
             return
         }
         if line.contains("SetDraftMode - IN_REWARDS") {
             commitPendingDeck()
+            state.redraftPicks = []
+            waitingEdit = nil
+            interrupted = nil
+            pickLines.removeAll()
             state.phase = .rewards
             return
         }
@@ -159,6 +189,9 @@ public final class ArenaLogParser {
             if state.phase == .drafting {
                 state.cards.append(picked)
             } else if state.phase == .redrafting {
+                // 相同时间戳的同一行仅处理一次。同名不同时间的牌仍要保留。
+                guard state.redraftPicks.count < 5 else { return }
+                if line.hasPrefix("D "), !pickLines.insert(line).inserted { return }
                 state.redraftPicks.append(picked)
             }
         }

@@ -1660,6 +1660,24 @@ enum CoreChecks {
         let voidEffect = snap.globalEffects.first { $0.cardID == "JAIL_719e2" }
         expect(voidEffect?.sourceName == "伊莉达·寻罪", "虚空效果应追溯到 4/7/7 伊莉达·寻罪")
         expect(!snap.globalEffects.contains { $0.cardID == "BE_017" }, "恩佐斯的自身减费不应被误判为全局效果")
+        parser.feed([line("TAG_CHANGE Entity=201 tag=SILENCED value=1")])
+        expect(parser.snapshot()?.globalEffects.contains { $0.cardID == "TIME_064" } == false, "沉默后光环失效")
+        func play(_ id: Int, from: String) {
+            parser.feed([line("FULL_ENTITY - Creating ID=\(id) CardID=RLK_706"),
+                         line("    tag=ZONE value=\(from)"), line("    tag=CONTROLLER value=1"),
+                         line("    tag=CARDTYPE value=MINION"), line("TAG_CHANGE Entity=\(id) tag=ZONE value=PLAY")])
+        }
+        func count() -> Int { parser.snapshot()?.globalEffects.first { $0.cardID == "RLK_706" }?.count ?? 0 }
+        play(251, from: "DECK")
+        expect(count() == 1, "直接召唤不触发战吼")
+        play(252, from: "HAND")
+        expect(count() == 2, "第二次打出应计入且不和场上实体重复")
+        parser.feed([line("TAG_CHANGE Entity=252 tag=ZONE value=GRAVEYARD")])
+        expect(count() == 2, "离场后仍应保留两次效果")
+        parser.feed([line("CHANGE_ENTITY - Updating Entity=[entityName=测试 id=252 zone=GRAVEYARD zonePos=0 cardId=RLK_706 player=1] CardID=TTN_482")])
+        expect(parser.game.entities[252]?.cardID == "TTN_482")
+        expect(count() == 2, "变形不能改写原先打出的持续效果")
+
     }
 
     /// 选牌页 OCR 名称与收藏卡组名的容错匹配（含“德普伊”这类识别误差）。

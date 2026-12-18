@@ -8,6 +8,9 @@ struct ReplaysPage: View {
     @State private var query = ""
     @State private var resultFilter = "全部结果"
     @State private var heroClassRaw = "ALL"
+    @State private var modeFilter = "全部模式"
+    @State private var showIcons = true
+    @State private var hovered: String?
     @State private var period: ArenaRunPeriod = .all
 
     private func date(of replay: ReplayDocument) -> Date {
@@ -31,12 +34,15 @@ struct ReplaysPage: View {
             let matchesQuery = query.isEmpty || replay.deckName.localizedCaseInsensitiveContains(query)
             let matchesResult = resultFilter == "全部结果" || replay.resultText == resultFilter
             let matchesClass = heroClassRaw == "ALL" || heroClass(of: replay).rawValue == heroClassRaw
-            return matchesQuery && matchesResult && matchesClass && period.matches(date(of: replay))
+            let matchesMode = modeFilter == "全部模式" || (replay.modeRaw.map(modeLabel) ?? "模式未知") == modeFilter
+            return matchesMode && matchesQuery && matchesResult && matchesClass && period.matches(date(of: replay))
         }.sorted { date(of: $0) > date(of: $1) }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let rows = filtered
+        let groups = Dictionary(grouping: rows) { Calendar.current.startOfDay(for: date(of: $0)) }
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "play.rectangle.fill")
                     .font(.system(size: 12, weight: .semibold))
@@ -45,7 +51,7 @@ struct ReplaysPage: View {
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Palette.gold)
                 Spacer()
-                Text("\(filtered.count) / \(model.replays.count) 局 · 仅本机")
+                Text("\(rows.count) / \(model.replays.count) 局 · 仅本机")
                     .font(.system(size: 9.5))
                     .foregroundStyle(Palette.textTertiary)
             }
@@ -57,6 +63,14 @@ struct ReplaysPage: View {
                     .frame(height: 28)
                     .background(RoundedRectangle(cornerRadius: 5).fill(Color(hex: 0x150B19)))
                     .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Palette.cardStroke, lineWidth: 1))
+                Toggle("职业图标", isOn: $showIcons).toggleStyle(.switch).controlSize(.small).tint(Palette.gold)
+                Button("重置") {
+                    modeFilter = "全部模式"; heroClassRaw = "ALL"; resultFilter = "全部结果"
+                    period = .all; query = ""
+                }.controlSize(.small)
+            }
+            HStack(spacing: 8) {
+                filterMenu(modeFilter, options: ["全部模式"] + model.replays.map { $0.modeRaw.map(modeLabel) ?? "模式未知" }) { modeFilter = $0 }
                 filterMenu(resultFilter, options: ["全部结果", "胜", "负", "平"]) { resultFilter = $0 }
                 filterMenu(classTitle, options: ["全部职业"] + presentClasses.map(\.displayName)) { name in
                     heroClassRaw = name == "全部职业" ? "ALL"
@@ -85,15 +99,18 @@ struct ReplaysPage: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 36)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color(hex: 0x150B19)))
-            } else if filtered.isEmpty {
+            } else if rows.isEmpty {
                 Text("没有符合筛选条件的回放。")
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.textSecondary)
                     .padding(.vertical, 24)
             } else {
-                VStack(spacing: 5) {
-                    ForEach(filtered) { replay in
-                        replayRow(replay)
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    ForEach(groups.keys.sorted(by: >), id: \.self) { day in
+                        Text(day, format: .dateTime.year().month().day())
+                            .font(.system(size: 11, weight: .bold)).foregroundStyle(Palette.gold)
+                            .padding(.top, 7)
+                        ForEach(groups[day] ?? []) { replay in replayRow(replay) }
                     }
                 }
             }
@@ -104,49 +121,44 @@ struct ReplaysPage: View {
     }
 
     private func replayRow(_ replay: ReplayDocument) -> some View {
-        Button {
+        let opponent = HeroClass(rawValue: replay.opponentHeroClassRaw.uppercased()) ?? .neutral
+        let color = replay.resultText == "胜" ? Palette.green : (replay.resultText == "负" ? Palette.red : Palette.textSecondary)
+        let active = hovered == replay.id
+        return Button {
             ReplayDetailWindowManager.shared.show(replay: replay)
         } label: {
-            HStack(spacing: 9) {
-                Image(systemName: "play.circle.fill")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Palette.accentSoft)
-                ClassBadge(heroClass: heroClass(of: replay), size: 24)
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) {
-                        Text(replay.deckName)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Palette.textPrimary)
-                            .lineLimit(1)
-                        Text(replay.resultText)
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(replay.resultText == "胜" ? Palette.green : (replay.resultText == "负" ? Palette.red : Palette.textSecondary))
-                    }
-                    Text("\(heroClass(of: replay).displayName) vs \(HeroClass(rawValue: replay.opponentHeroClassRaw.uppercased())?.displayName ?? "未知") · \(replay.modeRaw.map(modeLabel) ?? "模式未知")")
-                        .font(.system(size: 10))
-                        .foregroundStyle(Palette.textSecondary)
-                        .lineLimit(1)
+            HStack(spacing: 10) {
+                Rectangle().fill(color).frame(width: 3)
+                Text(replay.resultText).bold().foregroundStyle(color)
+                if showIcons {
+                    ClassBadge(heroClass: heroClass(of: replay), size: 23)
+                    Text("VS").font(.caption2)
+                    ClassBadge(heroClass: opponent, size: 23)
                 }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(replay.deckName).bold().foregroundStyle(Palette.textPrimary)
+                    Text("\(heroClass(of: replay).displayName) 对阵 \(opponent.displayName) · \(replay.modeRaw.map(modeLabel) ?? "模式未知")")
+                        .font(.system(size: 10))
+                }.lineLimit(1)
                 Spacer(minLength: 4)
-                VStack(alignment: .trailing, spacing: 1) {
-                    Text(formatDateTime(date(of: replay)))
-                        .font(.system(size: 10))
-                        .foregroundStyle(Palette.textTertiary)
-                    Text("\(replay.frames.count) 个回合节点")
-                        .font(.system(size: 9))
-                        .foregroundStyle(Palette.textTertiary)
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text(replay.durationLabel).monospacedDigit()
+                    Text("\(replay.frames.count) 个节点").font(.system(size: 10))
                 }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(Palette.textTertiary)
+                Label("观看", systemImage: "play.rectangle")
+                    .foregroundStyle(active ? Palette.gold : Palette.textPrimary)
             }
-            .padding(.horizontal, 9)
-            .frame(height: 48)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x1A0F1E)))
-            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Palette.cardStroke, lineWidth: 0.7))
+            .padding(.trailing, 12).frame(height: 46)
+            .font(.system(size: 11)).foregroundStyle(Palette.textSecondary)
+            .background(active ? Palette.gold.opacity(0.13) : color.opacity(0.08))
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("打开逐回合回放")
+        .onHover { inside in
+            if inside { hovered = replay.id } else if hovered == replay.id { hovered = nil }
+        }
+        .help(formatDateTime(date(of: replay)) + " · 打开逐回合回放")
     }
 
     private func filterMenu(_ text: String, options: [String], onSelect: @escaping (String) -> Void) -> some View {
@@ -166,7 +178,7 @@ struct ReplaysPage: View {
             .background(RoundedRectangle(cornerRadius: 5).fill(Color(hex: 0x150B19)))
             .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Palette.cardStroke, lineWidth: 1))
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.borderlessButton).menuIndicator(.hidden)
         .fixedSize()
     }
 

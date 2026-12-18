@@ -128,6 +128,12 @@ public struct ReplayDocument: Codable, Hashable, Identifiable, Sendable {
         self.frames = frames
     }
 
+    public var durationLabel: String {
+        guard let startedAt, let endedAt, endedAt >= startedAt else { return "时长未知" }
+        let seconds = Int(endedAt.timeIntervalSince(startedAt))
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+
     public var resultText: String {
         switch resultRaw {
         case "win": return "胜"

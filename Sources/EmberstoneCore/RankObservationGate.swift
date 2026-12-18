@@ -47,3 +47,16 @@ public struct RankObservationGate: Sendable {
 
     public var pendingHitCount: Int { hits }
 }
+
+/// 仅在页面证据唯一时允许写入。模式选择菜单可能同时包含多个标题。
+public enum LobbyPage: Equatable, Sendable {
+    case unknown, conflict, arena, battlegrounds, ranked(RankedLadder)
+    public static func resolve(titles: [String], arena: Bool, battlegrounds: Bool) -> LobbyPage {
+        let ladders = RankedLadder.allCases.filter { ladder in titles.contains { $0.contains(ladder.title) } }
+        let count = ladders.count + (arena ? 1 : 0) + (battlegrounds ? 1 : 0)
+        if count > 1 { return .conflict }
+        if arena { return .arena }
+        if battlegrounds { return .battlegrounds }
+        return ladders.first.map(LobbyPage.ranked) ?? .unknown
+    }
+}

@@ -317,6 +317,12 @@ enum SnapshotRenderer {
                 name: "dashboard_battlegrounds_\(tab.rawValue)", dir: dir
             )
         }
+        dashModel.replays = history.prefix(8).enumerated().map { index, match in
+            ReplayDocument(id: "preview-\(index)", startedAt: match.startedAt, endedAt: match.endedAt ?? match.date,
+                           deckName: match.deckName, localHeroClassRaw: match.heroClassRaw,
+                           opponentHeroClassRaw: match.opponentClassRaw, resultRaw: match.resultRaw,
+                           modeRaw: match.modeRaw, savedAt: match.date, frames: dashModel.replays.first?.frames ?? [])
+        }
         for section in [DashboardSection.battlegrounds, .collection, .history, .replays, .achievements, .profile, .tools] {
             render(
                 DashboardView(model: dashModel, initialSection: section),

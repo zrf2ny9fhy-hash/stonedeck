@@ -113,13 +113,8 @@ final class DeckSelectionWatcher {
                 $0.contains("酒馆战棋") || $0.contains("战棋") || $0.contains("battleground")
             })
             let lobbyHasStart = normalizedRight.contains(where: { $0.contains("开始") })
-            let lobbyLadder: RankedLadder? = {
-                for ladder in RankedLadder.allCases where normalizedTop.contains(where: { $0.contains(ladder.title) }) {
-                    return ladder
-                }
-                return nil
-            }()
-
+            var page = LobbyPage.resolve(titles: normalizedTop, arena: lobbyArenaMode, battlegrounds: lobbyBattlegroundsMode)
+            var ratingObserved = false
             // 中部 OCR：竞技场「你的等级 996」以及天梯选牌页的段位数字（星数锚点）。
             // 高度覆盖到 0.70H：竞技场界面的「996」正好在「你的等级」下方，0.58H 会把它裁掉，
             // 只剩标题时正则可能抓到下一行的其它数字。
@@ -144,8 +139,10 @@ final class DeckSelectionWatcher {
                     }
                     // 竞技场与酒馆战棋页面都有「你的等级」，数值各自独立；用顶部页面标题区分，
                     // 酒馆战棋不能写进竞技场等级，竞技场也不能丢进酒馆战棋字段。
+                    page = LobbyPage.resolve(titles: normalizedTop, arena: lobbyArenaMode, battlegrounds: lobbyBattlegroundsMode)
+                    ratingObserved = true
                     let rating = ArenaRatingTextParser.extract(from: lobbyLines)
-                    let mode = ratingGate.observe(arena: lobbyArenaMode, battlegrounds: lobbyBattlegroundsMode,
+                    let mode = ratingGate.observe(arena: page == .arena, battlegrounds: page == .battlegrounds,
                                                   rating: rating, at: ProcessInfo.processInfo.systemUptime)
                     if let mode, let rating {
                         switch mode {
@@ -163,7 +160,18 @@ final class DeckSelectionWatcher {
             }
             // 标题必须真的出现「标准/狂野/经典/幻变」：否则对局里的卡牌文字里碰巧有「开始」等
             // 词时，下半屏的牌面数字会被误识别成段位（实测会把铂金5覆盖成青铜5）。
-            if !lobbyArenaMode, !lobbyBattlegroundsMode, lobbyHasStart, let lobbyLadder {
+            if !ratingObserved { ratingGate = LobbyRatingGate() }
+            model.updateLobbyPage(page)
+            if page == .conflict {
+                OCRDiagnostics.recordFailure(kind: "mode_conflict", image: topCropped, ocrLines: topLines,
+                                             detail: "模式证据冲突，保留各模式原值")
+                return
+            }
+            if page == .battlegrounds {
+                model.leaveDeckEditorScreen()
+                return
+            }
+            if lobbyHasStart, case let .ranked(lobbyLadder) = page {
                 // 段位徽章在有宽窄两套布局中位置差很多（标准选牌页实测在画面右上区域）；
                 // 用较窄的 OCR 裁剪区单独读数字，避开中间大量文字导致 Vision 漏掉单个数字。
                 // 0.70H 的中央大裁剪用于读竞技场等级，太大会让段位数字 OCR 漏识别。
@@ -201,7 +209,6 @@ final class DeckSelectionWatcher {
                             let confidence = min(ocrConfidence, max(0.55, colorConfidence))
                             guard confidence >= 0.55 else { continue }
                             rankCandidateFound = true
-                            if ladder != model.activeRankLadder { model.selectRankLadder(ladder) }
                             let position = RankPosition(league: league, tier: tier)
                             // 统一经过两帧确认 + 置信度门，避免单帧 OCR 抽风直接覆盖段位。
                             model.submitScreenRankObservation(

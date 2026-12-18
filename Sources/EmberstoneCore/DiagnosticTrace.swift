@@ -64,7 +64,7 @@ public struct TraceReport: Sendable {
                 power.feed(lines)
                 if e.expected != nil, let game = power.snapshot() { actual = TraceEvent.summary(game) }
             case .arena:
-                if e.reset { arena.reset(); continue }
+                if e.reset { arena.reconnect(); continue }
                 arena.feed(lines)
                 actual = TraceEvent.summary(arena.finishBatch(at: e.uptime))
             case .decks:
