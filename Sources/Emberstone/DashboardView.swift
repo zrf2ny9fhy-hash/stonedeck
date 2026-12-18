@@ -116,9 +116,6 @@ struct DashboardHeader: View {
                         .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.accent.opacity(0.14)))
                         .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Palette.accent.opacity(0.30), lineWidth: 0.8))
                 }
-                Text("macOS 炉石记牌器 · 仿 Firestone 的左右双栏局内覆盖层")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Palette.textSecondary)
             }
             Spacer(minLength: 10)
             HStack(spacing: 6) {
@@ -843,9 +840,6 @@ struct OverlayControlCard: View {
                         Text("自动显示悬浮窗")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(Palette.textPrimary)
-                        Text("对局开始后自动出现在屏幕两侧并始终置顶")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Palette.textSecondary)
                     }
                     Spacer(minLength: 4)
                     AccentSwitch(isOn: $model.overlayEnabled)
@@ -855,9 +849,6 @@ struct OverlayControlCard: View {
                         Text("直播模式")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(Palette.textPrimary)
-                        Text("切到 B站直播姬等直播软件时仍保留对局悬浮窗，方便显示器捕获把插件一起直播出去")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Palette.textSecondary)
                     }
                     Spacer(minLength: 4)
                     AccentSwitch(isOn: $model.streamMode)
@@ -867,9 +858,6 @@ struct OverlayControlCard: View {
                         Text("显示计数器条")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(Palette.textPrimary)
-                        Text("悬浮窗头部显示法力/生命峰值与疲劳、尸体、法强、墓地等计数")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Palette.textSecondary)
                     }
                     Spacer(minLength: 4)
                     AccentSwitch(isOn: $model.showCounters)
@@ -879,9 +867,6 @@ struct OverlayControlCard: View {
                         Text("显示全局效果面板")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(Palette.textPrimary)
-                        Text("独立小窗：对战开始时效果、全局光环、牌库变化与复制")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Palette.textSecondary)
                     }
                     Spacer(minLength: 4)
                     AccentSwitch(isOn: $model.showGlobalEffectsPanel)
@@ -891,9 +876,6 @@ struct OverlayControlCard: View {
                         Text("自动跟随炉石选牌 / 组牌")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(Palette.textPrimary)
-                        Text("屏幕识别选牌页当前套牌与标准/狂野套牌编辑器右侧列表，客户端和悬浮窗同步（与悬停联动共用屏幕录制权限）")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Palette.textSecondary)
                     }
                     Spacer(minLength: 4)
                     AccentSwitch(isOn: $model.followSelectedDeck)
@@ -903,9 +885,6 @@ struct OverlayControlCard: View {
                         Text("鼠标悬停卡牌联动")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(Palette.textPrimary)
-                        Text("指向手牌或场面卡牌时，在记牌器里高亮同一张牌；抽牌时渐显（共用屏幕录制权限）")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Palette.textSecondary)
                     }
                     Spacer(minLength: 4)
                     AccentSwitch(isOn: $model.highlightHoveredCard)
@@ -932,29 +911,6 @@ struct OverlayControlCard: View {
                         model.toggleOverlayPage()
                     }
                     .buttonStyle(PrimaryButtonStyle(height: 32))
-                    Text("立即打开记牌器页面；悬浮在炉石之上，拖动面板边缘可调整宽高")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Palette.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Divider().overlay(Color.white.opacity(0.06))
-                HStack(alignment: .top, spacing: 7) {
-                    Image(systemName: "info.circle.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Palette.accentSoft)
-                    Text("左侧面板记录对手，右侧面板记录我方牌库与手牌；两块悬浮窗和「全局效果」小窗都可拖动到任意位置并各自记住位置。若炉石使用全屏时看不到它们，请把游戏改成窗口模式。")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Palette.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                HStack(alignment: .top, spacing: 7) {
-                    Image(systemName: "lock.shield.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Palette.green)
-                    Text("默认只读取日志文本；开启「自动跟随炉石选牌」后仅 OCR 选牌页当前卡组名称与套牌编辑器列表。不读写游戏内存、不注入、不模拟任何操作。")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Palette.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -1021,11 +977,6 @@ struct RankBracketCard: View {
             }
         ) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("新结束的天梯对局会记入当前记录模式（标准/狂野）与下方所选段位。选段位、点第一行职业，即可看到该职业在当前段位的**卡组列表**与该职业总胜率；点任一卡组的「卡组详情」打开详情，查看该卡组对战总胜率和对阵全职业胜率。")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Palette.textTertiary)
-                    .lineSpacing(1)
-
                 // 记录胜率的模式：标准/狂野独立统计，不随「最近对局」的“全部”混合。
                 HStack(spacing: 5) {
                     Text("记录模式")
@@ -1055,11 +1006,6 @@ struct RankBracketCard: View {
                         .buttonStyle(.plain)
                     }
                     Spacer(minLength: 0)
-                    Text("标准 / 狂野胜率分开统计")
-                        .font(.system(size: 9))
-                        .foregroundStyle(Palette.textTertiary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
                 }
 
                 // 当前精确段位（开机屏识别 / 手动选择）+ 重新识别按钮
@@ -1109,10 +1055,6 @@ struct RankBracketCard: View {
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize(horizontal: false, vertical: true)
-                    Text("由低到高")
-                        .font(.system(size: 9))
-                        .foregroundStyle(Palette.textTertiary)
-                        .fixedSize()
                 }
 
                 Divider().overlay(Color.white.opacity(0.06))
@@ -1232,11 +1174,6 @@ struct RankBracketCard: View {
                         .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.accent.opacity(0.16)))
                     }
                 }
-
-                Text("记录胜率按天梯分开统计：当前只计入「\(model.activeRankLadder.title)」对局，标准和狂野的段位、胜率互不混合；上方「记录模式」可切换。局内悬浮窗保持两行胜率，不受段位影响。")
-                    .font(.system(size: 9))
-                    .foregroundStyle(Palette.textTertiary)
-                    .lineSpacing(1)
             }
         }
         .onChange(of: bracket) { _, _ in
@@ -1327,11 +1264,6 @@ struct RankBracketCard: View {
                 Text(status)
                     .font(.system(size: 9))
                     .foregroundStyle(status.contains("未能") || status.contains("需要") ? Palette.gold : Palette.textTertiary)
-                    .lineSpacing(1)
-            } else {
-                Text("天梯开局会自动识别屏幕左下角的段位徽章（如「铂金 9」），并归入对应的 6 段分组；标准与狂野的段位分别保存、互不覆盖。识别不到时可手动选择。")
-                    .font(.system(size: 9))
-                    .foregroundStyle(Palette.textTertiary)
                     .lineSpacing(1)
             }
         }
@@ -1471,10 +1403,6 @@ struct PlaystyleProfileCard: View {
             }
         ) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("根据本机历史与换牌记录学习；只做本地统计，不上传，也不伪造低样本结论。")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Palette.textTertiary)
-                    .lineSpacing(1)
                 if profile.decidedGames == 0 {
                     Text("还没有已分胜负的对局；完成几局后这里会出现你的打法画像。")
                         .font(.system(size: 11))
@@ -1573,10 +1501,6 @@ struct ArenaRunsCard: View {
             }
         ) {
             VStack(alignment: .leading, spacing: 7) {
-                Text("共 \(runs.count) 轮 · 按套牌 ID 推断。每轮按竞技场套牌分组；3 负或 12 胜后开始下一轮。点任意一轮打开本轮详情：套牌牌表、对阵全职业胜率与详细对局记录。记录为本地推断，不冒充官方 run ID。")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Palette.textTertiary)
-                    .lineSpacing(1)
                 ForEach(runs.prefix(8)) { run in
                     arenaRunRow(run)
                 }
@@ -1922,15 +1846,6 @@ struct CollectionDecksCard: View {
             }
         ) {
             VStack(alignment: .leading, spacing: 9) {
-                HStack(alignment: .top, spacing: 7) {
-                    Image(systemName: "info.circle.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Palette.accentSoft)
-                    Text("自动读取炉石 `Decks.log` 里的收藏卡组，不需要把卡组代码导入本工具。在选牌页选中卡组并点击「开始」时，炉石会写出本次要用的整套卡组——悬浮窗会立即显示整副牌，进入对局后直接按它补全整个牌库。")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Palette.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
                 if model.collectionDecks.isEmpty {
                     Text("还没有读到炉石卡组。请先开启日志并完全重启炉石；进入收藏或卡组选择页后这里会自动出现你的卡组。")
                         .font(.system(size: 11))
@@ -2055,15 +1970,6 @@ struct LearnedDecksCard: View {
             }
         ) {
             VStack(alignment: .leading, spacing: 9) {
-                HStack(alignment: .top, spacing: 7) {
-                    Image(systemName: "info.circle.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Palette.accentSoft)
-                    Text("没有导入卡组也能识别牌库：对局中自动记住你初始牌库揭示出的牌（不含幸运币 / 衍生牌），累计成「自动学习卡组」。没学满时先补已知的牌，学满 30 张后整副牌库直接显示；同一副牌下次开局起生效，也可点「保存」转成正式卡组。")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Palette.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
                 if model.learnedDecks.isEmpty {
                     Text("还没有学到卡组：用一副未导入的卡组打一局，这里就会出现识别进度。")
                         .font(.system(size: 11))
@@ -2247,15 +2153,6 @@ struct CardDatabaseCard: View {
                             .padding(.top, 4)
                     }
                 }
-                HStack(alignment: .top, spacing: 7) {
-                    Image(systemName: "arrow.triangle.2.circlepath")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(Palette.accentSoft)
-                    Text("炉石版本更新后点「更新卡牌库」：从 HearthstoneJSON 拉取最新中文卡牌（新卡、平衡改动、退环境），衍生关系随之重建；环境数据可单独点「更新环境数据」从项目仓库拉取标准 / 狂野 / 竞技场三套文件，分别校验并热替换，且启动时与每 6 小时自动检查更新。也可在 cards 目录用 card_relations.json、standard_sets.json、wild_sets.json、arena_sets.json 微调；用户覆盖优先。「更新对手原型」读取 archetypes_zhCN.json，「更新关键牌」读取 key_cards_zhCN.json。离线时继续使用当前数据。")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Palette.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
         }
     }
@@ -2303,10 +2200,6 @@ struct BattlegroundsScoreCard: View {
                     }
                     Spacer(minLength: 0)
                 }
-                Text("进入酒馆战棋页面后自动从屏幕识别并保存；与标准/狂野段位、竞技场等级分别保存、分别显示。记牌器不显示此分数。")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Palette.textTertiary)
-                    .lineSpacing(1)
             }
         }
     }
