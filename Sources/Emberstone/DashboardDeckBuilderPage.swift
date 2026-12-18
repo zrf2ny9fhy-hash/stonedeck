@@ -35,6 +35,7 @@ struct DeckBuilderPage: View {
     @State private var detailCardID: String?
     @State private var cardPool: [CardInfo] = []
     @State private var cardPoolLoading = true
+    @State private var dropTargeted = false
 
     private var standardOnly: Bool { format == "标准" }
     private var wildOnly: Bool { format == "狂野" }
@@ -331,6 +332,7 @@ struct DeckBuilderPage: View {
             RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .strokeBorder(isSelected ? Palette.gold.opacity(0.45) : Palette.cardStroke.opacity(0.65), lineWidth: 1)
         )
+        .onDrag { NSItemProvider(object: card.id as NSString) }
     }
 
     private var deckPane: some View {
@@ -415,7 +417,7 @@ struct DeckBuilderPage: View {
                         .frame(height: 25)
                     }
                     if selectedCards.isEmpty {
-                        Text("从左侧加入卡牌，凑齐 30 张后保存。")
+                        Text("从左侧点击 + 或拖入卡牌，凑齐 30 张后保存。")
                             .font(.system(size: 10.5))
                             .foregroundStyle(Palette.textSecondary)
                             .padding(.vertical, 16)
@@ -462,6 +464,16 @@ struct DeckBuilderPage: View {
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 7).fill(Color(hex: 0x1A0F1E)))
         .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.cardStroke, lineWidth: 1))
+        .overlay(
+            RoundedRectangle(cornerRadius: 7)
+                .strokeBorder(dropTargeted ? Palette.gold.opacity(0.8) : Color.clear, lineWidth: 2)
+                .allowsHitTesting(false)
+        )
+        .dropDestination(for: String.self) { items, _ in
+            guard !items.isEmpty else { return false }
+            for cardID in items { addCardID(cardID) }
+            return true
+        } isTargeted: { dropTargeted = $0 }
     }
 
     private func filterLabel(_ text: String) -> some View {
@@ -494,6 +506,11 @@ struct DeckBuilderPage: View {
         deckCounts[card.id] = count + 1
         feedback = nil
         copied = false
+    }
+
+    private func addCardID(_ id: String) {
+        guard let card = cardPool.first(where: { $0.id == id }) else { return }
+        add(card)
     }
 
     private func remove(_ card: CardInfo) {
