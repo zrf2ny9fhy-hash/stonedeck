@@ -360,6 +360,7 @@ struct TrackerTitleBar: View {
     @ObservedObject var model: AppModel
     let side: TrackerSide
     @State private var closeHovering = false
+    @State private var clockOpen = false
 
     private var phaseText: String {
         if model.isShowingDeckPreview {
@@ -379,7 +380,7 @@ struct TrackerTitleBar: View {
     private var turnTimerStart: Double? {
         guard !model.isShowingDeckPreview, let snap = model.snapshot, snap.phase == .playing,
               !model.isDemoRunning else { return nil }
-        return snap.turnStartedAtSeconds
+        return snap.actionClock.start ?? snap.turnStartedAtSeconds
     }
 
     private var acting: Bool {
@@ -416,8 +417,17 @@ struct TrackerTitleBar: View {
                     .foregroundStyle(.white)
                 }
             }
-            if let turnStart = turnTimerStart {
-                TurnTimerChip(turnStartedAtSeconds: turnStart)
+            if let turnStart = turnTimerStart, let snap = model.snapshot {
+                Button { clockOpen.toggle() } label: {
+                    TurnTimerChip(turnStartedAtSeconds: turnStart)
+                }.buttonStyle(.plain)
+                .help("点击查看双方累计行动时间")
+                .popover(isPresented: $clockOpen, arrowEdge: .bottom) {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        CombatClockDetails(snapshot: snap, date: context.date)
+                    }
+                }
+                .onChange(of: snap.gameCreatedToken) { _, _ in clockOpen = false }
             } else if model.isShowingDeckPreview || model.snapshot == nil {
                 Text("stonedeck")
                     .font(.system(size: 10.5, weight: .heavy))
@@ -1040,7 +1050,7 @@ struct TrackerStatStrip: View {
                     Text(stat.text)
                         .font(.system(size: 10, weight: .bold, design: .rounded))
                         .foregroundStyle(TrackerTheme.text.opacity(0.88))
-                        .lineLimit(1)
+                        .lineLimit(1).minimumScaleFactor(0.75).allowsTightening(true)
                 }
                 .frame(maxWidth: .infinity)
             }

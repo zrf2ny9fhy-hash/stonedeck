@@ -74,6 +74,9 @@ struct TrackerBody: View {
         let counts = manaCounts(ordered)
         let matches = filtered(ordered)
         VStack(spacing: 0) {
+            if side == .opponent, focus == .all || focus == .hand, !snapshot.opponentSlots.isEmpty {
+                OpponentHandStrip(slots: snapshot.opponentSlots, turn: snapshot.turn)
+            }
             if focus == .deck && (!counts.isEmpty || mana != nil) {
                 ManaFilter(counts: counts, selection: $mana)
                 if let mana {

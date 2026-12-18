@@ -115,6 +115,8 @@ extension GameSnapshot {
             unknownDeckCount: unknownDeckCount - fillTotal,
             hand: hand,
             opponentKnownHand: opponentKnownHand,
+            opponentSlots: opponentSlots,
+            actionClock: actionClock,
             opponentPlayed: opponentPlayed,
             opponentSecrets: opponentSecrets,
             localBoard: localBoard,

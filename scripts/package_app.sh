@@ -8,7 +8,7 @@ cd "$ROOT"
 
 PRODUCT_NAME="stonedeck"
 APP_NAME="stonedeck"
-VERSION="2.1.5"
+VERSION="2.1.6"
 APP="dist/${APP_NAME}.app"
 BUILD_FLAGS=(--disable-sandbox)
 
@@ -43,7 +43,7 @@ if [[ ! -d "$RES_BUNDLE" ]]; then
   echo "找不到资源包：$BIN_DIR/stonedeck_EmberstoneCore.bundle" >&2
   exit 1
 fi
-# 资源包放进标准 Contents/Resources 位置（Bundle.module 在 .app 内会按 bundleURL 找到它）。
+# 资源包放进标准 Contents/Resources 位置（由 BundledResource 统一查找）。
 cp -R "$RES_BUNDLE" "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -116,6 +116,8 @@ REQUIREMENT="$(codesign -d -r- "$APP" 2>&1 | sed -n 's/^designated => //p')"
 echo "签名校验通过"
 echo "designated requirement: $REQUIREMENT"
 
+echo "==> 验证应用包内的死亡骑士符文"
+"$APP/Contents/MacOS/$PRODUCT_NAME" --rune-smoke
 echo "==> 压缩分发 zip"
 ditto -c -k --norsrc --keepParent "$APP" "dist/${APP_NAME}-v${VERSION}-macOS.zip"
 

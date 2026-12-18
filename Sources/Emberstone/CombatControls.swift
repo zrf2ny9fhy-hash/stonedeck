@@ -87,3 +87,95 @@ struct ManaFilter: View {
         }.padding(.horizontal, 5).padding(.vertical, 3)
     }
 }
+
+struct OpponentHandStrip: View {
+    let slots: [HandSlot]
+    let turn: Int
+    @State private var pinned: Int?
+    @State private var hovered: Int?
+
+    private func description(_ slot: HandSlot) -> String {
+        let name = slot.knownName ?? "未公开"
+        guard let t = slot.entered else { return name + " · 入手时间未知" }
+        return name + " · " + (t == 0 ? "起手保留" : TrackerFocus.roundLabel(t) + "入手")
+    }
+
+    var body: some View {
+        let ordered = slots.map(\.position) == Array(1...max(1, slots.count))
+        let selected = slots.first { $0.id == (hovered ?? pinned) }
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Image(systemName: "rectangle.stack.fill").foregroundStyle(Palette.blue)
+                Text(selected.map(description) ?? (ordered ? "入手回合" : "入手回合 · 位置未确认"))
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 1)
+                if selected == nil { Text("起 · 起手").foregroundStyle(TrackerTheme.textFaint) }
+            }.font(.system(size: 10, weight: .medium)).foregroundStyle(TrackerTheme.textDim)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 8), spacing: 2), count: min(10, max(1, slots.count))), spacing: 3) {
+                ForEach(slots) { slot in
+                    let color = slot.knownName != nil ? Palette.gold : slot.entered == turn && turn > 0 ? Palette.green : Color(hex: 0x93B9F2)
+                    let active = slot.id == selected?.id
+                    Button { pinned = pinned == slot.id ? nil : slot.id } label: {
+                        Text(slot.label)
+                            .font(.system(size: 10, weight: .heavy, design: .rounded))
+                            .minimumScaleFactor(0.65).lineLimit(1)
+                            .foregroundStyle(active ? Color.black : color)
+                            .frame(maxWidth: .infinity).frame(height: 21)
+                            .background(RoundedRectangle(cornerRadius: 4).fill(color.opacity(active ? 1 : 0.12)))
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(color.opacity(0.46), lineWidth: 0.7))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(description(slot))
+                    .help(description(slot) + " · 点击固定或取消")
+                    .onHover { inside in
+                        if inside { hovered = slot.id } else if hovered == slot.id { hovered = nil }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 7).padding(.vertical, 6)
+        .background(Color(hex: 0x101828))
+    }
+}
+
+struct CombatClockDetails: View {
+    let snapshot: GameSnapshot
+    let date: Date
+
+    private func duration(_ seconds: Double) -> String {
+        let n = Int(max(0, seconds))
+        return String(format: "%d:%02d", n / 60, n % 60)
+    }
+
+    var body: some View {
+        let clock = snapshot.actionClock
+        let now = date.timeIntervalSince(Calendar.current.startOfDay(for: date))
+        let ours = clock.seconds(for: snapshot.local.id, now: now)
+        let theirs = clock.seconds(for: snapshot.opponent.id, now: now)
+        let share = ours + theirs > 0 ? ours / (ours + theirs) : 0.5
+        VStack(spacing: 8) {
+            HStack {
+                Text("累计行动时间")
+                Spacer()
+                if let start = snapshot.gameStartedAt, (0..<86400).contains(date.timeIntervalSince(start)) {
+                    Text("全局 " + duration(date.timeIntervalSince(start))).foregroundStyle(TrackerTheme.textDim)
+                }
+            }
+            HStack {
+                Text("我方 " + duration(ours)).foregroundStyle(Palette.green)
+                Spacer()
+                Text(duration(theirs) + " 对手").foregroundStyle(Color(hex: 0xFFA08C))
+            }.font(.system(size: 12, weight: .bold, design: .rounded))
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Color(hex: 0xFFA08C)
+                    Palette.green.frame(width: proxy.size.width * share)
+                }
+            }.frame(height: 4).clipShape(Capsule())
+        }
+        .font(.system(size: 10, weight: .medium)).monospacedDigit()
+        .foregroundStyle(TrackerTheme.text)
+        .padding(10).frame(width: 202).background(Color(hex: 0x101828))
+    }
+}

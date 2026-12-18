@@ -38,6 +38,7 @@ public final class Entity {
 
     // 记牌器内部状态
     public var isInitialDeckCard = false
+    public var enteredHandTurn: Int?
     public var drawnAtTurn: Int?
     public var everSecret = false
     public var secretTurn: Int?
@@ -203,6 +204,7 @@ public final class GameLogState {
     /// CREATE_GAME 那一行的时间戳部分；同一局在日志回放/重启后不变，用来去重战绩。
     public var gameCreatedToken: String?
     /// 当前回合开始的当日时间（秒）；由 GameEntity 的 STEP=MAIN_READY 事件记录。
+    public var actionClock = ActionClock()
     public var turnStartedAtSeconds: Double?
     /// 本局开局、结束、回合开始和最近一条日志的绝对时间（会话目录日期 + 行时间）。
     public var gameStartedAt: Date?
@@ -1197,6 +1199,16 @@ public final class PowerLogParser {
             let oldZone = e.zone
             if oldZone != newZone {
                 e.tags["ZONE"] = newZone.rawValue
+                if newZone == .hand {
+                    // 发牌时 TURN 可能已是 1。仅在换牌阶段记作起手，重连快照不猜回合。
+                    if game.currentTurn <= 1 && isMulliganPhase {
+                        e.enteredHandTurn = 0
+                    } else {
+                        e.enteredHandTurn = transitions && game.currentTurn > 0 ? game.currentTurn : nil
+                    }
+                } else if oldZone == .hand {
+                    e.enteredHandTurn = nil
+                }
                 if newZone == .deck {
                     if !e.hasEverBeenInDeck {
                         e.hasEverBeenInDeck = true
@@ -1225,6 +1237,14 @@ public final class PowerLogParser {
             e.tags[tag] = value
             if e.zone == .deck { recordDeckBottomSources(for: e) }
             return
+        }
+        if tag == "CURRENT_PLAYER", game.playerEntityIDs.contains(e.id),
+           let seconds = currentLineSeconds {
+            if value == "1" {
+                game.actionClock.change(player: e.id, at: seconds)
+            } else if value == "0", game.actionClock.active == e.id {
+                game.actionClock.change(player: nil, at: seconds)
+            }
         }
         if tag == "HERO_ENTITY" || tag == "CURRENT_PLAYER" || tag == "TURN" {
             e.tags[tag] = value

@@ -24,3 +24,41 @@ public enum TrackerFocus: String, CaseIterable, Sendable {
         min(7, max(0, cost))
     }
 }
+
+/// 按 CURRENT_PLAYER 切换累计行动时间。只有日志能确认的区间才计入。
+public struct ActionClock: Equatable, Sendable {
+    public private(set) var active: Int?
+    public private(set) var start: Double?
+    private var totals: [Int: Double] = [:]
+
+    public static func interval(from start: Double, to end: Double) -> Double? {
+        let delta = end - start
+        let seconds = delta < -43200 ? delta + 86400 : delta
+        return (0..<3600).contains(seconds) ? seconds : nil
+    }
+
+    mutating func change(player: Int?, at time: Double) {
+        guard player != active else { return }
+        if let active, let start, let elapsed = Self.interval(from: start, to: time) {
+            totals[active, default: 0] += elapsed
+        }
+        active = player
+        start = player == nil ? nil : time
+    }
+
+    public func seconds(for player: Int, now: Double) -> Double {
+        let current = active == player ? start.flatMap { Self.interval(from: $0, to: now) } : nil
+        return (totals[player] ?? 0) + (current ?? 0)
+    }
+}
+
+public struct HandSlot: Identifiable, Equatable, Sendable {
+    public let id: Int
+    public let position: Int
+    public let entered: Int?
+    public let knownName: String?
+    public var label: String {
+        guard let entered else { return "?" }
+        return entered == 0 ? "起" : String((entered + 1) / 2)
+    }
+}

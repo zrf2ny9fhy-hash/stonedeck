@@ -153,6 +153,31 @@ extension CoreChecks {
 
 extension CoreChecks {
     static func combatFocus() {
+        var clock = ActionClock()
+        clock.change(player: 3, at: 86390)
+        clock.change(player: 3, at: 86398)
+        clock.change(player: 2, at: 5)
+        expect(clock.seconds(for: 3, now: 15) == 15)
+        expect(clock.seconds(for: 2, now: 15) == 10)
+        clock.change(player: nil, at: 20)
+        expect(clock.seconds(for: 2, now: 45) == 15)
+        expect(ActionClock.interval(from: 50, to: 20) == nil)
+        expect(ActionClock.interval(from: 1, to: 5000) == nil)
+        let parser = PowerLogParser()
+        var hidden = false, tracked = false
+        for (index, step) in DemoScript.standard().steps.enumerated() {
+            parser.feed(step.lines)
+            guard let snap = parser.snapshot() else { continue }
+            if index == 1 {
+                expect(snap.opponentSlots.count == 5 && snap.opponentSlots.allSatisfy { $0.label == "起" })
+            }
+            expect(snap.opponentSlots.count == snap.opponent.handCount)
+            expect(snap.opponentSlots.map(\.position) == snap.opponentSlots.map(\.position).sorted())
+            expect(snap.opponentSlots.compactMap(\.knownName).sorted() == snap.opponentKnownHand.map(\.name).sorted())
+            hidden = hidden || snap.opponentSlots.contains { $0.knownName == nil && $0.entered != nil }
+            tracked = tracked || snap.actionClock.active == snap.opponent.id
+        }
+        expect(hidden && tracked, "演示日志应存在隐藏手牌入手记录和对手行动记录")
         for prefix in ["", "opp-"] {
             for key in ["deck", "deck-bottom", "hand", "board", "other"] {
                 let zone = prefix + key

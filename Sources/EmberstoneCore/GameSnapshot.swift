@@ -373,6 +373,8 @@ public struct GameSnapshot: Equatable, Sendable {
     public let unknownDeckCount: Int
     public let hand: [HandCardItem]
     public let opponentKnownHand: [HandCardItem]
+    public let opponentSlots: [HandSlot]
+    public let actionClock: ActionClock
     public let opponentPlayed: [PlayedCardInfo]
     public let opponentSecrets: [SecretInfo]
     public let localBoard: [MinionInfo]
@@ -838,7 +840,12 @@ public enum GameSnapshotBuilder {
         )
 
         let localSnap = makePlayerSnapshot(entity: localEntity, isLocal: true, hero: localHero, state: state, cardDB: cardDB, handCount: handItems.count, turn: turn)
-        let oppSnap = makePlayerSnapshot(entity: opponentEntity, isLocal: false, hero: opponentHero, state: state, cardDB: cardDB, handCount: countHandEntities(ownerID: oppID, state: state), turn: turn)
+        let slots = state.entities.values.compactMap { e -> HandSlot? in
+            guard e.zone == .hand, ownerEntityID(of: e, state: state) == oppID, isPlayableCard(e) else { return nil }
+            return HandSlot(id: e.id, position: e.zonePosition, entered: e.enteredHandTurn,
+                            knownName: oppKnownHand.first(where: { $0.id == e.id })?.name)
+        }.sorted { ($0.position, $0.id) < ($1.position, $1.id) }
+        let oppSnap = makePlayerSnapshot(entity: opponentEntity, isLocal: false, hero: opponentHero, state: state, cardDB: cardDB, handCount: slots.count, turn: turn)
 
         let result = resolveResult(local: localEntity, opponent: opponentEntity, phase: phase)
         let choiceRecords = makeChoiceRecords(state: state, localID: localID, cardDB: cardDB)
@@ -883,6 +890,8 @@ public enum GameSnapshotBuilder {
             unknownDeckCount: unknownDeck,
             hand: handItems,
             opponentKnownHand: oppKnownHand,
+            opponentSlots: slots,
+            actionClock: state.actionClock,
             opponentPlayed: played,
             opponentSecrets: secrets,
             localBoard: localBoard,
@@ -1173,12 +1182,6 @@ public enum GameSnapshotBuilder {
     private static func isPlayableCard(_ e: Entity) -> Bool {
         guard let type = e.cardType?.uppercased() else { return true }
         return !nonCardTypes.contains(type)
-    }
-
-    private static func countHandEntities(ownerID: Int, state: GameLogState) -> Int {
-        state.entities.values.filter { e in
-            e.zone == .hand && ownerEntityID(of: e, state: state) == ownerID && isPlayableCard(e)
-        }.count
     }
 
     private static func makeHandItems(ownerID: Int, state: GameLogState, cardDB: CardDB) -> [HandCardItem] {

@@ -108,6 +108,7 @@ enum SnapshotRenderer {
         if let snap = snaps[14] {
             show(snap, title: previewTitle)
             renderPanels("overlay_turn13")
+            render(CombatClockDetails(snapshot: snap, date: snap.lastEventAt ?? Date()), size: CGSize(width: 202, height: 72), name: "combat_clock", dir: dir)
             for (name, side, focus) in [("deck", TrackerSide.local, TrackerFocus.deck),
                                         ("hand", .local, .hand), ("board", .local, .board),
                                         ("log", .opponent, .log)] {
@@ -125,6 +126,10 @@ enum SnapshotRenderer {
             render(TrackerPanelView(model: overlayModel, side: .local), size: CGSize(width: 200, height: 300),
                    name: "combat_narrow", dir: dir)
             overlayModel.overlayPanelSizes["local"] = nil
+            overlayModel.overlayPanelSizes["opponent"] = CGSize(width: 200, height: 300)
+            render(TrackerPanelView(model: overlayModel, side: .opponent), size: CGSize(width: 200, height: 300),
+                   name: "combat_narrow_opponent", dir: dir)
+            overlayModel.overlayPanelSizes["opponent"] = nil
         }
 
         // 终局结算

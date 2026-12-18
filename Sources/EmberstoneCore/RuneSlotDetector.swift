@@ -27,7 +27,7 @@ public enum RuneKind: String, CaseIterable, Codable, Sendable {
 public enum RuneIconArtwork {
     /// 取自暴雪官方 Death Knight Deep Dive 文章的符文图标（透明底）。
     public static func url(for kind: RuneKind) -> URL? {
-        Bundle.module.url(forResource: kind.resourceName, withExtension: "png")
+        BundledResource.url(forResource: kind.resourceName, withExtension: "png")
     }
 }
 

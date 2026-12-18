@@ -10,6 +10,18 @@ struct EmberstoneMain {
     static func main() {
         let arguments = CommandLine.arguments
 
+        if arguments.contains("--rune-smoke") {
+            for kind in RuneKind.allCases {
+                guard let url = RuneIconArtwork.url(for: kind),
+                      let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                      CGImageSourceCreateImageAtIndex(source, 0, nil) != nil else {
+                    print("Missing rune: \(kind.rawValue)")
+                    exit(2)
+                }
+            }
+            print("RUNE SMOKE PASS")
+            exit(0)
+        }
         if arguments.contains("--arena-debug") {
             let model = AppModel(preview: true)
             let runs = ArenaRunBuilder.build(from: model.history)
