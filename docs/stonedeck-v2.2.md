@@ -62,7 +62,7 @@ Power.log / Decks.log / Arena.log → 解析器 → GameSnapshot → 牌表补�
 
 ### 视觉规范与交互预算
 
-参考样式中普通行约 26 CSS px，分区和控制栏约 30 CSS px。macOS 用逻辑点布局，Retina 按系统缩放。沿用 236pt 初始宽、200pt 窄窗样本，23pt 卡行和 1pt 分隔线。完整布局保留战绩、法力与计数器，精简布局优先释放垂直空间。深蓝底、暖金选中、浅蓝数据、绿色本回合新增、红色危险。交互必须有文本或图标，避免只靠颜色。超长卡名悬停可读，隐藏面板及切换标签时提示清理。
+参考样式中普通行 26 CSS px、费用块宽 30 CSS px、分区标题与控制栏 30 CSS px（源码核对见 §8；设计手册把行高/费用块标反为 30/26，以源码为准）。macOS 用逻辑点布局，Retina 按系统缩放。v2.2.1 起面板 256pt 宽（与 Firestone `decktracker-overlay` :host 一致），保留 200pt 窄窗样本；卡行 26pt、行间 2pt 间隙、无分隔线。完整布局保留战绩、法力与计数器，精简布局优先释放垂直空间。深蓝底、暖金选中、浅蓝数据、绿色本回合新增、红色危险。交互必须有文本或图标，避免只靠颜色。超长卡名悬停可读，隐藏面板及切换标签时提示清理。
 
 ### 数据契约
 
@@ -109,3 +109,40 @@ Power.log / Decks.log / Arena.log → 解析器 → GameSnapshot → 牌表补�
 - 发行包通过三种符文资源解码、10 秒演示和 ZIP 完整性检查。生成 77 张预览，抽查双侧精简、窄窗对手栏、搜索、概率与狂野衍生卡图。示例牌库 20 张，搜“银”余 7 张匹配项，2 张同 ID 牌未来三抽仍显示 28.4%。
 - 使用 macOS 解压并执行包内安装命令。原 2.1.6 覆盖至 2.2.0，签名要求匹配，启动后 1 个进程，解压副本已移入废纸篓。安装器先校验和试运行，再在同一卷暂存旧包。若替换后启动检查失败则尝试还原。尚未注入断电、权限变化等故障。
 - 后续实测优先验证输入中文和 Esc 后的游戏焦点、全屏与跨屏拖动、战斗中快速切换卡图、不同缩放下手牌定位。对局内搜索与概率无需额外屏幕授权。本版没有改变段位、竞技场积分或战棋评分识别算法。
+
+## 8. v2.2.1 记牌器 UI 对齐（逐项审查记录）
+
+依据：用户提供的 UI 全套图库（001/002/007/008/013 等）、设计系统还原手册，以及 Firestone 公开仓库固定提交 `0a30f06` 的实际源码。颜色与尺寸以源码 CSS 为准，截图用于核对真实观感。
+
+### 8.1 与参考材料的差异结论
+
+| 项 | 手册 / 原型说法 | Firestone 源码实际 | 处理 |
+| --- | --- | --- | --- |
+| 卡行高度 | 组件规格 30px | `deck-card.component.scss` `.deck-card { height: 26px }` | 以源码为准：26pt |
+| 费用块宽度 | 26px | `.mana-cost { width: 30px; height: 100% }` | 以源码为准：30pt |
+| 面板宽度 | tokens `panel-w: 320px` | `decktracker-overlay.component.scss` `:host { width: 256px }` | 以源码为准：256pt |
+| 面板底色 | 多档表面色 + 渐变建议 | `.backdrop { background: #07081f; opacity: 0.7 }`，直角 + `drop-shadow(0 0 5px rgba(0,0,0,.75))` | 直角、#07081f 72%、外投影 |
+| 行 hover | 任意高亮 | `.deck-card:hover { transform: scale(1.1) }`；关联牌整行覆盖 `rgba(255,185,72,.4)` | 关联牌用 40% 金色整行覆盖；hover 保留左侧金线 |
+| 奥秘概率 | 原型 `recomputeSecrets` 归一化权重 | 无此逻辑（原型为模拟数据） | 不显示模拟概率，保留本地证据 + 手动排除 |
+| 审计报告 OSV 比例 | 142/3557（4.0%） | 路径 289/3557、按包名版本去重 142/2776 | 不据此判断漏洞，本地不引入同类 JS 依赖 |
+
+### 8.2 逐项对齐清单
+
+| 部位 | Firestone 依据 | 本地实现 |
+| --- | --- | --- |
+| 顶部控制栏 | `decktracker-control-bar.component.scss`：30px、`background:#07081f`；`.logo` margin-left 10、图标 `var(--color-1)`；controls 靠右，按钮 30×30，图标 #9fb6d7，hover 背景 #303352；关闭键 hover 反色（#9fb6d7 底 + #101530 图标） | `TrackerTitleBar.controlBar`：30pt；火焰 + 衬线应用名；ladybug（标记当前错误）/ 齿轮（打开主界面）/ —（精简·恢复，激活金色）/ ×（关闭，hover 反色），全部 30×30 |
+| 牌组名格 | `decktracker-deck-name.component.scss`：height 30、`border:1px solid #9fb6d7`、`background:#07081f`、padding-left 3 / right 10、Sumana 14 #9fb6d7、省略号、复制图标 margin-left 7 | `deckNameCell`：30pt、1px #9fb6d7 边框、#07081f 底、衬线 14 #9fb6d7、右端复制卡组代码；我方显示卡组名，对手侧显示对手名（无名为职业） |
+| 手牌 / 牌库计数 | `decktracker-cards-recap.component.scss`：`.cards-recap` 120px；`.recap` 60×30、1px #9fb6d7、#1f2142 底、padding 2；`.icon` 30px 居中；`.count` 24×24、#07081f 底、#9fb6d7、Sumana bold 13 | `recapCell`：60×30、#1f2142 底、1px 边框、30pt 图标区 + 24×24 #07081f 数字格（衬线粗体 13） |
+| 信息行（本地扩展） | `decktracker-winrate-recap.component.scss`：`.recap` 60×30、1px #9fb6d7 | `infoRow`：阵营格 + 计时格（点击展开双方累计，保留 v2.1.6）+ 模式/回合文本；精简模式下隐藏 |
+| 分区标题 | `deck-zone.component.scss`：`.zone-name-container` 30px、#07081f；`.zone-name` Sumana 15 #9fb6d7 居中「名称 (数量)」；`.collapse-caret` 12×6、margin-right 8；展开向下，收起 `scaleY(-1)` | `TrackerSectionView`：30pt、#07081f、居中衬线 15「名称 (数量)」、右侧箭头旋转 ±90° |
+| 行间距 | `deck-zone.component.scss` `.card-list li:not(:last-child){margin-bottom:2px}` | `TrackerRowsListView`：VStack spacing 2，移除 1pt 分隔线 |
+| 卡牌行 | `deck-card.component.scss`：`.deck-card` 26px、overflow hidden、hover scale 1.1；`.mana-cost` 30px 宽全高、#303352 底、Sumana bold 16 #9fb6d7；`.color-mana-cost` 普通 #bfc1c4（字 #07081f）/ 稀有 #357ee3 / 史诗 #6d3e92 / 传说 #ae7014；`.linked-card-overlay` rgba(255,185,72,.4) | `TrackerRowView` + `TrackerCostTile`：26pt 行、30pt 直角费用块按稀有度着色、卡名衬线 14pt #d9c3ab、右侧渐隐卡图、关联牌 40% 金色整行覆盖 |
+| 数量 / 传说徽章 | `.number-of-copies, .legendary-symbol { width:23px; height:23px; background:#131010; border:1px solid #9fb6d7 }` + `.inner-border` 1px #9fb6d7；数字 Sumana bold 15 #9fb6d7 | `TrackerCountBadge` / `TrackerStarBadge`：23×23、#131010 底、外框 + 内框双 1px #9fb6d7；传说单张显示金色星标 |
+| 行内标记 | `.icon-symbol` 同款深底 + 1px 边框 | `TrackerMiniBadge` / 入场顺序圆徽章统一为深底 #131010 + 1px #9fb6d7 |
+| 颜色 token | `decktracker-theme.scss`：--color-1 #9fb6d7、-2 #767faf、-3 #5a5f87、-4 #303352、-5 #1f2142、-6 #101530、-7 #07081f；--default-text-color #d9c3ab；--default-title-color #ffb948；wins #61ff47、losses #ff4747 | `TrackerTheme` 全量替换；记牌器相关视图不再使用旧渐变与白色描边 |
+
+### 8.3 验证
+
+- `swift build --disable-sandbox` 通过；`.build/debug/EmberstoneSelfTest` 80/80 组、4,814 条断言通过（未改解析/统计逻辑）。
+- `--snapshot` 重新导出双侧完整 / 精简 / 窄窗 200pt / 换牌 / 结算 / 搜索 / 概率 / 卡组详情，抽查顶部按钮、标题格对齐、费用块稀有度配色、徽章双框与窄窗截断。
+- 宽 256pt 与 Firestone 一致；200pt 窄窗仍完整显示四按钮，信息行在窄窗自动收紧（不含被截断的「行动中」文案，行动方由控制栏底部金线 + 金色回合文案表示）。

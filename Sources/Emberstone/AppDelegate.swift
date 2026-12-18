@@ -40,6 +40,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         Diagnostics.shared.start(model)
 
+        // 记牌器顶部控制栏「设置」齿轮：打开主控制台（设置 / 诊断）。
+        NotificationCenter.default.addObserver(forName: .openTrackerDashboard, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.dashboardController?.show() }
+        }
+
         let args = CommandLine.arguments
         let env = ProcessInfo.processInfo.environment
         let wantsDemo = args.contains("--demo") || env["EMBER_DEMO"] == "1"

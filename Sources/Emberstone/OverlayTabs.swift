@@ -17,7 +17,7 @@ struct TrackerRowModel: Identifiable {
     var name: String = ""
     var count: Int = 1
     var flag: String? = nil
-    var flagTint: Color = Palette.gold
+    var flagTint: Color = TrackerTheme.gold
     var trailing: String? = nil
     var trailingTint: Color = TrackerTheme.textFaint
     var tooltip: String? = nil
@@ -95,9 +95,9 @@ struct TrackerBody: View {
                             Label("清除", systemImage: "xmark.circle")
                         }
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Palette.gold)
+                        .foregroundStyle(TrackerTheme.gold)
                         .padding(.horizontal, 8).frame(height: 20)
-                        .background(Palette.gold.opacity(0.08))
+                        .background(TrackerTheme.gold.opacity(0.08))
                     }.buttonStyle(.plain)
                 }
             }
@@ -176,30 +176,42 @@ struct TrackerSectionView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // Firestone deck-zone：.zone-name-container 30px 高、背景 #07081f、居中 serif 15 #9fb6d7「名称 (数量)」，
+            // 右侧 12×6 折叠箭头（margin-right 8px）；展开=向下，收起=翻转向上。
             Button(action: toggle) {
-                HStack(spacing: 5) {
-                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 8, weight: .bold))
-                    Spacer(minLength: 1)
-                    Text(section.title)
-                    Text(String(section.count))
-                        .monospacedDigit()
-                        .foregroundStyle(Palette.gold)
-                    Spacer(minLength: 2)
-                    if section.id == "opp-secret-candidates" {
-                        Text("点击排除").font(.system(size: 9)).foregroundStyle(Palette.gold)
-                    } else if section.rows.contains(where: { $0.isFresh }) {
-                        Text("新抽入").font(.system(size: 9)).foregroundStyle(Palette.green)
+                ZStack {
+                    TrackerTheme.color7
+                    Text("\(section.title) (\(section.count))")
+                        .font(.system(size: 15, weight: .regular, design: .serif))
+                        .foregroundStyle(expanded ? TrackerTheme.color1 : TrackerTheme.color2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, 18)
+                    HStack(spacing: 4) {
+                        if section.id == "opp-secret-candidates" {
+                            Text("点击排除")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(TrackerTheme.gold)
+                        } else if section.rows.contains(where: { $0.isFresh }) {
+                            Text("新抽入")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(TrackerTheme.winGreen)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(TrackerTheme.color1)
+                            .rotationEffect(.degrees(expanded ? 0 : -90))
+                            .padding(.trailing, 8)
                     }
+                    .padding(.leading, 8)
                 }
-                .padding(.horizontal, 8)
-                .font(.system(size: 10.5, weight: .bold))
-                .foregroundStyle(expanded ? TrackerTheme.text : TrackerTheme.textDim)
                 .frame(height: TrackerTheme.sectionHeight)
-                .background(Color(hex: expanded ? 0x1A2438 : 0x141C2F))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(expanded ? .isSelected : [])
+            .help("\(section.title) · \(section.count) 张（点击\(expanded ? "收起" : "展开")）")
 
             if expanded && !section.rows.isEmpty {
                 rowsView
@@ -219,6 +231,7 @@ struct TrackerSectionView: View {
 }
 
 /// 纯卡牌行列表（不带分节标题），供选牌页整套牌预览使用。
+/// Firestone deck-zone `.card-list li:not(:last-child) { margin-bottom: 2px }`：行间 2pt 间隙、无分隔线。
 struct TrackerRowsListView: View {
     let rows: [TrackerRowModel]
     var mode: PlayMode = .unknown
@@ -227,8 +240,8 @@ struct TrackerRowsListView: View {
     var onSecretCandidateTap: ((String) -> Void)? = nil
 
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+        VStack(spacing: TrackerTheme.rowGap) {
+            ForEach(rows) { row in
                 TrackerRowView(
                     row: row,
                     mode: mode,
@@ -237,15 +250,12 @@ struct TrackerRowsListView: View {
                         if let cardID = row.cardID { onSecretCandidateTap?(cardID) }
                     } : nil
                 )
-                if index < rows.count - 1 {
-                    Rectangle().fill(TrackerTheme.rowLine).frame(height: 1)
-                }
             }
         }
     }
 }
 
-// MARK: - Row view
+// MARK: - Row view（Firestone deck-card）
 
 struct TrackerRowView: View {
     let row: TrackerRowModel
@@ -264,26 +274,20 @@ struct TrackerRowView: View {
         return id
     }
 
-    private var tint: Color {
-        row.kind == .card ? row.artTint : Color(hex: 0x5A667E)
+    private var rarity: String {
+        guard let id = row.cardID, !id.isEmpty else { return "" }
+        return (CardDB.shared.card(id: id)?.rarity ?? "").uppercased()
     }
 
-    /// 行右侧的卡图缩略图宽度（256×59 的 tile 在 23pt 行高下约 100pt 宽）
-    static let artWidth: CGFloat = 102
+    private var isLegendary: Bool { row.kind == .card && rarity == "LEGENDARY" }
+
+    /// 行右侧的卡图缩略图宽度（Firestone 行内卡图覆盖右侧并渐隐到左侧文字区）。
+    static let artWidth: CGFloat = 128
 
     private var background: some View {
         ZStack {
-            row.kind == .unknown ? TrackerTheme.rowUnknown : TrackerTheme.rowBase
-            LinearGradient(
-                colors: [
-                    tint.opacity(row.muted ? 0.16 : (row.kind == .card ? 0.44 : 0.22)),
-                    tint.opacity(row.muted ? 0.04 : 0.08),
-                    Color.clear,
-                ],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-            // Firestone 风格：右侧渐隐的宽幅卡图（离线/未加载时透明，保持原有色条 + 文字）
+            TrackerTheme.rowBase
+            // Firestone 风格：右侧渐隐的宽幅卡图（离线/未加载时透明，保持纯色底 + 文字）
             if row.kind == .card, let cardID = row.cardID, !cardID.isEmpty {
                 HStack(spacing: 0) {
                     Spacer(minLength: 0)
@@ -293,17 +297,22 @@ struct TrackerRowView: View {
                             LinearGradient(
                                 stops: [
                                     .init(color: .white.opacity(0.0), location: 0.0),
-                                    .init(color: .white.opacity(0.55), location: 0.24),
-                                    .init(color: .white, location: 0.52),
+                                    .init(color: .white.opacity(0.45), location: 0.22),
+                                    .init(color: .white, location: 0.50),
                                 ],
                                 startPoint: .leading,
                                 endPoint: .trailing
                             )
                         )
-                        .opacity(row.muted ? 0.55 : 0.96)
-                        .allowsHitTesting(false)
+                        .opacity(row.muted ? 0.45 : 0.96)
                 }
             }
+            // 左侧文字区压暗，保证卡名在卡图上可读
+            LinearGradient(
+                colors: [TrackerTheme.color7.opacity(0.96), TrackerTheme.color7.opacity(0.72), .clear],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
         }
     }
 
@@ -311,69 +320,51 @@ struct TrackerRowView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            TrackerCostTile(cost: row.cost, cardID: row.cardID, unknown: row.kind == .unknown, muted: row.muted, overrideText: row.tileText, palette: row.tileColors)
+            TrackerCostTile(cost: row.cost, cardID: row.cardID, unknown: row.kind == .unknown || row.kind == .empty, muted: row.muted, overrideText: row.tileText, palette: row.tileColors)
             if row.kind == .empty {
                 Text(row.name)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(TrackerTheme.textFaint)
+                    .font(.system(size: 12, weight: .regular, design: .serif))
+                    .foregroundStyle(TrackerTheme.color2)
                     .lineLimit(1)
-                    .padding(.leading, 4)
+                    .padding(.leading, 8)
                 Spacer(minLength: 2)
             } else {
                 Text(row.name)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(row.muted ? TrackerTheme.textDim : TrackerTheme.text)
+                    .font(.system(size: 14, weight: .regular, design: .serif))
+                    .foregroundStyle(row.muted ? TrackerTheme.defaultText.opacity(0.5) : TrackerTheme.defaultText)
                     .lineLimit(1)
-                    .padding(.leading, 5)
-                    .shadow(color: Self.textShadow, radius: 1.1, x: 0, y: 0.5)
+                    .padding(.leading, 8)
+                    .shadow(color: Self.textShadow, radius: 1.2, x: 0, y: 0.5)
                 if let order = row.orderBadge {
                     Text("\(order)")
-                        .font(.system(size: 8, weight: .heavy, design: .rounded))
-                        .foregroundStyle(TrackerTheme.textDim)
-                        .padding(.horizontal, 3)
-                        .frame(minWidth: 12, minHeight: 12)
-                        .background(Circle().fill(TrackerTheme.badgeFill.opacity(0.9)))
-                        .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.6))
-                        .padding(.leading, 3)
+                        .font(.system(size: 9.5, weight: .bold, design: .serif))
+                        .foregroundStyle(TrackerTheme.color1)
+                        .frame(width: 16, height: 16)
+                        .background(Circle().fill(TrackerTheme.badgeBackground))
+                        .overlay(Circle().strokeBorder(TrackerTheme.color1, lineWidth: 1))
+                        .padding(.leading, 4)
                         .fixedSize()
                         .help(row.orderBadgeHelp ?? "入场顺序：第 \(order) 个")
                 }
                 if let flag = row.flag {
-                    Text(flag)
-                        .font(.system(size: 8.5, weight: .bold))
-                        .foregroundStyle(row.flagTint)
-                        .padding(.horizontal, 3)
-                        .frame(height: 13)
-                        .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(row.flagTint.opacity(0.18)))
+                    TrackerMiniBadge(text: flag, tint: row.flagTint)
                         .padding(.leading, 4)
-                        .fixedSize()
                 }
                 if let linkBadge = row.linkBadge {
-                    Text(linkBadge)
-                        .font(.system(size: 8.5, weight: .heavy))
-                        .foregroundStyle(Palette.gold)
-                        .padding(.horizontal, 3)
-                        .frame(height: 13)
-                        .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.gold.opacity(0.20)))
-                        .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.gold.opacity(0.55), lineWidth: 0.7))
-                        .padding(.leading, 3)
-                        .fixedSize()
+                    TrackerMiniBadge(text: linkBadge, tint: TrackerTheme.gold)
+                        .padding(.leading, 4)
                 }
                 Spacer(minLength: 3)
                 if let trailing = row.trailing {
-                    Text(trailing)
-                        .font(.system(size: 9, weight: .bold, design: .rounded))
-                        .foregroundStyle(row.trailingTint == TrackerTheme.textFaint ? TrackerTheme.text : row.trailingTint)
-                        .padding(.horizontal, 3).frame(height: 15)
-                        .background(RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.72)))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .padding(.trailing, 4)
-                        .shadow(color: Self.textShadow, radius: 1.1, x: 0, y: 0.5)
+                    TrackerMiniBadge(text: trailing, tint: row.trailingTint == TrackerTheme.textFaint ? TrackerTheme.color1 : row.trailingTint)
+                        .padding(.trailing, 3)
                 }
                 if row.count > 1 || row.showCount {
                     TrackerCountBadge(count: row.count)
-                        .padding(.trailing, 3)
+                        .padding(.trailing, 2)
+                } else if isLegendary {
+                    TrackerStarBadge()
+                        .padding(.trailing, 2)
                 }
             }
         }
@@ -382,23 +373,21 @@ struct TrackerRowView: View {
         .contentShape(Rectangle())
         .onTapGesture { onRowTap?() }
         .background(background)
-        .opacity(row.dimmed ? 0.48 : 1)
+        .clipped()
+        .opacity(row.dimmed ? 0.42 : 1)
         .accessibilityLabel(row.tooltip ?? row.name)
         .overlay {
+            // Firestone .linked-card-overlay：rgba(255,185,72,.4) 整行覆盖
             if row.highlighted {
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(Palette.gold.opacity(highlightPulse ? 0.03 : 0.14))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .strokeBorder(Palette.gold.opacity(highlightPulse ? 0.30 : 0.95), lineWidth: 1.2)
-                    )
+                Rectangle()
+                    .fill(TrackerTheme.gold.opacity(highlightPulse ? 0.22 : 0.40))
                     .allowsHitTesting(false)
             }
         }
         .overlay {
             if row.isFresh {
                 LinearGradient(
-                    colors: [Palette.accent.opacity(0.38), Palette.accent.opacity(0.0)],
+                    colors: [TrackerTheme.gold.opacity(0.38), TrackerTheme.gold.opacity(0.0)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
@@ -417,7 +406,7 @@ struct TrackerRowView: View {
         .overlay {
             if pointerInside {
                 Rectangle().fill(Color.white.opacity(0.07))
-                    .overlay(alignment: .leading) { Rectangle().fill(Palette.gold).frame(width: 2) }
+                    .overlay(alignment: .leading) { Rectangle().fill(TrackerTheme.gold).frame(width: 2) }
                     .allowsHitTesting(false)
             }
         }
@@ -455,7 +444,9 @@ struct TrackerRowView: View {
     }
 }
 
-/// 方形费用宝石：随从琥珀色、法术蓝色、武器钢色；未知牌显示 “?”。
+/// 费用方块（Firestone deck-card `.mana-cost`）：宽 30、占满 26pt 行高、直角纯色。
+/// 配色取 `color-mana-cost` 规则：普通 #bfc1c4（深字 #07081f）、稀有 #357ee3、史诗 #6d3e92、传说 #ae7014；
+/// 数字 serif bold 16 #9fb6d7；未知牌 / 无卡牌信息时用 #303352 底。
 struct TrackerCostTile: View {
     let cost: Int
     var cardID: String? = nil
@@ -465,29 +456,30 @@ struct TrackerCostTile: View {
     var overrideText: String? = nil
     var palette: [Color]? = nil
 
-    private static let size: CGFloat = 20
-
-    private var cardType: String {
-        guard let cardID else { return "" }
-        return (CardDB.shared.card(id: cardID)?.type ?? "").uppercased()
+    private var rarity: String {
+        guard let cardID, !cardID.isEmpty else { return "" }
+        return (CardDB.shared.card(id: cardID)?.rarity ?? "").uppercased()
     }
 
-    private var colors: [Color] {
-        if let palette { return palette }
-        if unknown { return [Color(hex: 0x3B455B), Color(hex: 0x232B3C)] }
-        if muted { return [Color(hex: 0x6B7790), Color(hex: 0x404A62)] }
-        switch cardType {
-        case "SPELL": return [Color(hex: 0x5CAAFF), Color(hex: 0x1E55C6)]
-        case "WEAPON", "LOCATION": return [Color(hex: 0xC8D4E3), Color(hex: 0x64758C)]
-        default: return [Color(hex: 0xE8B356), Color(hex: 0x95641F)]
+    private var tileColor: Color {
+        if let palette, let first = palette.first { return first }
+        if unknown || cardID == nil { return TrackerTheme.manaTileFallback }
+        switch rarity {
+        case "COMMON", "FREE": return TrackerTheme.manaTileCommon
+        case "RARE": return TrackerTheme.manaTileRare
+        case "EPIC": return TrackerTheme.manaTileEpic
+        case "LEGENDARY": return TrackerTheme.manaTileLegendary
+        default: return TrackerTheme.manaTileFallback
         }
     }
 
-    private var textColor: String {
-        if palette != nil { return "white" }
-        if unknown { return "unknown" }
-        if !muted && (cardType == "WEAPON" || cardType == "LOCATION") { return "dark" }
-        return "white"
+    private var textColor: Color {
+        if unknown { return TrackerTheme.color1 }
+        if palette != nil { return .white }
+        switch rarity {
+        case "COMMON", "FREE": return TrackerTheme.color7
+        default: return TrackerTheme.color1
+        }
     }
 
     private var label: String {
@@ -497,45 +489,64 @@ struct TrackerCostTile: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                .fill(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom))
-            RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                .strokeBorder(Color.black.opacity(0.5), lineWidth: 1)
-            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.20), lineWidth: 0.6)
-                .padding(1.2)
+            Rectangle().fill(tileColor)
             Text(label)
-                .font(.system(size: 11.5, weight: .heavy, design: .rounded))
-                .foregroundStyle(tileTextColor)
-                .shadow(color: .black.opacity(unknown ? 0 : 0.45), radius: 0.5, x: 0, y: 0.6)
+                .font(.system(size: 16, weight: .bold, design: .serif))
+                .foregroundStyle(textColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .padding(.horizontal, 2)
         }
-        .frame(width: Self.size, height: Self.size)
-        .padding(.leading, 2)
-    }
-
-    private var tileTextColor: Color {
-        switch textColor {
-        case "unknown": return Color(hex: 0xCDD7E8)
-        case "dark": return Color(hex: 0x161D2B)
-        default: return .white
-        }
+        .frame(width: TrackerTheme.costTileWidth, height: TrackerTheme.rowHeight)
+        .opacity(muted ? 0.55 : 1)
     }
 }
 
+/// 数量徽章（Firestone `.number-of-copies`）：23×23、底 #131010、外框 + 内框双 1px #9fb6d7、serif bold 15 #9fb6d7。
 struct TrackerCountBadge: View {
     let count: Int
 
     var body: some View {
         Text("\(count)")
-            .font(.system(size: 9.5, weight: .heavy, design: .rounded))
-            .foregroundStyle(TrackerTheme.text.opacity(0.92))
+            .font(.system(size: 15, weight: .bold, design: .serif))
+            .foregroundStyle(TrackerTheme.color1)
+            .frame(width: TrackerTheme.badgeSize, height: TrackerTheme.badgeSize)
+            .background(TrackerTheme.badgeBackground)
+            .overlay(Rectangle().strokeBorder(TrackerTheme.color1, lineWidth: 1))
+            .overlay(Rectangle().strokeBorder(TrackerTheme.color1, lineWidth: 1).padding(2))
+            .fixedSize()
+    }
+}
+
+/// 传说星标（Firestone `.legendary-symbol`）：与数量徽章同尺寸双框，内嵌金色星。
+struct TrackerStarBadge: View {
+    var body: some View {
+        Image(systemName: "star.fill")
+            .font(.system(size: 12, weight: .regular))
+            .foregroundStyle(TrackerTheme.gold)
+            .frame(width: TrackerTheme.badgeSize, height: TrackerTheme.badgeSize)
+            .background(TrackerTheme.badgeBackground)
+            .overlay(Rectangle().strokeBorder(TrackerTheme.color1, lineWidth: 1))
+            .overlay(Rectangle().strokeBorder(TrackerTheme.color1, lineWidth: 1).padding(2))
+            .fixedSize()
+    }
+}
+
+/// 行内小徽章（标记 / 来源 / 回合等）：Firestone `.icon-symbol` 风格——深底 #131010、1px #9fb6d7 边框。
+struct TrackerMiniBadge: View {
+    let text: String
+    var tint: Color = TrackerTheme.color1
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 9.5, weight: .bold, design: .serif))
+            .foregroundStyle(tint)
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, 4)
-            .frame(height: 15)
-            .frame(minWidth: 17)
-            .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(TrackerTheme.badgeFill))
-            .overlay(
-                RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 0.8)
-            )
+            .frame(height: 17)
+            .background(TrackerTheme.badgeBackground)
+            .overlay(Rectangle().strokeBorder(TrackerTheme.color1.opacity(0.85), lineWidth: 1))
     }
 }
 
@@ -616,7 +627,7 @@ enum TrackerRows {
                 name: recap.name,
                 count: max(1, recap.count),
                 flag: flag,
-                flagTint: Palette.gold,
+                flagTint: TrackerTheme.gold,
                 trailing: "\(recap.ownerIsLocal ? "我方" : "对手") · 第 \(recap.turn) 回合\(timeText)",
                 tooltip: "\(recap.reason)\n\(recap.ownerIsLocal ? "我方" : "对手") · 第 \(recap.turn) 回合\(timeText)",
                 artTint: rarityArtTint(info?.rarity)
@@ -654,7 +665,7 @@ enum TrackerRows {
                     name: cardID.map { db.displayName(for: $0) } ?? "未知发现",
                     count: 1,
                     flag: "发现",
-                    flagTint: Palette.blue,
+                    flagTint: TrackerTheme.rareBlue,
                 trailing: "\(TrackerFocus.roundLabel(record.turn))\(choiceTime)",
                 tooltip: "发现来源：\(sourceName) · \(TrackerFocus.roundLabel(record.turn))\(choiceTime)",
                     artTint: rarityArtTint(info?.rarity)
@@ -775,7 +786,7 @@ enum TrackerRows {
             name: "未知洗入牌",
             count: count,
             flag: "洗入",
-            flagTint: Palette.blue,
+            flagTint: TrackerTheme.rareBlue,
             tooltip: sourceNote + "日志没有揭示这些牌的名字，抽到后才会显示；不会猜具体卡牌。",
             showCount: true
         )
@@ -865,7 +876,7 @@ enum TrackerRows {
                 cardID: item.cardID,
                 name: item.name,
                 flag: recentHandIDs.contains(item.id) ? "新" : (item.isCoin ? "后手" : nil),
-                flagTint: recentHandIDs.contains(item.id) ? Palette.green : Palette.gold,
+                flagTint: recentHandIDs.contains(item.id) ? TrackerTheme.winGreen : TrackerTheme.gold,
                 trailing: snap.phase == .mulligan ? "起手" : item.drawnTurn.map(TrackerFocus.roundLabel),
                 tooltip: cardTooltip(name: item.name, cost: item.cost, rarity: item.rarity ?? info?.rarity, text: item.text ?? info?.text),
                 artTint: rarityArtTint(item.rarity ?? info?.rarity),
@@ -943,7 +954,7 @@ enum TrackerRows {
                 cardID: m.cardID,
                 name: m.name,
                 flag: badges.isEmpty ? nil : badges.prefix(2).joined(separator: " "),
-                flagTint: Palette.gold,
+                flagTint: TrackerTheme.gold,
                 trailing: hp,
                 trailingTint: m.health < m.maxHealth ? Color(hex: 0xFF8B7A) : TrackerTheme.textDim,
                 tooltip: tooltip,
@@ -976,7 +987,7 @@ enum TrackerRows {
                 name: stack.name,
                 count: stack.count,
                 flag: "牌库底",
-                flagTint: Palette.gold,
+                flagTint: TrackerTheme.gold,
                 tooltip: cardTooltip(
                     name: stack.name,
                     cost: stack.cost,
@@ -1012,7 +1023,7 @@ enum TrackerRows {
                     name: stack.name,
                     count: stack.count,
                     flag: "牌表",
-                    flagTint: Palette.blue,
+                    flagTint: TrackerTheme.rareBlue,
                     tooltip: cardTooltip(
                         name: stack.name,
                         cost: stack.cost,
@@ -1045,7 +1056,7 @@ enum TrackerRows {
                     name: stack.name,
                     count: displayCount,
                     flag: "已知",
-                    flagTint: Palette.blue,
+                    flagTint: TrackerTheme.rareBlue,
                     tooltip: cardTooltip(
                         name: stack.name,
                         cost: stack.cost,
@@ -1094,7 +1105,7 @@ enum TrackerRows {
                 cardID: item.cardID,
                 name: item.name,
                 flag: item.isCoin ? "后手" : "已知",
-                flagTint: item.isCoin ? Palette.gold : Palette.blue,
+                flagTint: item.isCoin ? TrackerTheme.gold : TrackerTheme.rareBlue,
                 trailing: meta.isEmpty ? nil : meta,
                 trailingTint: TrackerTheme.textDim,
                 tooltip: cardTooltip(name: item.name, cost: item.cost, rarity: item.rarity ?? info?.rarity, text: item.text ?? info?.text) + handMetaTooltip(item),
@@ -1123,9 +1134,9 @@ enum TrackerRows {
                 cardID: secret.cardID,
                 name: secret.name,
                 flag: "奥秘",
-                flagTint: Palette.gold,
+                flagTint: TrackerTheme.gold,
                 trailing: "\(TrackerFocus.roundLabel(secret.turn)) \(secret.isActive ? "未触发" : "已触发")",
-                trailingTint: secret.isActive ? Palette.gold : TrackerTheme.textFaint,
+                trailingTint: secret.isActive ? TrackerTheme.gold : TrackerTheme.textFaint,
                 tooltip: cardTooltip(name: secret.name, cost: info?.cost, rarity: info?.rarity, text: info?.text),
                 muted: !secret.isActive,
                 artTint: secret.isActive ? Color(hex: 0x3F7FE8) : rarityArtTint(info?.rarity)
@@ -1187,7 +1198,7 @@ enum TrackerRows {
                     cardID: cand.cardID,
                     name: cand.name,
                     flag: cand.isExcluded ? "排除" : "可能",
-                    flagTint: cand.isExcluded ? TrackerTheme.textFaint : Palette.gold,
+                    flagTint: cand.isExcluded ? TrackerTheme.textFaint : TrackerTheme.gold,
                     tooltip: tip,
                     muted: cand.isExcluded,
                     artTint: cand.isExcluded ? Color(hex: 0x5A667E) : Color(hex: 0x3F7FE8),
@@ -1221,7 +1232,7 @@ enum TrackerRows {
         case "已打出": return TrackerTheme.textDim
         case "已阵亡": return Color(hex: 0xFF8B7A)
         case "被移出", "已移出": return Color(hex: 0xB99CFF)
-        case "奥秘": return Palette.gold
+        case "奥秘": return TrackerTheme.gold
         default: return TrackerTheme.textFaint
         }
     }

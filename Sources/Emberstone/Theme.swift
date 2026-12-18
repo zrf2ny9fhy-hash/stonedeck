@@ -36,32 +36,72 @@ enum Palette {
     static let panelBottom = Color(hex: 0x150B19, opacity: 0.96)
 }
 
-/// 悬浮记牌器配色：参照 Firestone 局内覆盖层——深蓝黑半透明面板、窄行、方形费用宝石、浅灰分节标题条。
+/// 悬浮记牌器配色与尺寸：逐项对齐 Firestone 官方 `decktracker-theme`（MOD-1）。
+/// 来源（Zero-to-Heroes/firestone，固定提交 0a30f06）：
+/// - 颜色 token：`libs/shared/styles/src/lib/styles/decktracker-theme.scss`（--color-1…--color-9、--default-text-color、--on-control-button-background-color、--on-close-button-*）
+/// - 尺寸：`decktracker-overlay.component.scss`（:host width 256px）、`decktracker-control-bar.component.scss`（30px、按钮 30×30、hover #303352）、
+///   `decktracker-deck-name.component.scss`（30px、1px #9fb6d7 边框）、`decktracker-cards-recap.component.scss`（60×30 格、24×24 计数格）、
+///   `deck-zone.component.scss`（分区标题 30px、列表项间距 2px）、`deck-card.component.scss`（行高 26px、费用块 30px、徽章 23×23）。
+/// 文档手册把行高/费用块宽度标反（30/26），这里以源码 26px / 30px 为准。
 enum TrackerTheme {
-    static let width: CGFloat = 236
-    static let rowHeight: CGFloat = 23
-    static let rowUnit: CGFloat = 24          // 行高 + 1px 分隔线
-    static let sectionHeight: CGFloat = 23
+    // MARK: Firestone decktracker-theme 颜色 token
+    static let color1 = Color(hex: 0x9FB6D7)   // --color-1 主文字 / 边框 / 图标
+    static let color2 = Color(hex: 0x767FAF)   // --color-2
+    static let color3 = Color(hex: 0x5A5F87)   // --color-3
+    static let color4 = Color(hex: 0x303352)   // --color-4 控件 hover 背景
+    static let color5 = Color(hex: 0x1F2142)   // --color-5 顶部统计格背景
+    static let color6 = Color(hex: 0x101530)   // --color-6
+    static let color7 = Color(hex: 0x07081F)   // --color-7 面板 / 条带背景
+    static let color9 = Color(hex: 0x12121F)   // --color-9
+    static let defaultText = Color(hex: 0xD9C3AB) // --default-text-color 卡名 / 默认正文（暖沙色）
+    static let outline = Color(hex: 0x303352)  // --window-outline-color
+    static let tooltipBackground = Color(hex: 0x9FB6D7)
+    static let tooltipInk = Color(hex: 0x101530)
+    static let winGreen = Color(hex: 0x61FF47) // winrate-recap .wins
+    static let lossRed = Color(hex: 0xFF4747)  // winrate-recap .losses
+    static let rareBlue = Color(hex: 0x357EE3)
 
+    // MARK: 费用方块（deck-card.component.scss .color-mana-cost）
+    static let manaTileCommon = Color(hex: 0xBFC1C4)
+    static let manaTileRare = Color(hex: 0x357EE3)
+    static let manaTileEpic = Color(hex: 0x6D3E92)
+    static let manaTileLegendary = Color(hex: 0xAE7014)
+    static let manaTileFallback = Color(hex: 0x303352)
+    static let badgeBackground = Color(hex: 0x131010)
+    static let highlightGold = Color(hex: 0xFFB948).opacity(0.4) // --card-highlight-color-1
+
+    // MARK: 尺寸（Firestone CSS px → macOS pt）
+    static let width: CGFloat = 256
+    static let controlBarHeight: CGFloat = 30
+    static let titleRowHeight: CGFloat = 30
+    static let rowHeight: CGFloat = 26
+    static let rowGap: CGFloat = 2            // deck-zone .card-list li margin-bottom 2px
+    static let rowUnit: CGFloat = 28          // 行高 + 间距
+    static let sectionHeight: CGFloat = 30
+    static let costTileWidth: CGFloat = 30
+    static let badgeSize: CGFloat = 23
+    static let panelOpacity: CGFloat = 0.72
+
+    // MARK: 兼容旧引用（全部映射到 Firestone token，不再使用渐变/圆角）
     static let gold = Color(hex: 0xFFB948)
-    static let panelTop = Color(hex: 0x101530).opacity(0.94)
-    static let panelBottom = Color(hex: 0x07081F).opacity(0.94)
-    static let titleBarTop = Color(hex: 0x232B4A)
-    static let titleBarBottom = Color(hex: 0x1A223D)
-    static let sectionTop = Color(hex: 0x364159)
-    static let sectionBottom = Color(hex: 0x29334A)
-    static let heroBar = Color(hex: 0x131931).opacity(0.92)
-    static let statBar = Color(hex: 0x0C1027).opacity(0.9)
-    static let rowBase = Color(hex: 0x202844)
-    static let rowBaseAlt = Color(hex: 0x1A213B)
-    static let rowUnknown = Color(hex: 0x242D49)
-    static let rowLine = Color(hex: 0x0A0E16).opacity(0.9)
-    static let border = Color(hex: 0x44536F).opacity(0.65)
-    static let text = Color(hex: 0xF4F6FB)
-    static let textDim = Color(hex: 0xBCC6D8)
-    static let textFaint = Color(hex: 0xA1ACC4)
-    static let badgeFill = Color(hex: 0x3A4459)
-    static let pillFill = Color(hex: 0x0E131E).opacity(0.6)
+    static let panelTop = color7
+    static let panelBottom = color7
+    static let titleBarTop = color7
+    static let titleBarBottom = color7
+    static let sectionTop = color7
+    static let sectionBottom = color7
+    static let heroBar = color6.opacity(0.88)
+    static let statBar = color7.opacity(0.90)
+    static let rowBase = color7
+    static let rowBaseAlt = color7
+    static let rowUnknown = color7
+    static let rowLine = color7
+    static let border = color1
+    static let text = defaultText
+    static let textDim = color1
+    static let textFaint = color2
+    static let badgeFill = badgeBackground
+    static let pillFill = color7
 }
 
 extension HeroClass {

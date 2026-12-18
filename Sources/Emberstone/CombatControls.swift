@@ -83,7 +83,7 @@ struct CombatRecordSummary: View {
             .font(.system(size: 10, weight: .semibold, design: .rounded))
             .foregroundStyle(TrackerTheme.textDim)
             .padding(.horizontal, 8).frame(height: 21)
-            .background(Color(hex: 0x151927)).contentShape(Rectangle())
+            .background(TrackerTheme.color7).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(expanded ? "收起战绩" : "查看套牌战绩与本局对阵胜率")
@@ -98,7 +98,7 @@ struct ManaFilter: View {
             ForEach(0...7, id: \.self) { cost in
                 let count = counts[cost] ?? 0
                 let active = selection == cost
-                let color = active ? TrackerTheme.gold : Color(hex: 0x79BBFF)
+                let color = active ? TrackerTheme.gold : TrackerTheme.rareBlue
                 Button { selection = active ? nil : cost } label: {
                     VStack(spacing: 1) {
                         Text(count == 0 ? " " : String(count)).foregroundStyle(TrackerTheme.text)
@@ -138,7 +138,7 @@ struct OpponentHandStrip: View {
         let selected = slots.first { $0.id == (hovered ?? pinned) }
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
-                Image(systemName: "rectangle.stack.fill").foregroundStyle(Palette.blue)
+                Image(systemName: "rectangle.stack.fill").foregroundStyle(TrackerTheme.rareBlue)
                 Text(selected.map(description) ?? (ordered ? "入手回合" : "入手回合 · 位置未确认"))
                     .lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 1)
@@ -146,7 +146,7 @@ struct OpponentHandStrip: View {
             }.font(.system(size: 10, weight: .medium)).foregroundStyle(TrackerTheme.textDim)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 8), spacing: 2), count: min(10, max(1, slots.count))), spacing: 3) {
                 ForEach(slots) { slot in
-                    let color = slot.knownName != nil ? TrackerTheme.gold : slot.entered == turn && turn > 0 ? Palette.green : Color(hex: 0x93B9F2)
+                    let color = slot.knownName != nil ? TrackerTheme.gold : slot.entered == turn && turn > 0 ? TrackerTheme.winGreen : TrackerTheme.color1
                     let active = slot.id == selected?.id
                     Button { pinned = pinned == slot.id ? nil : slot.id } label: {
                         Text(slot.label)
@@ -168,7 +168,7 @@ struct OpponentHandStrip: View {
             }
         }
         .padding(.horizontal, 7).padding(.vertical, 6)
-        .background(Color(hex: 0x101828))
+        .background(TrackerTheme.color6)
     }
 }
 
@@ -196,20 +196,20 @@ struct CombatClockDetails: View {
                 }
             }
             HStack {
-                Text("我方 " + duration(ours)).foregroundStyle(Palette.green)
+                Text("我方 " + duration(ours)).foregroundStyle(TrackerTheme.winGreen)
                 Spacer()
                 Text(duration(theirs) + " 对手").foregroundStyle(Color(hex: 0xFFA08C))
             }.font(.system(size: 12, weight: .bold, design: .rounded))
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
                     Color(hex: 0xFFA08C)
-                    Palette.green.frame(width: proxy.size.width * share)
+                    TrackerTheme.winGreen.frame(width: proxy.size.width * share)
                 }
             }.frame(height: 4).clipShape(Capsule())
         }
         .font(.system(size: 10, weight: .medium)).monospacedDigit()
         .foregroundStyle(TrackerTheme.text)
-        .padding(10).frame(width: 202).background(Color(hex: 0x101828))
+        .padding(10).frame(width: 202).background(TrackerTheme.color6)
     }
 }
 
@@ -220,7 +220,7 @@ struct DrawForecastBar: View {
     var body: some View {
         HStack(spacing: 3) {
             Image(systemName: "percent").font(.system(size: 9, weight: .bold))
-                .foregroundStyle(Palette.green)
+                .foregroundStyle(TrackerTheme.winGreen)
             if let blocker = forecast.blocker {
                 Text(blocker.rawValue).foregroundStyle(TrackerTheme.textDim)
                 Spacer(minLength: 0)
@@ -232,7 +232,7 @@ struct DrawForecastBar: View {
                         Text(n == 0 ? "关" : "\(n)抽")
                             .foregroundStyle(n == draws ? Color.black : TrackerTheme.textDim)
                             .frame(width: 26, height: 17)
-                            .background(RoundedRectangle(cornerRadius: 4).fill(n == draws ? Palette.green : Color.white.opacity(0.06)))
+                            .background(RoundedRectangle(cornerRadius: 4).fill(n == draws ? TrackerTheme.winGreen : Color.white.opacity(0.06)))
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain)
                     .accessibilityAddTraits(n == draws ? .isSelected : [])
@@ -242,7 +242,7 @@ struct DrawForecastBar: View {
         .lineLimit(1).minimumScaleFactor(0.85)
         .font(.system(size: 10, weight: .semibold))
         .padding(.horizontal, 7).frame(height: 25)
-        .background(Color(hex: 0x101C28))
+        .background(TrackerTheme.color7)
         .help("按完整牌表估算未来几次随机抽牌中至少抽到一张同 ID 牌的概率。费用筛选不改变分母，不含定向抽牌与后续洗入。")
     }
 }

@@ -57,18 +57,9 @@ struct TrackerPanelView: View {
             if abs(height - measuredPanelHeight) > 0.5 { measuredPanelHeight = height }
         }
         .background(TrackerPanelBackground())
-        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.20), Color.white.opacity(0.05), Color.white.opacity(0.10)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 1
-                )
-        )
+        // Firestone 记牌器：直角面板 + 外投影（decktracker-overlay.component.scss .root / .backdrop），无圆角、无渐变描边。
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.75), radius: 5, x: 0, y: 0)
         .environment(\.colorScheme, .dark)
     }
 
@@ -96,7 +87,7 @@ struct TrackerPanelView: View {
                     TrackerResultStrip(snapshot: snap)
                 }
                 if snap.phase == .mulligan {
-                    TrackerNotice(icon: "arrow.2.squarepath", tint: Palette.gold, text: "换牌阶段 · 留牌 / 换牌会实时同步")
+                    TrackerNotice(icon: "arrow.2.squarepath", tint: TrackerTheme.gold, text: "换牌阶段 · 留牌 / 换牌会实时同步")
                 }
                 // 分节列表放进滚动视口：内容少时与内容等高，内容多（牌库/手牌/其他很长）时高度封顶、在面板内滚动，
                 // 保证整块面板始终完整落在屏幕可见区域内（窗口控制器按同样公式限制面板高度）。
@@ -263,19 +254,19 @@ struct TrackerDeckPreviewContent: View {
             if model.arenaDraftInProgress {
                 TrackerNotice(
                     icon: "pencil.and.list.clipboard",
-                    tint: Palette.gold,
+                    tint: TrackerTheme.gold,
                     text: "竞技场选牌中 · 已选 \(deck.totalCards) 张，正在跟随记牌"
                 )
             } else if model.deckEditorPreviewActive {
                 TrackerNotice(
                     icon: "pencil.and.list.clipboard",
-                    tint: Palette.gold,
+                    tint: TrackerTheme.gold,
                     text: "套牌编辑中 · 已选 \(deck.totalCards) 张，实时跟随"
                 )
             } else {
                 TrackerNotice(
                     icon: "checkmark.circle.fill",
-                    tint: Palette.green,
+                    tint: TrackerTheme.winGreen,
                     text: model.previewRankText.map { $0 + " · 已读取套牌" } ?? "已从炉石读取整套卡组 · 开局后牌库实时更新"
                 )
             }
@@ -356,12 +347,12 @@ struct TrackerDeckPreviewHeader: View {
                         .layoutPriority(1)
                     Text(badgeText)
                         .font(.system(size: 8.5, weight: .bold))
-                        .foregroundStyle(Palette.green)
+                        .foregroundStyle(TrackerTheme.winGreen)
                         .padding(.horizontal, 4)
                         .frame(height: 13)
                         .fixedSize()
-                        .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.green.opacity(0.16)))
-                        .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.green.opacity(0.34), lineWidth: 0.8))
+                        .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(TrackerTheme.winGreen.opacity(0.16)))
+                        .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(TrackerTheme.winGreen.opacity(0.34), lineWidth: 0.8))
                 }
                 Text(subtitle)
                     .font(.system(size: 9.5, weight: .semibold))
@@ -382,20 +373,27 @@ struct TrackerDeckPreviewHeader: View {
 
 struct TrackerPanelBackground: View {
     var body: some View {
-        ZStack {
-            LinearGradient(colors: [TrackerTheme.panelTop, TrackerTheme.panelBottom], startPoint: .top, endPoint: .bottom)
-            LinearGradient(colors: [Color.black.opacity(0.0), Color.black.opacity(0.24)], startPoint: .top, endPoint: .bottom)
-        }
+        // Firestone decktracker-overlay：.backdrop 背景 #07081f、opacity 0.7，铺满整块面板。
+        TrackerTheme.color7.opacity(TrackerTheme.panelOpacity)
     }
 }
 
-// MARK: - Title bar
+// MARK: - Title bar（Firestone decktracker-control-bar + title-bar）
 
+/// 顶部 30pt 控制栏 + 30pt 标题行，逐项对齐 Firestone 开源组件：
+/// - `decktracker-control-bar.component.ts`：logo 左，controls 右，顺序 bug → settings → minimize → close；
+///   按钮 30×30，图标色 #9fb6d7，hover 背景 #303352，关闭键 hover 反色（#9fb6d7 底 + #101530 图标）。
+/// - `decktracker-title-bar`：牌组名格（30 高、1px #9fb6d7 边框、#07081f 底、serif 14、右端复制图标）
+///   + 两个 60×30 计数格（#1f2142 底、1px #9fb6d7 边框、30pt 图标区 + 24×24 #07081f 数字格、serif bold 13）。
 struct TrackerTitleBar: View {
     @ObservedObject var model: AppModel
     let side: TrackerSide
-    @State private var closeHovering = false
     @State private var clockOpen = false
+    @State private var hoveredControl: String?
+    @State private var copiedDeck = false
+    @State private var markedDiagnostic = false
+
+    private var compact: Bool { model.compactPanels.contains(side.key) }
 
     private var phaseText: String {
         if model.isShowingDeckPreview {
@@ -411,7 +409,7 @@ struct TrackerTitleBar: View {
         }
     }
 
-    /// 计时器只在实时对局的 playing 阶段显示；它占用品牌文字的位置以适配窄面板。
+    /// 计时器只在实时对局的 playing 阶段显示（v2.1.6：点击标题栏计时器展开双方累计）。
     private var turnTimerStart: Double? {
         guard !model.isShowingDeckPreview, let snap = model.snapshot, snap.phase == .playing,
               !model.isDemoRunning else { return nil }
@@ -423,103 +421,238 @@ struct TrackerTitleBar: View {
         return side == .local ? snap.isLocalTurn : snap.isOpponentTurn
     }
 
+    private var sideLabel: String { side == .opponent ? "对手" : "我方" }
+
+    private var player: PlayerSnapshot? {
+        guard let snap = model.snapshot else { return nil }
+        return side == .local ? snap.local : snap.opponent
+    }
+
+    /// 牌组名格：我方显示当前卡组名；对手侧按 Firestone 习惯显示对手名（没有名字时显示职业）。
+    private var deckNameText: String {
+        if model.isShowingDeckPreview {
+            return model.previewDeck?.name ?? model.deckTitle
+        }
+        guard let p = player else { return model.deckTitle }
+        if side == .local { return model.deckTitle }
+        let name = p.name.trimmingCharacters(in: .whitespaces)
+        if !name.isEmpty && name != "对手" { return name }
+        return p.heroClass == .neutral ? "对手" : "\(p.heroClass.displayName) · 对手"
+    }
+
+    /// 复制当前卡组代码（与卡组详情页同一导出器）。
+    private func copyDeckstring() {
+        let deck: Deck? = {
+            if let preview = model.previewDeck { return preview }
+            if let last = model.decks.first(where: { $0.name == model.deckTitle }) { return last }
+            return model.decks.first
+        }()
+        guard let deck, let code = DecklistExporter.deckstring(for: deck), !code.isEmpty else { return }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(code, forType: .string)
+        copiedDeck = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { copiedDeck = false }
+    }
+
+    /// 报告按钮：对应 Firestone control-bug，落到本机已有的「标记当前错误」。
+    private func markDiagnostic() {
+        Diagnostics.shared.mark()
+        markedDiagnostic = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { markedDiagnostic = false }
+    }
+
     var body: some View {
-        HStack(spacing: 5) {
-            // 左上角关闭键：收起左右两块悬浮面板（本局有效，下一局自动恢复）
-            Button(action: { model.dismissOverlay() }) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(closeHovering ? Color(hex: 0xC0453F) : Color(hex: 0x24304A))
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .strokeBorder(closeHovering ? Color(hex: 0xFF8C82).opacity(0.9) : Color(hex: 0x46587A).opacity(0.9), lineWidth: 0.7)
-                    Image(systemName: "xmark")
-                        .font(.system(size: 7.5, weight: .heavy))
-                        .foregroundStyle(closeHovering ? .white : TrackerTheme.textDim)
+        VStack(spacing: 0) {
+            controlBar
+            if model.isShowingDeckPreview || model.snapshot != nil {
+                titleRow
+                if !compact, model.snapshot != nil {
+                    infoRow
                 }
-                .frame(width: 14, height: 14)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .onHover { closeHovering = $0 }
-            .help("关闭记牌器悬浮窗（下一局自动恢复，也可从菜单栏重新显示）")
-            if turnTimerStart == nil {
-                ZStack {
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .fill(LinearGradient(colors: [Palette.accentSoft, Palette.accentDeep], startPoint: .top, endPoint: .bottom))
-                    .frame(width: 14, height: 14)
+        }
+    }
+
+    // MARK: 控制栏（30pt）
+
+    private var controlBar: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 5) {
                 Image(systemName: "flame.fill")
-                    .font(.system(size: 7, weight: .bold))
-                    .foregroundStyle(.white)
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(TrackerTheme.color1)
+                Text("stonedeck")
+                    .font(.system(size: 14, weight: .regular, design: .serif))
+                    .foregroundStyle(TrackerTheme.color1)
+            }
+            .padding(.leading, 10)
+            .help("\(AppVersion.title) \(AppVersion.short)")
+            Spacer(minLength: 2)
+            controlButton(id: "bug", icon: markedDiagnostic ? "checkmark" : "ladybug", help: "标记当前错误并记录诊断") { markDiagnostic() }
+            controlButton(id: "settings", icon: "gearshape.fill", help: "打开主界面（设置 / 诊断）") {
+                NotificationCenter.default.post(name: .openTrackerDashboard, object: nil)
+            }
+            if model.snapshot != nil && !model.isShowingDeckPreview {
+                controlButton(id: "minimize", icon: "minus", help: compact ? "恢复完整面板" : "最小化（精简此侧面板）", active: compact) {
+                    if compact { model.compactPanels.remove(side.key) } else { model.compactPanels.insert(side.key) }
                 }
             }
+            controlButton(id: "close", icon: "xmark", help: "关闭记牌器悬浮窗（下一局自动恢复，也可从菜单栏重新显示）", isClose: true) {
+                model.dismissOverlay()
+            }
+        }
+        .frame(height: TrackerTheme.controlBarHeight)
+        .background(TrackerTheme.color7)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(acting ? TrackerTheme.gold : TrackerTheme.outline)
+                .frame(height: acting ? 2 : 1)
+        }
+    }
+
+    private func controlButton(id: String, icon: String, help: String, isClose: Bool = false, active: Bool = false, action: @escaping () -> Void) -> some View {
+        let hovering = hoveredControl == id
+        let base: Color = active ? TrackerTheme.gold : TrackerTheme.color1
+        let fg: Color = hovering ? (isClose ? TrackerTheme.color6 : TrackerTheme.color1) : base
+        return Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 13.5, weight: isClose ? .regular : .medium))
+                .foregroundStyle(fg)
+                .frame(width: 30, height: 30)
+                .background(hovering ? (isClose ? TrackerTheme.color1 : TrackerTheme.color4) : Color.clear)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            if inside { hoveredControl = id } else if hoveredControl == id { hoveredControl = nil }
+        }
+        .help(help)
+        .accessibilityLabel(help)
+    }
+
+    // MARK: 标题行（30pt）：牌组名格 + 手牌 / 牌库计数格
+
+    private var titleRow: some View {
+        HStack(spacing: 1) {
+            deckNameCell
+            recapCell(icon: "rectangle.portrait.on.rectangle.portrait", value: player?.handCount ?? 0, help: "\(sideLabel)手牌数")
+            recapCell(icon: "archivebox", value: player?.deckCount ?? 0, help: "\(sideLabel)牌库剩余")
+        }
+        .frame(height: TrackerTheme.titleRowHeight)
+    }
+
+    private var deckNameCell: some View {
+        HStack(spacing: 0) {
+            Text(deckNameText)
+                .font(.system(size: 14, weight: .regular, design: .serif))
+                .foregroundStyle(TrackerTheme.color1)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .help(deckNameText)
+            Spacer(minLength: 4)
+            if !model.isShowingDeckPreview, model.snapshot != nil {
+                Button { copyDeckstring() } label: {
+                    Image(systemName: copiedDeck ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundStyle(copiedDeck ? TrackerTheme.winGreen : TrackerTheme.color1)
+                        .frame(width: 22, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(copiedDeck ? "已复制卡组代码" : "复制当前卡组代码")
+            }
+        }
+        .padding(.leading, 3)
+        .padding(.trailing, 2)
+        .frame(maxWidth: .infinity, minHeight: TrackerTheme.titleRowHeight, maxHeight: TrackerTheme.titleRowHeight)
+        .background(TrackerTheme.color7)
+        .overlay(Rectangle().strokeBorder(TrackerTheme.color1, lineWidth: 1))
+    }
+
+    private func recapCell(icon: String, value: Int, help: String) -> some View {
+        HStack(spacing: 0) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(TrackerTheme.color1)
+                .frame(width: 30, height: 26)
+            Text("\(value)")
+                .font(.system(size: 13, weight: .bold, design: .serif))
+                .foregroundStyle(TrackerTheme.color1)
+                .frame(width: 24, height: 24)
+                .background(TrackerTheme.color7)
+        }
+        .frame(width: 60, height: TrackerTheme.titleRowHeight)
+        .background(TrackerTheme.color5)
+        .overlay(Rectangle().strokeBorder(TrackerTheme.color1, lineWidth: 1))
+        .help(help)
+        .accessibilityLabel("\(help)：\(value)")
+    }
+
+    // MARK: 信息行（30pt）：阵营 / 计时 / 回合·模式（Firestone winrate-recap 同款 60×30 格）
+
+    private var infoRow: some View {
+        HStack(spacing: 1) {
+            infoCell(text: sideLabel, help: "当前面板：\(sideLabel)")
             if let turnStart = turnTimerStart, let snap = model.snapshot {
                 Button { clockOpen.toggle() } label: {
-                    TurnTimerChip(turnStartedAtSeconds: turnStart)
-                }.buttonStyle(.plain)
-                .help("点击查看双方累计行动时间")
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        let text = TurnTimerChip.elapsedText(startSeconds: turnStart, now: context.date) ?? "—"
+                        infoCellLabel(text: text, active: clockOpen)
+                    }
+                }
+                .buttonStyle(.plain)
+                .help("本回合已用时间 · 点击查看双方累计行动时间")
                 .popover(isPresented: $clockOpen, arrowEdge: .bottom) {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         CombatClockDetails(snapshot: snap, date: context.date)
                     }
                 }
                 .onChange(of: snap.gameCreatedToken) { _, _ in clockOpen = false }
-            } else if model.isShowingDeckPreview || model.snapshot == nil {
-                Text("stonedeck")
-                    .font(.system(size: 10.5, weight: .heavy))
-                    .foregroundStyle(TrackerTheme.text)
-                    .help(AppVersion.title)
-            }
-            Rectangle()
-                .fill(Color.white.opacity(0.16))
-                .frame(width: 1, height: 10)
-            Text(side == .opponent ? "对手" : "我方")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(side == .opponent ? Color(hex: 0xFFA08C) : Palette.accentSoft)
-            if acting {
-                Text("行动中")
-                    .font(.system(size: 8, weight: .bold)).foregroundStyle(side == .local ? Palette.green : Color(hex: 0xFF998A))
-                    .fixedSize()
+            } else {
+                infoCell(text: phaseText, help: "当前阶段：\(phaseText)")
             }
             Spacer(minLength: 2)
-            if !model.isShowingDeckPreview, model.snapshot != nil {
-                let small = model.compactPanels.contains(side.key)
-                Button {
-                    if small { model.compactPanels.remove(side.key) }
-                    else { model.compactPanels.insert(side.key) }
-                } label: {
-                    Image(systemName: small ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(small ? Palette.gold : TrackerTheme.textDim)
-                        .frame(width: 18, height: 17)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.08)))
-                        .contentShape(Rectangle())
+            HStack(spacing: 4) {
+                if model.isDemoRunning {
+                    Text("演示")
+                        .font(.system(size: 10.5, weight: .bold, design: .serif))
+                        .foregroundStyle(TrackerTheme.gold)
                 }
-                .buttonStyle(.plain)
-                .help(small ? "恢复完整面板" : "精简此侧面板")
-                .accessibilityLabel(small ? "恢复完整面板" : "精简此侧面板")
+                if let mode = model.snapshot?.mode, !mode.shortName.isEmpty {
+                    Text(mode.shortName)
+                        .font(.system(size: 10.5, weight: .bold, design: .serif))
+                        .foregroundStyle(TrackerTheme.color2)
+                }
+                if turnTimerStart != nil {
+                    Text(phaseText)
+                        .font(.system(size: 11, weight: .regular, design: .serif))
+                        .foregroundStyle(acting ? TrackerTheme.gold : TrackerTheme.color1)
+                        .help(acting ? "当前行动方：\(sideLabel)（行动中）" : "当前阶段：\(phaseText)")
+                }
             }
-            if model.isDemoRunning {
-                Text("演示")
-                    .font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(Palette.accentSoft)
-                    .padding(.horizontal, 4)
-                    .frame(height: 14)
-                    .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.accent.opacity(0.20)))
-            }
-            if !model.isShowingDeckPreview, let mode = model.snapshot?.mode, !mode.shortName.isEmpty {
-                ModeBadge(mode: mode)
-            }
-            Text(phaseText)
-                .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                .foregroundStyle(TrackerTheme.textDim)
+            .lineLimit(1)
+            .padding(.trailing, 6)
         }
-        .padding(.horizontal, 7)
-        .frame(height: 24)
-        .frame(maxWidth: .infinity)
-        .background(LinearGradient(colors: [TrackerTheme.titleBarTop, TrackerTheme.titleBarBottom], startPoint: .top, endPoint: .bottom))
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(acting ? (side == .local ? Palette.green : Color(hex: 0xFF998A)) : TrackerTheme.rowLine).frame(height: acting ? 2 : 1)
-        }
+        .frame(height: TrackerTheme.titleRowHeight)
+        .background(TrackerTheme.color7)
+        .overlay(alignment: .bottom) { Rectangle().fill(TrackerTheme.color1).frame(height: 1) }
+    }
+
+    private func infoCell(text: String, help: String) -> some View {
+        infoCellLabel(text: text, active: false)
+            .help(help)
+    }
+
+    private func infoCellLabel(text: String, active: Bool) -> some View {
+        Text(text)
+            .font(.system(size: 13, weight: .regular, design: .serif))
+            .foregroundStyle(active ? TrackerTheme.gold : TrackerTheme.color1)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(width: 60, height: TrackerTheme.titleRowHeight)
+            .background(active ? TrackerTheme.color4 : TrackerTheme.color7)
+            .overlay(Rectangle().strokeBorder(TrackerTheme.color1, lineWidth: 1))
     }
 }
 
@@ -665,10 +798,10 @@ struct TrackerHeroHeader: View {
             Spacer(minLength: 0)
             if side == .local && snapshot.mode == .arena {
                 Text("\(model.currentArenaWins)胜\(model.currentArenaLosses)负")
-                    .font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.gold).fixedSize()
+                    .font(.system(size: 9, weight: .bold)).foregroundStyle(TrackerTheme.gold).fixedSize()
             } else if side == .local, let pos = model.currentGameRankPosition {
                 Text(pos.tinyTitle + (model.currentGameRankStars.map { " \($0)★" } ?? ""))
-                    .font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.gold).fixedSize()
+                    .font(.system(size: 9, weight: .bold)).foregroundStyle(TrackerTheme.gold).fixedSize()
             }
             TrackerHealthBadge(player: player).fixedSize()
         }
@@ -689,7 +822,7 @@ struct TrackerHeroHeader: View {
         return [
             TrackerStatItem(id: "hand", icon: "hand.raised.fill", text: "手牌 \(player.handCount)", iconTint: TrackerTheme.textFaint),
             TrackerStatItem(id: "deck", icon: "square.stack.3d.up.fill", text: "牌库 \(player.deckCount)", iconTint: TrackerTheme.textFaint),
-            TrackerStatItem(id: "secrets", icon: "eye.fill", text: "奥秘 \(activeSecrets)", iconTint: Palette.gold),
+            TrackerStatItem(id: "secrets", icon: "eye.fill", text: "奥秘 \(activeSecrets)", iconTint: TrackerTheme.gold),
             TrackerStatItem(id: "atk", icon: "flame.fill", text: "场攻 \(attack)", iconTint: Color(hex: 0xFF8B7A)),
         ]
     }
@@ -731,29 +864,29 @@ struct TrackerHeroHeader: View {
                                     RankEmblemView(position: pos, size: 28, showsStars: false)
                                     Text(pos.tinyTitle)
                                         .font(.system(size: 10, weight: .bold, design: .rounded))
-                                        .foregroundStyle(Palette.gold)
+                                        .foregroundStyle(TrackerTheme.gold)
                                     if let stars = model.currentGameRankStars {
                                         Text("\(stars)★")
                                             .font(.system(size: 9, weight: .bold, design: .rounded))
-                                            .foregroundStyle(Palette.gold.opacity(0.92))
+                                            .foregroundStyle(TrackerTheme.gold.opacity(0.92))
                                             .help("实时星数：\(stars)")
                                     }
                                 }
                                 .padding(.horizontal, 3)
                                 .frame(height: 28)
-                                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Palette.gold.opacity(0.16)))
-                                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Palette.gold.opacity(0.32), lineWidth: 0.7))
+                                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(TrackerTheme.gold.opacity(0.16)))
+                                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(TrackerTheme.gold.opacity(0.32), lineWidth: 0.7))
                                 .fixedSize()
                                 .padding(.leading, 6)
                                 .help(helpText)
                             } else if model.currentGameRankBracket != nil {
                                 Text("段位待确认")
                                     .font(.system(size: 8.5, weight: .bold, design: .rounded))
-                                    .foregroundStyle(Palette.gold)
+                                    .foregroundStyle(TrackerTheme.gold)
                                     .padding(.horizontal, 4)
                                     .frame(height: 14)
-                                    .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.gold.opacity(0.16)))
-                                    .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.gold.opacity(0.32), lineWidth: 0.7))
+                                    .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(TrackerTheme.gold.opacity(0.16)))
+                                    .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(TrackerTheme.gold.opacity(0.32), lineWidth: 0.7))
                                     .fixedSize()
                                     .padding(.leading, 6)
                                     .help(model.rankDetectionStatus ?? helpText)
@@ -762,12 +895,12 @@ struct TrackerHeroHeader: View {
                         if side == .opponent, let progress = snapshot.opponentPlanProgress {
                             Text("已导入牌表")
                                 .font(.system(size: 8.5, weight: .bold))
-                                .foregroundStyle(Palette.blue)
+                                .foregroundStyle(TrackerTheme.rareBlue)
                                 .padding(.horizontal, 4)
                                 .frame(height: 13)
                                 .fixedSize()
-                                .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.blue.opacity(0.16)))
-                                .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.blue.opacity(0.34), lineWidth: 0.8))
+                                .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(TrackerTheme.rareBlue.opacity(0.16)))
+                                .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(TrackerTheme.rareBlue.opacity(0.34), lineWidth: 0.8))
                                 .help("对手牌表：\(progress.planName) · 剩余 \(progress.remainingCount)/\(progress.totalCards)（手动导入，已扣除对手已打出/揭示的牌，不是日志确认）")
                         }
                         if side == .opponent, snapshot.opponentPlanProgress == nil, let guess = snapshot.opponentDeckGuess, !guess.name.isEmpty {
@@ -790,7 +923,7 @@ struct TrackerHeroHeader: View {
                             .lineLimit(1).minimumScaleFactor(0.78)
                         if side == .local && model.isAutoDetectedDeck {
                             Text(model.usingCollectionDeck ? "炉石" : "自动")
-                                .font(.system(size: 8, weight: .bold)).foregroundStyle(Palette.green)
+                                .font(.system(size: 8, weight: .bold)).foregroundStyle(TrackerTheme.winGreen)
                                 .lineLimit(1)
                         }
                     }.font(.system(size: 9.5, weight: .semibold))
@@ -1160,7 +1293,7 @@ struct TrackerCountersStrip: View {
             out.append(Chip(id: "peakMana", text: "法力峰 \(peaks.peakMana)", tint: Color(hex: 0x62B8FF)))
         }
         if peaks.peakHealth > 0 {
-            out.append(Chip(id: "peakHealth", text: "生命峰 \(peaks.peakHealth)", tint: Palette.green))
+            out.append(Chip(id: "peakHealth", text: "生命峰 \(peaks.peakHealth)", tint: TrackerTheme.winGreen))
         }
         for counter in counters where counter.id != "boardAttack" {
             out.append(Chip(id: counter.id, text: counter.text, tint: Self.tint(for: counter.id)))
@@ -1173,10 +1306,10 @@ struct TrackerCountersStrip: View {
         case "fatigue": return Color(hex: 0xFF8B7A)
         case "corpses": return Color(hex: 0xB99CFF)
         case "spellpower": return Color(hex: 0x62B8FF)
-        case "excavate": return Palette.gold
+        case "excavate": return TrackerTheme.gold
         case "boardAttack": return Color(hex: 0xE8B356)
         case let id where id.hasPrefix("school-"): return Color(hex: 0xB99CFF)
-        case let id where id.hasPrefix("quest-"): return Palette.gold
+        case let id where id.hasPrefix("quest-"): return TrackerTheme.gold
         default: return TrackerTheme.textDim
         }
     }
@@ -1237,8 +1370,8 @@ struct TrackerResultStrip: View {
 
     private var tint: Color {
         switch snapshot.result {
-        case .win: return Palette.gold
-        case .loss: return Palette.blue
+        case .win: return TrackerTheme.gold
+        case .loss: return TrackerTheme.rareBlue
         case .tie, .unknown: return TrackerTheme.textDim
         }
     }
@@ -1417,7 +1550,7 @@ struct DeckRuneStrip: View {
                 if overrun {
                     Text("符文超限")
                         .font(.system(size: 8.5, weight: .bold))
-                        .foregroundStyle(Palette.gold)
+                        .foregroundStyle(TrackerTheme.gold)
                 }
             }
         }
