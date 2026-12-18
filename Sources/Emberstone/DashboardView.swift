@@ -116,7 +116,7 @@ struct DashboardView: View {
                     }
                 }
             )
-        case .battlegrounds, .collection, .history, .achievements, .profile, .tools:
+        case .battlegrounds, .collection, .history, .replays, .achievements, .profile, .tools:
             EmptyView()
         }
     }
@@ -152,12 +152,9 @@ struct DashboardView: View {
         case .collection:
             CollectionPage()
         case .history:
-            HStack(alignment: .top, spacing: 14) {
-                HistoryCard(model: model)
-                    .frame(maxWidth: .infinity)
-                ReplaySessionsCard(model: model)
-                    .frame(maxWidth: .infinity)
-            }
+            HistoryCard(model: model)
+        case .replays:
+            ReplaysPage(model: model)
         case .achievements:
             AchievementsPage()
         case .profile:
