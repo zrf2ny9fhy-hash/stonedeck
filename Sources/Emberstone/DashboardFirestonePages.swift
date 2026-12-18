@@ -97,6 +97,12 @@ enum ArenaRunPeriod: String, CaseIterable, Identifiable {
     }
 }
 
+enum ArenaRunSort: String, CaseIterable, Identifiable {
+    case newest = "最新优先"
+    case highestWins = "最高胜场"
+    var id: String { rawValue }
+}
+
 struct DashboardTabOption: Identifiable, Equatable {
     let id: String
     let title: String
@@ -419,35 +425,52 @@ struct MetaArchetypesPage: View {
 struct ArenaStatsOverviewCard: View {
     @ObservedObject var model: AppModel
     @State private var period: ArenaRunPeriod = .all
+    @State private var heroClassRaw = "ALL"
 
     private var allRuns: [ArenaRun] { ArenaRunBuilder.build(from: model.history) }
-    private var runs: [ArenaRun] { allRuns.filter { period.matches($0.endedAt) } }
+    private var runs: [ArenaRun] {
+        allRuns.filter {
+            period.matches($0.endedAt) &&
+                (heroClassRaw == "ALL" || $0.heroClass.rawValue == heroClassRaw)
+        }
+    }
+    private var presentClasses: [HeroClass] {
+        Array(Set(allRuns.map(\.heroClass))).sorted { $0.rawValue < $1.rawValue }
+    }
+    private var classTitle: String {
+        heroClassRaw == "ALL" ? "全部职业" : (HeroClass(rawValue: heroClassRaw)?.displayName ?? "全部职业")
+    }
     private var wins: Int { runs.reduce(0) { $0 + $1.wins } }
     private var losses: Int { runs.reduce(0) { $0 + $1.losses } }
 
     var body: some View {
         CardShell("我的统计", icon: "chart.bar.xaxis") {
             VStack(alignment: .leading, spacing: 8) {
-                Menu {
-                    ForEach(ArenaRunPeriod.allCases) { value in
-                        Button(value.rawValue) { period = value }
+                HStack(spacing: 6) {
+                    Menu {
+                        ForEach(ArenaRunPeriod.allCases) { value in
+                            Button(value.rawValue) { period = value }
+                        }
+                    } label: {
+                        filterLabel(period.rawValue)
                     }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(period.rawValue)
-                        Image(systemName: "chevron.down").font(.system(size: 7.5, weight: .bold))
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    Menu {
+                        Button("全部职业") { heroClassRaw = "ALL" }
+                        Divider()
+                        ForEach(presentClasses, id: \.rawValue) { value in
+                            Button(value.displayName) { heroClassRaw = value.rawValue }
+                        }
+                    } label: {
+                        filterLabel(classTitle)
                     }
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(Palette.textSecondary)
-                    .padding(.horizontal, 7)
-                    .frame(height: 24)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x1A0F1E)))
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.cardStroke, lineWidth: 1))
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    Spacer()
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
                 if runs.isEmpty {
-                    Text(allRuns.isEmpty ? "还没有竞技场轮次；完成一轮后会在这里显示统计。" : "没有符合时间筛选的轮次。")
+                    Text(allRuns.isEmpty ? "还没有竞技场轮次；完成一轮后会在这里显示统计。" : "没有符合筛选条件的轮次。")
                         .font(.system(size: 11))
                         .foregroundStyle(Palette.textSecondary)
                         .padding(.vertical, 12)
@@ -461,9 +484,59 @@ struct ArenaStatsOverviewCard: View {
                         stat("胜率", String(format: "%.1f%%", wins + losses > 0 ? Double(wins) * 100 / Double(wins + losses) : 0))
                         if let rating = model.arenaRating { stat("竞技场等级", "\(rating)") }
                     }
+                    winDistribution
                 }
             }
         }
+    }
+
+    private var winDistribution: some View {
+        let buckets: [(String, Int)] = [
+            ("0–2", runs.filter { $0.wins <= 2 }.count),
+            ("3–5", runs.filter { (3...5).contains($0.wins) }.count),
+            ("6–8", runs.filter { (6...8).contains($0.wins) }.count),
+            ("9–11", runs.filter { (9...11).contains($0.wins) }.count),
+            ("12", runs.filter { $0.wins >= 12 }.count),
+        ]
+        let peak = max(1, buckets.map(\.1).max() ?? 1)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("胜场分布")
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundStyle(Palette.textSecondary)
+            HStack(alignment: .bottom, spacing: 7) {
+                ForEach(Array(buckets.enumerated()), id: \.offset) { _, bucket in
+                    VStack(spacing: 2) {
+                        Text("\(bucket.1)")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Palette.textTertiary)
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(bucket.1 > 0 ? Palette.gold.opacity(0.8) : Palette.cardStroke)
+                            .frame(height: max(3, CGFloat(bucket.1) * 22 / CGFloat(peak)))
+                        Text(bucket.0)
+                            .font(.system(size: 8.5))
+                            .foregroundStyle(Palette.textTertiary)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .frame(height: 72, alignment: .bottom)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 5).fill(Color(hex: 0x1A0F1E)))
+        }
+    }
+
+    private func filterLabel(_ text: String) -> some View {
+        HStack(spacing: 4) {
+            Text(text)
+            Image(systemName: "chevron.down").font(.system(size: 7.5, weight: .bold))
+        }
+        .font(.system(size: 9.5, weight: .semibold))
+        .foregroundStyle(Palette.textSecondary)
+        .padding(.horizontal, 7)
+        .frame(height: 24)
+        .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x1A0F1E)))
+        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.cardStroke, lineWidth: 1))
     }
 
     private func stat(_ title: String, _ value: String) -> some View {

@@ -140,37 +140,54 @@ struct ArenaHighWinsCard: View {
     @ObservedObject var model: AppModel
     let openDeckDetail: (DeckDetailTarget) -> Void
     @State private var period: ArenaRunPeriod = .all
+    @State private var heroClassRaw = "ALL"
 
     private var allRuns: [ArenaRun] {
         ArenaRunBuilder.build(from: model.history)
             .filter { $0.wins >= 10 }
             .sorted { ($0.endedAt, $0.wins) > ($1.endedAt, $1.wins) }
     }
-    private var runs: [ArenaRun] { allRuns.filter { period.matches($0.endedAt) } }
+    private var runs: [ArenaRun] {
+        allRuns.filter {
+            period.matches($0.endedAt) &&
+                (heroClassRaw == "ALL" || $0.heroClass.rawValue == heroClassRaw)
+        }
+    }
+    private var presentClasses: [HeroClass] {
+        Array(Set(allRuns.map(\.heroClass))).sorted { $0.rawValue < $1.rawValue }
+    }
+    private var classTitle: String {
+        heroClassRaw == "ALL" ? "全部职业" : (HeroClass(rawValue: heroClassRaw)?.displayName ?? "全部职业")
+    }
 
     var body: some View {
         CardShell("高胜套牌", icon: "star.fill") {
             VStack(alignment: .leading, spacing: 7) {
-                Menu {
-                    ForEach(ArenaRunPeriod.allCases) { value in
-                        Button(value.rawValue) { period = value }
+                HStack(spacing: 6) {
+                    Menu {
+                        ForEach(ArenaRunPeriod.allCases) { value in
+                            Button(value.rawValue) { period = value }
+                        }
+                    } label: {
+                        highWinFilterLabel(period.rawValue)
                     }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(period.rawValue)
-                        Image(systemName: "chevron.down").font(.system(size: 7.5, weight: .bold))
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    Menu {
+                        Button("全部职业") { heroClassRaw = "ALL" }
+                        Divider()
+                        ForEach(presentClasses, id: \.rawValue) { value in
+                            Button(value.displayName) { heroClassRaw = value.rawValue }
+                        }
+                    } label: {
+                        highWinFilterLabel(classTitle)
                     }
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(Palette.textSecondary)
-                    .padding(.horizontal, 7)
-                    .frame(height: 24)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x1A0F1E)))
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.cardStroke, lineWidth: 1))
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    Spacer()
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
                 if runs.isEmpty {
-                    Text(allRuns.isEmpty ? "还没有 10 胜以上的竞技场轮次。" : "没有符合时间筛选的高胜轮次。")
+                    Text(allRuns.isEmpty ? "还没有 10 胜以上的竞技场轮次。" : "没有符合筛选条件的高胜轮次。")
                         .font(.system(size: 11))
                         .foregroundStyle(Palette.textSecondary)
                         .padding(.vertical, 14)
@@ -209,5 +226,18 @@ struct ArenaHighWinsCard: View {
                 }
             }
         }
+    }
+
+    private func highWinFilterLabel(_ text: String) -> some View {
+        HStack(spacing: 4) {
+            Text(text)
+            Image(systemName: "chevron.down").font(.system(size: 7.5, weight: .bold))
+        }
+        .font(.system(size: 9.5, weight: .semibold))
+        .foregroundStyle(Palette.textSecondary)
+        .padding(.horizontal, 7)
+        .frame(height: 24)
+        .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x1A0F1E)))
+        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.cardStroke, lineWidth: 1))
     }
 }

@@ -1664,6 +1664,13 @@ struct ArenaRunsCard: View {
     let openDeckDetail: (DeckDetailTarget) -> Void
     @State private var period: ArenaRunPeriod = .all
     @State private var heroClassRaw = "ALL"
+    @State private var sort: ArenaRunSort = .newest
+
+    private struct RunDayGroup: Identifiable {
+        let day: Date
+        let runs: [ArenaRun]
+        var id: Date { day }
+    }
 
     private var allRuns: [ArenaRun] {
         ArenaRunBuilder.build(from: model.history)
@@ -1682,6 +1689,30 @@ struct ArenaRunsCard: View {
 
     private var classTitle: String {
         heroClassRaw == "ALL" ? "全部职业" : (HeroClass(rawValue: heroClassRaw)?.displayName ?? "全部职业")
+    }
+
+    private var sortedRuns: [ArenaRun] {
+        switch sort {
+        case .newest:
+            return runs.sorted { $0.endedAt > $1.endedAt }
+        case .highestWins:
+            return runs.sorted {
+                if $0.wins != $1.wins { return $0.wins > $1.wins }
+                return $0.endedAt > $1.endedAt
+            }
+        }
+    }
+
+    private var dayGroups: [RunDayGroup] {
+        let calendar = Calendar.current
+        let grouped = Dictionary(grouping: sortedRuns) { calendar.startOfDay(for: $0.endedAt) }
+        return grouped.map { RunDayGroup(day: $0.key, runs: $0.value) }
+            .sorted { $0.day > $1.day }
+    }
+
+    private func dayLabel(_ date: Date) -> String {
+        let c = Calendar.current.dateComponents([.month, .day], from: date)
+        return "\(c.month ?? 0)月\(c.day ?? 0)日"
     }
 
     var body: some View {
@@ -1732,6 +1763,15 @@ struct ArenaRunsCard: View {
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
+                    Menu {
+                        ForEach(ArenaRunSort.allCases) { value in
+                            Button(value.rawValue) { sort = value }
+                        }
+                    } label: {
+                        arenaFilterLabel(sort.rawValue)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
                     Spacer()
                 }
                 if runs.isEmpty {
@@ -1740,8 +1780,14 @@ struct ArenaRunsCard: View {
                         .foregroundStyle(Palette.textSecondary)
                         .padding(.vertical, 10)
                 } else {
-                    ForEach(runs.prefix(8)) { run in
-                        arenaRunRow(run)
+                    ForEach(dayGroups) { group in
+                        Text(dayLabel(group.day))
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(Palette.textTertiary)
+                            .padding(.top, 2)
+                        ForEach(group.runs) { run in
+                            arenaRunRow(run)
+                        }
                     }
                 }
             }
