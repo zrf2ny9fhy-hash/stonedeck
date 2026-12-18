@@ -127,11 +127,9 @@ struct DashboardView: View {
     private var constructedContent: some View {
         switch constructedTab {
         case .myDecks:
-            HStack(alignment: .top, spacing: 14) {
-                CollectionDecksCard(model: model, openDeckDetail: { openDeckDetail(.collection($0)) })
-                    .frame(maxWidth: .infinity)
+            VStack(spacing: 14) {
+                MyDecksPage(model: model, openDeckDetail: { openDeckDetail(.collection($0)) })
                 LearnedDecksCard(model: model)
-                    .frame(maxWidth: .infinity)
             }
         case .metaDecks:
             MetaDecksPage(openDeckDetail: { openDeckDetail($0) })

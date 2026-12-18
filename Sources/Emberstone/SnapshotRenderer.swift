@@ -254,6 +254,19 @@ enum SnapshotRenderer {
             isDemo: false,
             opponentPlan: dashPlan
         )
+        dashModel.setPreviewCollectionDecks(
+            decks.enumerated().map { index, deck in
+                CollectionDeck(
+                    id: "preview-collection-\(index)",
+                    name: deck.name,
+                    code: deck.code ?? "",
+                    cards: deck.cards,
+                    heroClassRaw: deck.heroClass?.rawValue,
+                    format: deck.format,
+                    updatedAt: Date().addingTimeInterval(-Double(index) * 8_6400)
+                )
+            }
+        )
         dashModel.activeDeckID = script.deck.id
         // A13：控制台「对手牌表」卡片预览（含一份生效中的牌表 + 另一份已保存的牌表）
         let savedPlan = OpponentDeckPlan(name: "上局对手战士牌表", heroClassRaw: "WARRIOR", cards: DemoScript.opponentDeckCardCounts)

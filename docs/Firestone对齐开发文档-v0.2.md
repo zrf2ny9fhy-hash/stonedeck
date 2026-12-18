@@ -8,7 +8,7 @@
 
 ## 0. v0.1 审阅结论
 
-### 0.0 当前对齐到哪里（v2.0.22，2026-12-18）
+### 0.0 当前对齐到哪里（v2.0.23，2026-12-18）
 
 **一句话结论**：目前对齐到 **Firestone 的 Constructed（标准/狂野/乱斗等）局内记牌器基础盘**，**P0 与 P0.1 已收尾**，P1 的核心项 **A9、F1 绝对时间、F2、F3、A8、A10（本地）** 均已落地；P1.5 中 **A13 对手牌表手动导入、D1 打法画像 MVP、D2 段位分段统计（手动 + 屏幕识别精确段位）、D3 卡组版本合并** 已完成；C 组中 **C19 竞技场轮次/套牌详情/选牌跟随（本地）** 与 **C21 逐回合回放 MVP（含独立回放窗口）** 已部分落地，**A14 动态「上一张…牌」关联** 覆盖 11 张确定性引用子集。**尚未开始**：**B 组社区数据后端**（B13–B19 全部）、**D4 对局导出/导入**、**D5 打法学习 L0–L4** 与附篇服务器化、**C18 酒馆战棋**、**C20 决斗/佣兵**、**C22 成就/收藏**、**C23 应用内套牌构建器**、**C24 Twitch/Discord/贴屏**，以及 C25 的通知/隐藏身份等大部分一般功能。未实现项的完整清单见下方 §0.0.1。
 
@@ -61,6 +61,7 @@
 | M4.19 | v1.20.0 · 2026-12-17 | **对局回放独立窗口**：新增 `ReplayDetailWindowManager`（`NSWindow` + `.fullSizeContentView` 隐藏标题栏，标准关闭/最小化/缩放按钮，可拖动可缩放，`replayDetailFrameRect` 记忆位置）；`ReplayViewerView` 去掉固定 860×640 与「关闭」按钮，改为铺满 + padding 18/30/14；`ReplaySessionsCard` 与竞技场单轮详情的「回放」按钮统一调用窗口管理器 | 回放详情外框与卡组详情一致 |
 | M4.19.1 | v2.0.0 · 2026-12-17 | **版本重命名发布**：原 v1.20.0 整体重命名为 v2.0.0 并重新打包上传（功能不变）；删除旧 v1.20.0 Release/tag，README / 开发文档 / 版本号同步 | 版本语义升级 |
 | M4.20 | v2.0.1 · 2026-12-17 | **卡组 / 竞技场详情点击或悬停卡牌查看详情**：根因 ① `TrackerRowView` 自身 `.onTapGesture` 吞掉了外层 `Button` 点击，导致所有详情页点卡牌无反应 → 去掉 Button 包装，改用 `onRowTap` 设置 `selectedCardID`；② 竞技场单轮详情的 `arenaSidePanel` 没有消费 `selectedCardID` → 右侧栏在选中卡牌时切换为标题 + `CardTooltipBody` 卡图/完整卡牌详情，带「返回对阵」按钮；③ 开启 `enableHover: true`，鼠标停在卡牌行上弹出卡牌详情浮窗；新增离屏截图 `deck_detail_arena_card.png` | 用户反馈「详情页点击卡牌并不能看到卡组详情」「鼠标移到卡牌上或者点击都不能看到详情」 |
+| M4.21.27 | v2.0.23 · 2026-12-18 | **My Decks tile 网格 + 筛选**：新增 `DashboardMyDecksPage.swift` 的 `MyDecksPage`（搜索/格式/职业筛选、职业色 tile、胜率 badge、详情/悬浮/右键菜单），替换原 HStack 列表；`AppModel.setPreviewCollectionDecks` 与 SnapshotRenderer 预览种子；UI/UX 清单第二轮记录。自测 73/4599 过 | 用户：继续参照 Firestone UI/UX 一点点做全；ui/ux 开发文件并入旧文档 |
 | M4.21.26 | v2.0.22 · 2026-12-18 | **Firestone 导航/交互第一轮**：`DashboardView` 改为顶栏一级导航（构筑/竞技场/酒馆战棋/对局记录/工具）+ 模式内二级 tab；Constructed 6 tab，Arena 5 tab。新增 `DashboardFirestonePages.swift`（tab 条、MetaDecksPage、MetaArchetypesPage、ArenaStatsOverviewCard、占位卡）和 `DashboardFirestoneRanking.swift`（RankingHistoryCard 简版 Canvas 折线；ArenaHighWinsCard wins≥10）。`OpponentArchetypeStore.shared` 的真实标准/狂野原型接入环境卡组/原型；点卡组开现有 DeckDetailView。新增 `DashboardView` 可指定初始 tab 的 init，SnapshotRenderer 渲染每个 tab 的预览。保留 Duels 排除。UI/UX 全清单并入 `docs/Firestone对齐开发文档-v0.2.md` 附篇（UX.0–UX.2）。自测 73/4599 过 | 用户：做全 UI/UX，参照 firestone_ui_gallery 一点点做全，指出未完成项；写 UI/UX 开发文件并入旧文档；不做对决 |
 | M4.21.25 | v2.0.22 · 2026-12-18 | **Firestone 紫金主题**：`Theme.Palette` 全面换到图库 CSS 的配色基准（bgTop #1E1024/bgBottom #0C0710、card #241629、stroke #3A2440/#55305A、accent #D9A441、text #EFE3EF/#A892AB/#7D6A82、gold #E8B552）；DashboardView 与 DeckDetailView 的蓝灰色硬编码改为同明度紫色（HSL hue→295°），`0x2F5BC9`→`0x6B2B78` 光晕、`0x62B8FF`→`0xD4B5F0` 蓝系点缀；`Palette` 全局引用同步，覆盖层 TrackerTheme 的深蓝面板不改。按钮/选中态/文字层级、职业色与绿红语义色保留。更新 docs/screenshots/rank_brackets/arena_runs/dashboard 预览（v2.0.22）。不涉及对决模式 | 用户：参考 firestone_ui_gallery 网页对齐 Firestone UI（优先构筑/竞技场，不做对决） |
 | M4.21.24 | v2.0.22 · 2026-12-18 | **UI 精简 step1（参照 firestone_ui_gallery）**：仅删除/隐藏非功能说明文字，不改任何识别/统计/筛选/按钮逻辑。处理范围：DashboardHeader 副标题；RankBracketCard 长 intro/outro/「标准/狂野胜率分开统计」/「由低到高」/未识别时的长引导；ArenaRunsCard 长说明；BattlegroundsScoreCard 长说明；PlaystyleProfileCard 副题；CollectionDecksCard、LearnedDecksCard、CardDatabaseCard 说明段；OverlayControlCard 六个开关的二级描述、按钮旁说明及底部 info 两段（保留权限/状态提示）。离屏 `--snapshot` 验证 rank_brackets 高度 1174→962、arena_runs 去掉顶部说明，功能自测 73/4599 全过。用户明确：不做对决模式 | 用户反馈：隐藏客户端不必要说明文字，UI 逐渐对齐 Firestone，优先构筑/竞技场；不考虑对决模式 |
@@ -111,7 +112,7 @@
 | 社区 meta / 换牌 / 卡牌统计（B 组） | ❌ | — | B13–B19 全部、F5 赛季/段位 API、opt-in 上传后端与隐私链路 |
 | 酒馆战棋 / 决斗 / 佣兵 / 乱斗 | ❌ | 模式识别；乱斗/战棋只识别 `GameType`，无专用解析 | C18（C18.0–C18.4 全部）、C20、B18 |
 
-#### 0.0.1 尚未实现的功能清单（截至 v2.0.22，按优先级）
+#### 0.0.1 尚未实现的功能清单（截至 v2.0.23，按优先级）
 
 > 口径：这里只列**尚未实现**或**只做了本地 MVP/部分子集**的功能；已实现细节见各章节与 §0.3。规模 S/M/L/XL 为相对工作量。
 
@@ -1152,7 +1153,7 @@ Firestone 的战棋能力远不止“解析英雄/对手”，应拆开；**战�
 
 > 并入说明（2026-12-17）：本附篇全文并入主文档，保留原《学习我的打法》专篇的独立编号（§0–§14）；本篇内的 `§N` 均指本附篇，不是上半篇的同名节。原文写于 v1.10.0 之后已落地 v1.11.0 A8 关键牌在线更新（手动）、v1.11.1 F1 事件级 `at`、v1.12.0 C21 逐回合回放 MVP。§3.2 的「无逐动作时间戳」因此部分收窄为「已有事件级 at；仍无动作目标、攻击/技能与决策时局面特征」，L0 仍需先补这些数据。
 >
-> **截至 v2.0.22 进度**：附篇各层**均未开工**——L0 动作流（P-A）、L1 画像二期、L2 习惯检索、L3 候选打分 MLP、L4 LLM 教练、S2 本机训练闭环、S3 服务器化、P-H/P-I 全部未开始；已存在可复用的只有 L1 的画像 MVP（D1，v1.9.0）、F1 事件级时间戳与 F3 选择记录。v1.18–v2.0 的功能（段位记录/屏幕识别、记录胜率卡片、竞技场单轮详情、对局回放独立窗口、卡牌详情统一）与本篇无关。
+> **截至 v2.0.23 进度**：附篇各层**均未开工**——L0 动作流（P-A）、L1 画像二期、L2 习惯检索、L3 候选打分 MLP、L4 LLM 教练、S2 本机训练闭环、S3 服务器化、P-H/P-I 全部未开始；已存在可复用的只有 L1 的画像 MVP（D1，v1.9.0）、F1 事件级时间戳与 F3 选择记录。v1.18–v2.0 的功能（段位记录/屏幕识别、记录胜率卡片、竞技场单轮详情、对局回放独立窗口、卡牌详情统一）与本篇无关。
 
 ## 0. 结论先说
 
@@ -2259,7 +2260,7 @@ Power.log ──► PowerLogParser ──► GameLogState（+ ActionEvent 追加
 - [x] **UX-N1 一级导航壳**：顶部 `构筑模式 / 竞技场 / 酒馆战棋 / 对局记录 / 工具` tab；选中金色下划线；不再把全部卡片纵向堆在一屏。
 - [x] **UX-C1 Constructed 子导航**：`我的套牌 / 环境卡组 / 环境原型 / 统计 / 排名 / 组牌`；所有 tab 都切到对应页或明确占位。
 - [x] **UX-A1 Arena 子导航**：`我的轮次 / 我的统计 / 职业强度 / 卡牌统计 / 高胜套牌`。
-- [~] **UX-C2 我的套牌**：复用 `CollectionDecksCard`（收藏卡组列表）+ `LearnedDecksCard`；仍是列表，不是 Firestone 的 deck tile 网格；无格式/分页过滤。
+- [~] **UX-C2 我的套牌**：v2.0.22 初始复用列表；v2.0.23 已替换为 `MyDecksPage` deck tile 网格（搜索 + 格式 + 职业筛选 + 详情/悬浮/右键菜单），下方仍接 `LearnedDecksCard`。
 - [x] **UX-C3 环境卡组**：`OpponentArchetypeStore.shared` 标准/狂野、职业筛选、搜索；卡片网格；点卡打开现有 `DeckDetailView`。
 - [x] **UX-C4 环境原型**：按职业聚合的标准/狂野原型列表；点原型的卡组打开详情。
 - [~] **UX-C5 统计**：复用 `RankBracketCard` + `PlaystyleProfileCard`；没有 Firestone 的胜率 breakdown / 饼图 / 分段过滤完整版。
@@ -2275,10 +2276,17 @@ Power.log ──► PowerLogParser ──► GameLogState（+ ActionEvent 追加
 - [~] **UX-T1 工具**：日志、牌表、卡牌库、悬浮窗设置卡片归组到工具页；未做面板内导航。
 - [x] **UX-D1 预览回归**：`SnapshotRenderer` 新增构造/竞技场每个 tab 的 960×700 离屏截图，提交前用 `--snapshot` 校验。
 
+### 第二轮（v2.0.23）已落地
+
+- [x] **UX-C2b My Decks tile 网格**：新增 `MyDecksPage`（`DashboardMyDecksPage.swift`）：职业色带封面 + ClassBadge + 套牌名 + 格式/张数 + 胜率 badge + 详情/悬浮按钮 + 右键菜单；搜索框、格式筛选、职业筛选、空态计数。
+- [x] **UX-S1 局部筛选条**：My Decks 的“搜索 / 全部格式 / 全部职业”短控件条已落地；Meta Decks/Archetypes 原有筛选沿用。
+- [x] **预览种子**：`AppModel.setPreviewCollectionDecks` + SnapshotRenderer 给 `dashModel` 注入 2 副真实结构收藏套牌，`dashboard_constructed_myDecks.png` 可复核 tile 网格；实际模型逻辑不变。
+- [ ] 尚未做：其余 module 的 date/sort 筛选、Meta 的胜率字段（数据没有）、完整 deckbuilder 等（以上保留在待办）。
+
 ### 接下来（按顺序）
 
 1. [ ] **UX-S1 二级筛选条**：把“格式 / 职业 / 排序 / 时间”做成 Firestone 的短控件条，驱动 My Decks / Meta / Runs；记录筛选状态、空态计数。
-2. [ ] **UX-C2b 我的套牌网格**：deck tile + 卡牌职业色带 + 胜率 badge；点击 tile 打开详情；搜索；保留列表为可选。
+2. [x] **UX-C2b 我的套牌网格**：`MyDecksPage` 的 deck tile（职业色带 + 胜率 badge）、搜索 / 格式 / 职业筛选、点 tile 详情、悬浮、右键菜单已做。
 3. [~] **UX-C6 排名页**：简版折线/空态已做；补 season / 分段筛选与 hover。
 4. [ ] **UX-C7 组牌器**：卡牌搜索、费用过滤、点卡加入、牌组计数、费用曲线、复制/导入；不改动已导入卡组。
 5. [ ] **UX-A3b Arena 统计**：按职业/日期筛选，平均胜场、轮次分布；和高胜 runs 共享过滤器。

@@ -2955,6 +2955,11 @@ final class AppModel: ObservableObject {
         activeOpponentPlanID = activeID
     }
 
+    /// 预览/快照用：为 My Decks tile 网格提供真实结构的收藏套牌；不写盘。
+    func setPreviewCollectionDecks(_ decks: [CollectionDeck]) {
+        collectionDecks = decks
+    }
+
     func setPreviewState(snapshot: GameSnapshot?, deckTitle: String, decks: [Deck], history: [MatchRecord], logStatus: LogStatus, logConfigEnabled: Bool, isDemo: Bool, overlayEnabled: Bool = true, opponentPlan: OpponentDeckPlan? = nil) {
         clearHoveredGameCard()
         clearTrackerRowHover()
