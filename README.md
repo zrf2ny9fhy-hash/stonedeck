@@ -1,7 +1,17 @@
-# stonedeck v2.2.2
+# stonedeck v2.2.3
 
 > macOS 端的炉石传说记牌器，仿照 Firestone 的「局内悬浮记牌器」体验，用原生 Swift / SwiftUI 独立实现。
 > 默认只读取炉石自己写出的 `Power.log`、`Decks.log` 与 `Arena.log`，不读写游戏内存、不注入、不模拟任何操作；可选屏幕识别用于选牌、牌表、段位及分数等。诊断截图默认关闭。
+
+## v2.2.3 记牌器标题行与控制栏对齐修正
+
+针对「左右仍不完全一致」的反馈，按 Firestone `decktracker-title-bar.scss` / `decktracker-cards-recap.scss` / `controls.scss` 再修正：
+
+- **标题行三个框紧贴**：Firestone 的 `.title-bar` 是 flex 无 gap，牌组名格与两个 60px `.recap` 先后相邻、1px 边框叠成 2px 接缝；去掉此前的 1pt 间距和卡片间隙（同时去掉信息行格间 1pt 间隙）。
+- **最小化按钮常显**：Firestone 控制栏四个按钮（bug → settings → minimize → close）始终渲染；此前在选牌预览 / 无对局时隐藏了最小化，现在任何状态都显示（精简状态下金色高亮）。
+- **计数格尺寸精确到 border-box**：`.recap` 60×30、1px 边框 + 2px padding → 内容区 54×24；图标区 30×24 居中、24×24 `#07081f` 数字格，图标放大到约 18pt（手牌 / 牌库分别用叠卡与牌堆图标）。
+- **牌组名格**：padding-left 3 / right 10（原 right 2）、复制按钮 margin-left 7 并常显（预览模式也可复制卡组代码）。
+- **控制栏**：去掉 Firestone 没有的通栏底部分隔线（仅行动方保留金色底线）；火焰标志放大到 18pt、应用名 15pt 衬线；最小化改为 Firestone 同款 12×2.4 短横线，关闭 × 12.5pt。
 
 ## v2.2.2 修正记牌器顶部两个按钮的映射
 

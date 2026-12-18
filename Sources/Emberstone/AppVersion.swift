@@ -7,7 +7,7 @@ enum AppVersion {
            !value.isEmpty {
             return value
         }
-        return "2.2.2"
+        return "2.2.3"
     }()
 
     static let display = "v\(short)"

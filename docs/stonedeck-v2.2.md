@@ -157,3 +157,19 @@ Power.log / Decks.log / Arena.log → 解析器 → GameSnapshot → 牌表补�
 | `control-settings` | `showSettings()`：`showSettingsWindow()`；记牌器控制栏传入 `settingsApp='decktracker'`、`settingsSection='your-deck' / 'opponent-deck'` → 打开**设置窗口** | 仅打开主界面，停在默认的「构筑模式」页 | 打开主界面并自动切到「工具」页，滚动定位「记牌器悬浮窗」设置卡（`OverlayControlCard`） |
 
 实现：`AppModel.requestDashboardTool(_:)`（`DashboardToolRequest { id, focus }`）+ `DashboardView.consumeToolRequest`（切 `.tools`、插入 `visitedSections`、延迟 0.08s `scrollTo` 卡片 id `tools-diagnostics` / `tools-overlay`）；通知拆为 `.openTrackerDiagnostics` / `.openTrackerSettings`，`AppDelegate` 监听后先登记请求再 `dashboardController.show()`。自测 80/80 组、4,814 条断言通过。
+
+### 8.5 v2.2.3：标题行缝隙与最小化按钮修正
+
+用户反馈左右仍不完全一致（标题行三个框之间有缝隙、缺最小化按钮）。复核 Firestone 源码与截图尺寸后修正：
+
+| 项 | Firestone 依据 | v2.2.2 现状 | v2.2.3 修正 |
+| --- | --- | --- | --- |
+| 标题行框间距 | `decktracker-title-bar.scss`：`.title-bar { display:flex }` 无 gap；`decktracker-deck-name` + `decktracker-cards-recap`（120px = 2×60）紧邻 | `HStack(spacing: 1)` + 每格 1pt 内描边，接缝出现 1pt 深色空隙 | `HStack(spacing: 0)`，相邻 1px 边框相贴成 2px 亮色接缝（截图实测 Firestone 接缝约 10px @4.54x ≈ 2 CSS px） |
+| 最小化按钮 | `decktracker-control-bar.component.ts`：`.controls` 恒为 `control-bug` → `control-settings` → `button(minimize)` → `control-close` | `if model.snapshot != nil && !isShowingDeckPreview` 才显示 | 始终显示，精简状态高亮金色 |
+| 计数格内边距 | `.recap { width:60; height:30; border:1px; padding:2px; background:var(--color-5) }`（全局 `box-sizing: border-box`） | 图标高 26、外框 30，内容区高度不齐 | 内容区 54×24 居中（边界 1 边框 + 2 内边距），`.count` 24×24 `--color-7` 底；图标 18pt |
+| 牌组名格 | `.deck-name { height:30; border:1px; background:var(--color-7); padding-left:3; padding-right:10 }`；`copy-deckstring { margin-left:7 }` 恒显 | padding-right 2；预览/无对局隐藏复制按钮 | padding-right 10；复制按钮 margin-left 7 且常显 |
+| 控制栏底线 | `.control-bar { background:#07081f }`，无分隔线 | 非行动时也画 1pt `--window-outline-color` 通栏线 | 移除；仅行动方本地高亮保留 2pt 金色底线 |
+| 图标 | `controls.scss` 按钮 30×30；截图实测 bug ≈ 15×16.5、齿轮 ≈ 15、最小化 ≈ 12×2.4、关闭 ≈ 10.5 | SF minus 较短、bug 为线框 | bug `ladybug.fill` 15.5、齿轮 15、最小化 12×2.4 矩形、关闭 xmark 12.5 |
+| 品牌区 | `decktracker_logo.svg`：73×20、margin-left 10；实测火焰约 15×20、文字行高约 14–15 | 火焰 14pt + 应用名 14pt | 火焰 18pt + 衬线 15pt、间距 7、左缩进 10 |
+
+验证：`swift build` 通过，自测 80/80 组、4,814 条断言通过；重导快照核对完整 / 精简 / 选牌预览三种状态：三框紧贴无深色缝、四个按钮齐全、预览模式同样显示最小化与复制按钮。

@@ -470,53 +470,61 @@ struct TrackerTitleBar: View {
 
     private var controlBar: some View {
         HStack(spacing: 0) {
-            HStack(spacing: 5) {
+            // Firestone control-bar `.logo`：width 73px / height 20px / margin-left 10px（火焰图标 + 衬线应用名）。
+            HStack(spacing: 7) {
                 Image(systemName: "flame.fill")
-                    .font(.system(size: 14, weight: .regular))
+                    .font(.system(size: 18, weight: .regular))
                     .foregroundStyle(TrackerTheme.color1)
                 Text("stonedeck")
-                    .font(.system(size: 14, weight: .regular, design: .serif))
+                    .font(.system(size: 15, weight: .regular, design: .serif))
                     .foregroundStyle(TrackerTheme.color1)
             }
             .padding(.leading, 10)
             .help("\(AppVersion.title) \(AppVersion.short)")
             Spacer(minLength: 2)
+            // Firestone control-bar `.controls` 顺序固定为 bug → settings → minimize → close，四个按钮始终渲染（含选牌预览 / 精简模式）。
             // 与 Firestone control-bug / control-settings 同映射：bug 打开设置里的问题反馈/诊断页；齿轮打开设置窗口（记牌器悬浮窗设置）。
-            controlButton(id: "bug", icon: "ladybug", help: "问题反馈与诊断（打开主界面 › 工具 › 开发者诊断）") {
+            controlButton(id: "bug", icon: "ladybug.fill", iconSize: 15.5, help: "问题反馈与诊断（打开主界面 › 工具 › 开发者诊断）") {
                 NotificationCenter.default.post(name: .openTrackerDiagnostics, object: nil)
             }
-            controlButton(id: "settings", icon: "gearshape.fill", help: "记牌器设置（打开主界面 › 工具 › 记牌器悬浮窗）") {
+            controlButton(id: "settings", icon: "gearshape.fill", iconSize: 15, help: "记牌器设置（打开主界面 › 工具 › 记牌器悬浮窗）") {
                 NotificationCenter.default.post(name: .openTrackerSettings, object: nil)
             }
-            if model.snapshot != nil && !model.isShowingDeckPreview {
-                controlButton(id: "minimize", icon: "minus", help: compact ? "恢复完整面板" : "最小化（精简此侧面板）", active: compact) {
-                    if compact { model.compactPanels.remove(side.key) } else { model.compactPanels.insert(side.key) }
-                }
+            controlButton(id: "minimize", icon: nil, help: compact ? "恢复完整面板" : "最小化（精简此侧面板）", active: compact) {
+                if compact { model.compactPanels.remove(side.key) } else { model.compactPanels.insert(side.key) }
             }
-            controlButton(id: "close", icon: "xmark", help: "关闭记牌器悬浮窗（下一局自动恢复，也可从菜单栏重新显示）", isClose: true) {
+            controlButton(id: "close", icon: "xmark", iconSize: 12.5, help: "关闭记牌器悬浮窗（下一局自动恢复，也可从菜单栏重新显示）", isClose: true) {
                 model.dismissOverlay()
             }
         }
         .frame(height: TrackerTheme.controlBarHeight)
         .background(TrackerTheme.color7)
+        // Firestone 控制栏本身没有底部分隔线；仅在行动方高亮（本地扩展）时叠加金色底线。
         .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(acting ? TrackerTheme.gold : TrackerTheme.outline)
-                .frame(height: acting ? 2 : 1)
+            if acting {
+                Rectangle().fill(TrackerTheme.gold).frame(height: 2)
+            }
         }
     }
 
-    private func controlButton(id: String, icon: String, help: String, isClose: Bool = false, active: Bool = false, action: @escaping () -> Void) -> some View {
+    private func controlButton(id: String, icon: String?, iconSize: CGFloat = 15, help: String, isClose: Bool = false, active: Bool = false, action: @escaping () -> Void) -> some View {
         let hovering = hoveredControl == id
         let base: Color = active ? TrackerTheme.gold : TrackerTheme.color1
         let fg: Color = hovering ? (isClose ? TrackerTheme.color6 : TrackerTheme.color1) : base
         return Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 13.5, weight: isClose ? .regular : .medium))
-                .foregroundStyle(fg)
-                .frame(width: 30, height: 30)
-                .background(hovering ? (isClose ? TrackerTheme.color1 : TrackerTheme.color4) : Color.clear)
-                .contentShape(Rectangle())
+            Group {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: iconSize, weight: .regular))
+                } else {
+                    // Firestone `control_minimize.svg`：约 12×2.4 的短横线（非 SF minus 的小横杠）。
+                    Rectangle().fill(fg).frame(width: 12, height: 2.4)
+                }
+            }
+            .foregroundStyle(fg)
+            .frame(width: 30, height: 30)
+            .background(hovering ? (isClose ? TrackerTheme.color1 : TrackerTheme.color4) : Color.clear)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { inside in
@@ -528,15 +536,19 @@ struct TrackerTitleBar: View {
 
     // MARK: 标题行（30pt）：牌组名格 + 手牌 / 牌库计数格
 
+    /// Firestone `decktracker-title-bar`：`decktracker-deck-name`（flex 占满剩余）+ `decktracker-cards-recap`（固定 120px = 两个 60px `.recap`）。
+    /// 三个框紧贴无间距（`title-bar` 为 flex 无 gap）；相邻 1px 边框叠成 Firestone 同款 2px 亮色接缝。
     private var titleRow: some View {
-        HStack(spacing: 1) {
+        HStack(spacing: 0) {
             deckNameCell
             recapCell(icon: "rectangle.portrait.on.rectangle.portrait", value: player?.handCount ?? 0, help: "\(sideLabel)手牌数")
-            recapCell(icon: "archivebox", value: player?.deckCount ?? 0, help: "\(sideLabel)牌库剩余")
+            recapCell(icon: "rectangle.stack", value: player?.deckCount ?? 0, help: "\(sideLabel)牌库剩余")
         }
         .frame(height: TrackerTheme.titleRowHeight)
     }
 
+    /// Firestone `decktracker-deck-name`：height 30（border-box）、1px `--color-1` 边框、`--color-7` 底、padding-left 3 / right 10、
+    /// Sumana 14 `--color-1` 单行省略；右端 `copy-deckstring` margin-left 7（始终显示）。
     private var deckNameCell: some View {
         HStack(spacing: 0) {
             Text(deckNameText)
@@ -545,32 +557,32 @@ struct TrackerTitleBar: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .help(deckNameText)
-            Spacer(minLength: 4)
-            if !model.isShowingDeckPreview, model.snapshot != nil {
-                Button { copyDeckstring() } label: {
-                    Image(systemName: copiedDeck ? "checkmark" : "doc.on.doc")
-                        .font(.system(size: 11, weight: .regular))
-                        .foregroundStyle(copiedDeck ? TrackerTheme.winGreen : TrackerTheme.color1)
-                        .frame(width: 22, height: 26)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(copiedDeck ? "已复制卡组代码" : "复制当前卡组代码")
+            Spacer(minLength: 7)
+            Button { copyDeckstring() } label: {
+                Image(systemName: copiedDeck ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(copiedDeck ? TrackerTheme.winGreen : TrackerTheme.color1)
+                    .frame(width: 22, height: 26)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .help(copiedDeck ? "已复制卡组代码" : "复制当前卡组代码")
         }
         .padding(.leading, 3)
-        .padding(.trailing, 2)
+        .padding(.trailing, 10)
         .frame(maxWidth: .infinity, minHeight: TrackerTheme.titleRowHeight, maxHeight: TrackerTheme.titleRowHeight)
         .background(TrackerTheme.color7)
         .overlay(Rectangle().strokeBorder(TrackerTheme.color1, lineWidth: 1))
     }
 
+    /// Firestone `decktracker-cards-recap` `.recap`：60×30（border-box）+ 1px 边框 + padding 2 + `--color-5` 底。
+    /// 内容区 54×24：左 `.icon` 30 宽居中，右 `.count` 24×24 `--color-7` 底。
     private func recapCell(icon: String, value: Int, help: String) -> some View {
         HStack(spacing: 0) {
             Image(systemName: icon)
-                .font(.system(size: 13, weight: .regular))
+                .font(.system(size: 18, weight: .regular))
                 .foregroundStyle(TrackerTheme.color1)
-                .frame(width: 30, height: 26)
+                .frame(width: 30, height: 24)
             Text("\(value)")
                 .font(.system(size: 13, weight: .bold, design: .serif))
                 .foregroundStyle(TrackerTheme.color1)
@@ -587,7 +599,7 @@ struct TrackerTitleBar: View {
     // MARK: 信息行（30pt）：阵营 / 计时 / 回合·模式（Firestone winrate-recap 同款 60×30 格）
 
     private var infoRow: some View {
-        HStack(spacing: 1) {
+        HStack(spacing: 0) {
             infoCell(text: sideLabel, help: "当前面板：\(sideLabel)")
             if let turnStart = turnTimerStart, let snap = model.snapshot {
                 Button { clockOpen.toggle() } label: {
