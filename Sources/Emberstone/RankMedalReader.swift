@@ -148,6 +148,14 @@ final class RankMedalWatcher {
                 if model.rankDetectionStatus == nil || model.rankDetectionStatus?.hasPrefix("屏幕识别") == true || model.rankDetectionStatus?.contains("正在识别") == true {
                     model.rankDetectionStatus = "未能自动识别段位徽章，请手动选择当前段位"
                 }
+                Task { @MainActor [weak self] in
+                    guard self != nil,
+                          let image = await RankMedalCamera.captureWindowImage() else { return }
+                    OCRDiagnostics.recordFailure(
+                        kind: "ladder_ingame", image: image, ocrLines: [],
+                        detail: "对局内左下角徽章 8 次未能以足够置信度识别"
+                    )
+                }
             }
             return
         }
@@ -174,15 +182,22 @@ final class RankMedalWatcher {
             guard guess.digitConfidence >= 0.60, guess.leagueConfidence >= 0.60 else { return }
             // 等待截图期间可能已经换局或用户手动设置了段位
             guard token == self.currentToken, !model.isManualRankLockedForCurrentGame() else { return }
-            finishedToken = token
             // 天梯选牌页能同时读出「联赛+级数+星数」，是更强的信号；对局内徽章更小、受背景光影响，
             // 已有选牌页识别结果时不要用这里的低置信颜色分类把它覆盖（实测铂金5曾被误判成青铜5）。
             if let ladder = RankedLadder(mode: snap.mode),
                model.rankStarsByLadder[ladder.rawValue] != nil,
                model.rankPositionsByLadder[ladder.rawValue] != nil {
+                finishedToken = token
                 return
             }
-            model.applyScreenDetectedRank(guess.position, mode: snap.mode)
+            guard let ladder = RankedLadder(mode: snap.mode) else { return }
+            let confidence = min(guess.digitConfidence, guess.leagueConfidence)
+            if model.submitScreenRankObservation(
+                ladder: ladder, position: guess.position, stars: nil,
+                source: .inGame, confidence: confidence
+            ) {
+                finishedToken = token
+            }
         }
     }
 
@@ -213,13 +228,12 @@ final class RankMedalWatcher {
             guard let image = await RankMedalCamera.captureWindowImage(),
                   self.postGameToken == token,
                   let result = PostGameRankOCR.recognize(image: image) else { return }
-            if self.model.currentRankPosition != result.position {
-                self.model.selectRankPosition(result.position, source: .screen, ladder: ladder)
+            if self.model.submitScreenRankObservation(
+                ladder: ladder, position: result.position, stars: result.stars,
+                source: .postGame, confidence: 0.80
+            ) {
+                self.postGameFinished = true
             }
-            if let stars = result.stars {
-                self.model.applyScreenDetectedRankStars(stars, ladder: ladder)
-            }
-            self.postGameFinished = true
         }
     }
 }

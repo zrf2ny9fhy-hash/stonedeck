@@ -352,6 +352,20 @@ enum CoreChecks {
         expect(RankStarRecognizer.countFilledStars(rgba: pixels, width: w, height: h, digitBox: box) == 2)
         gold(107, 20)
         expect(RankStarRecognizer.countFilledStars(rgba: pixels, width: w, height: h, digitBox: box) == 3)
+
+        var gate = RankObservationGate(requiredHits: 2, minimumConfidence: 0.55, timeout: 3)
+        let t = Date(timeIntervalSince1970: 1000)
+        expect(!gate.observe("platinum4|1", confidence: 0.9, now: t))
+        expect(gate.observe("platinum4|1", confidence: 0.9, now: t.addingTimeInterval(1)))
+        // 低置信度会清掉待确认候选，重新从 1 帧开始。
+        expect(!gate.observe("gold5|2", confidence: 0.9, now: t.addingTimeInterval(2)))
+        expect(!gate.observe("gold5|2", confidence: 0.2, now: t.addingTimeInterval(3)))
+        expect(!gate.observe("gold5|2", confidence: 0.9, now: t.addingTimeInterval(4)))
+        expect(gate.observe("gold5|2", confidence: 0.9, now: t.addingTimeInterval(5)))
+        // 超过 timeout 未再次看到相同候选，需要重新确认。
+        expect(!gate.observe("diamond1|3", confidence: 0.9, now: t.addingTimeInterval(6)))
+        expect(!gate.observe("diamond1|3", confidence: 0.9, now: t.addingTimeInterval(12)))
+        expect(gate.observe("diamond1|3", confidence: 0.9, now: t.addingTimeInterval(13)))
     }
 
     /// CHANGE_ENTITY 后，TAG_CHANGE 的括号仍可能显示旧 cardId；不能把实体新身份覆盖回旧牌。

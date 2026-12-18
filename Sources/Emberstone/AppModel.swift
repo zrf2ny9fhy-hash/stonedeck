@@ -4,6 +4,13 @@ import AppKit
 import CoreGraphics
 import EmberstoneCore
 
+/// 天梯段位屏幕识别的来源。不同来源的置信度不同，由 `submitScreenRankObservation` 统一确认后写入。
+enum ScreenRankObservationSource: String, Sendable {
+    case lobby
+    case inGame
+    case postGame
+}
+
 /// 历史战绩/统计的模式分组：标准、狂野、竞技场分开记录和筛选。
 enum HistoryModeFilter: String, CaseIterable, Identifiable {
     case all
@@ -306,6 +313,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var rankStarsByLadder: [String: Int] = [:] {
         didSet { saveRankLaddersIfNeeded() }
     }
+    /// 识别候选需要连续出现两帧才写入，避免单帧 OCR 误判。
+    private var rankObservationGate = RankObservationGate()
     /// 当前「记录胜率」卡片所展示的天梯（跟随 historyModeFilter 的标准/狂野；其他过滤保留上一次）。
     @Published private(set) var activeRankLadder: RankedLadder = .standard {
         didSet { if oldValue != activeRankLadder { saveRankLaddersIfNeeded() } }
@@ -1738,6 +1747,7 @@ final class AppModel: ObservableObject {
     /// `ladder` 明确来自对局模式时只更新该模式；手动选择时默认当前控制台所选的天梯。
     func selectRankPosition(_ position: RankPosition, source: RankPositionSource, ladder: RankedLadder? = nil) {
         let target = ladder ?? activeRankLadder
+        if source == .manual { rankObservationGate.reset() }
         if rankPositionsByLadder[target.rawValue] != position {
             rankStarsByLadder.removeValue(forKey: target.rawValue)
         }
@@ -1766,6 +1776,34 @@ final class AppModel: ObservableObject {
     /// Watcher 在开局后自动识别到段位时调用。
     func applyScreenDetectedRank(_ position: RankPosition, mode: PlayMode? = nil) {
         selectRankPosition(position, source: .screen, ladder: mode.flatMap { RankedLadder(mode: $0) })
+    }
+
+    /// 统一接收来自选牌页（含星数）、对局内左下角徽章、对局结束后中央段位变化的证据。
+    /// 只有连续两帧给出同一个候选且置信度达标，才覆盖已保存的段位/星数。
+    @discardableResult
+    func submitScreenRankObservation(
+        ladder: RankedLadder,
+        position: RankPosition,
+        stars: Int?,
+        source: ScreenRankObservationSource,
+        confidence: Double
+    ) -> Bool {
+        let currentPosition = rankPositionsByLadder[ladder.rawValue]
+        let currentStars = rankStarsByLadder[ladder.rawValue]
+        let changed = currentPosition != position || (stars != nil && currentStars != stars)
+        if !changed {
+            rankObservationGate.reset()
+            return true
+        }
+        let key = "\(ladder.rawValue)|\(position.encoded)|\(stars.map(String.init) ?? "-")"
+        guard rankObservationGate.observe(key, confidence: confidence) else {
+            rankDetectionStatus = "正在确认屏幕识别结果（\(ladder.title) \(position.title)"
+                + (stars.map { " · \($0)星" } ?? "") + "）…"
+            return false
+        }
+        selectRankPosition(position, source: .screen, ladder: ladder)
+        if let stars { applyScreenDetectedRankStars(stars, ladder: ladder) }
+        return true
     }
 
     /// 天梯选牌页的星数是 1~3 颗亮星（0 颗表示没有亮星，星位为空）。

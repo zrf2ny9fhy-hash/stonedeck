@@ -149,6 +149,12 @@ final class DeckSelectionWatcher {
                         } else if lobbyArenaMode {
                             model.applyScreenDetectedArenaRating(rating)
                         }
+                    } else if lobbyBattlegroundsMode || lobbyArenaMode {
+                        OCRDiagnostics.recordFailure(
+                            kind: lobbyBattlegroundsMode ? "battlegrounds_rating" : "arena_rating",
+                            image: lobbyImage, ocrLines: lobbyLines,
+                            detail: "未从竞技场/酒馆战棋页面读到等级数字"
+                        )
                     }
                 }
             }
@@ -165,7 +171,10 @@ final class DeckSelectionWatcher {
                     rankRequest.usesLanguageCorrection = true
                     rankRequest.recognitionLanguages = ["zh-Hans", "en-US"]
                     if (try? VNImageRequestHandler(cgImage: rankImage, options: [:]).perform([rankRequest])) != nil {
-                        for observation in rankRequest.results ?? [] {
+                        let rankObservations = rankRequest.results ?? []
+                        let rankLines = rankObservations.compactMap { $0.topCandidates(1).first?.string }
+                        var rankCandidateFound = false
+                        for observation in rankObservations {
                             guard let text = observation.topCandidates(1).first?.string else { continue }
                             let compact = text.trimmingCharacters(in: .whitespacesAndNewlines)
                             guard let tier = Int(compact), (1...10).contains(tier),
@@ -179,18 +188,30 @@ final class DeckSelectionWatcher {
                             let color = RankMedalRecognizer.leagueForLobby(
                                 image: rankImage, digitBox: observation.boundingBox
                             )
-                            let league = (color?.confidence ?? 0) >= 0.55
+                            let colorConfidence = color?.confidence ?? 0
+                            let league = colorConfidence >= 0.55
                                 ? color?.league
                                 : model.currentRankPosition?.league
                             guard let league, league != .legend else { continue }
                             let ladder = lobbyLadder
+                            let ocrConfidence = Double(observation.topCandidates(1).first?.confidence ?? 0)
+                            let confidence = min(ocrConfidence, max(0.55, colorConfidence))
+                            guard confidence >= 0.55 else { continue }
+                            rankCandidateFound = true
                             if ladder != model.activeRankLadder { model.selectRankLadder(ladder) }
                             let position = RankPosition(league: league, tier: tier)
-                            if model.currentRankPosition != position {
-                                model.selectRankPosition(position, source: .screen, ladder: ladder)
-                            }
-                            model.applyScreenDetectedRankStars(stars, ladder: ladder)
+                            // 统一经过两帧确认 + 置信度门，避免单帧 OCR 抽风直接覆盖段位。
+                            model.submitScreenRankObservation(
+                                ladder: ladder, position: position, stars: stars,
+                                source: .lobby, confidence: confidence
+                            )
                             break
+                        }
+                        if !rankCandidateFound {
+                            OCRDiagnostics.recordFailure(
+                                kind: "ladder_rank", image: rankImage, ocrLines: rankLines,
+                                detail: "选牌页 \(lobbyLadder.title) 未形成段位候选"
+                            )
                         }
                     }
                 }
