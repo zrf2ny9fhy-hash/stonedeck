@@ -28,36 +28,37 @@ struct DashboardView: View {
     var body: some View {
         ZStack {
             DashboardBackground()
-            VStack(spacing: 12) {
-                DashboardHeader(model: model)
-                    .padding(.horizontal, 18)
-                DashboardTabStrip(
-                    options: DashboardSection.allCases.map {
-                        DashboardTabOption(id: $0.rawValue, title: $0.title, symbol: $0.symbol)
-                    },
+            HStack(spacing: 0) {
+                DashboardSideRail(
                     selectedID: activeSection.rawValue,
                     onSelect: { raw in
                         guard let section = DashboardSection(rawValue: raw) else { return }
                         activeSection = section
                     }
                 )
-                .padding(.horizontal, 18)
                 Rectangle()
                     .fill(Palette.cardStroke)
-                    .frame(height: 1)
-                    .padding(.horizontal, 18)
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        sectionTabs
-                        sectionContent
+                    .frame(width: 1)
+                VStack(spacing: 12) {
+                    DashboardHeader(model: model)
+                        .padding(.horizontal, 18)
+                    Rectangle()
+                        .fill(Palette.cardStroke)
+                        .frame(height: 1)
+                        .padding(.horizontal, 18)
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            sectionTabs
+                            sectionContent
+                        }
+                        .frame(maxWidth: 980)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 14)
                     }
-                    .frame(maxWidth: 980)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 14)
                 }
+                .padding(.top, 18)
             }
-            .padding(.top, 18)
         }
         .frame(minWidth: 860, minHeight: 620)
         .environment(\.colorScheme, .dark)
@@ -1583,9 +1584,26 @@ struct PlaystyleProfileCard: View {
 struct ArenaRunsCard: View {
     @ObservedObject var model: AppModel
     let openDeckDetail: (DeckDetailTarget) -> Void
+    @State private var period: ArenaRunPeriod = .all
+    @State private var heroClassRaw = "ALL"
+
+    private var allRuns: [ArenaRun] {
+        ArenaRunBuilder.build(from: model.history)
+    }
 
     private var runs: [ArenaRun] {
-        ArenaRunBuilder.build(from: model.history)
+        allRuns.filter { run in
+            period.matches(run.endedAt) &&
+                (heroClassRaw == "ALL" || run.heroClass.rawValue == heroClassRaw)
+        }
+    }
+
+    private var presentClasses: [HeroClass] {
+        Array(Set(allRuns.map(\.heroClass))).sorted { $0.rawValue < $1.rawValue }
+    }
+
+    private var classTitle: String {
+        heroClassRaw == "ALL" ? "全部职业" : (HeroClass(rawValue: heroClassRaw)?.displayName ?? "全部职业")
     }
 
     var body: some View {
@@ -1608,18 +1626,61 @@ struct ArenaRunsCard: View {
                         .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Palette.gold.opacity(0.32), lineWidth: 1))
                         .help("从炉石竞技场界面实时识别的等级（仅主控制台显示）")
                     }
-                    Text("\(runs.count) 轮")
+                    Text(runs.count == allRuns.count ? "\(runs.count) 轮" : "\(runs.count)/\(allRuns.count) 轮")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(Palette.textTertiary)
                 }
             }
         ) {
             VStack(alignment: .leading, spacing: 7) {
-                ForEach(runs.prefix(8)) { run in
-                    arenaRunRow(run)
+                HStack(spacing: 6) {
+                    Menu {
+                        ForEach(ArenaRunPeriod.allCases) { value in
+                            Button(value.rawValue) { period = value }
+                        }
+                    } label: {
+                        arenaFilterLabel(period.rawValue)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    Menu {
+                        Button("全部职业") { heroClassRaw = "ALL" }
+                        Divider()
+                        ForEach(presentClasses, id: \.rawValue) { value in
+                            Button(value.displayName) { heroClassRaw = value.rawValue }
+                        }
+                    } label: {
+                        arenaFilterLabel(classTitle)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    Spacer()
+                }
+                if runs.isEmpty {
+                    Text(allRuns.isEmpty ? "还没有竞技场轮次。" : "没有符合筛选条件的轮次。")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Palette.textSecondary)
+                        .padding(.vertical, 10)
+                } else {
+                    ForEach(runs.prefix(8)) { run in
+                        arenaRunRow(run)
+                    }
                 }
             }
         }
+    }
+
+    private func arenaFilterLabel(_ text: String) -> some View {
+        HStack(spacing: 4) {
+            Text(text)
+            Image(systemName: "chevron.down").font(.system(size: 7.5, weight: .bold))
+        }
+        .font(.system(size: 9.5, weight: .semibold))
+        .foregroundStyle(Palette.textSecondary)
+        .padding(.horizontal, 7)
+        .frame(height: 24)
+        .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x1A0F1E)))
+        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.cardStroke, lineWidth: 1))
     }
 
     private func arenaRunRow(_ run: ArenaRun) -> some View {

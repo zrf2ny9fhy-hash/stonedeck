@@ -139,23 +139,44 @@ struct RankingHistoryCard: View {
 struct ArenaHighWinsCard: View {
     @ObservedObject var model: AppModel
     let openDeckDetail: (DeckDetailTarget) -> Void
+    @State private var period: ArenaRunPeriod = .all
 
-    private var runs: [ArenaRun] {
+    private var allRuns: [ArenaRun] {
         ArenaRunBuilder.build(from: model.history)
             .filter { $0.wins >= 10 }
             .sorted { ($0.endedAt, $0.wins) > ($1.endedAt, $1.wins) }
     }
+    private var runs: [ArenaRun] { allRuns.filter { period.matches($0.endedAt) } }
 
     var body: some View {
         CardShell("高胜套牌", icon: "star.fill") {
-            if runs.isEmpty {
-                Text("还没有 10 胜以上的竞技场轮次。")
-                    .font(.system(size: 11))
+            VStack(alignment: .leading, spacing: 7) {
+                Menu {
+                    ForEach(ArenaRunPeriod.allCases) { value in
+                        Button(value.rawValue) { period = value }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(period.rawValue)
+                        Image(systemName: "chevron.down").font(.system(size: 7.5, weight: .bold))
+                    }
+                    .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(Palette.textSecondary)
-                    .padding(.vertical, 14)
-            } else {
-                VStack(spacing: 5) {
-                    ForEach(runs) { run in
+                    .padding(.horizontal, 7)
+                    .frame(height: 24)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x1A0F1E)))
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.cardStroke, lineWidth: 1))
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                if runs.isEmpty {
+                    Text(allRuns.isEmpty ? "还没有 10 胜以上的竞技场轮次。" : "没有符合时间筛选的高胜轮次。")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.textSecondary)
+                        .padding(.vertical, 14)
+                } else {
+                    VStack(spacing: 5) {
+                        ForEach(runs) { run in
                         Button {
                             openDeckDetail(model.deckDetailTarget(for: run))
                         } label: {
@@ -183,6 +204,7 @@ struct ArenaHighWinsCard: View {
                             .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x1A0F1E)))
                         }
                         .buttonStyle(.plain)
+                        }
                     }
                 }
             }

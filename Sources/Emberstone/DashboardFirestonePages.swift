@@ -80,6 +80,21 @@ enum ArenaTab: String, CaseIterable, Identifiable {
     }
 }
 
+enum ArenaRunPeriod: String, CaseIterable, Identifiable {
+    case all = "全部时间"
+    case week = "最近 7 天"
+    case month = "最近 30 天"
+    var id: String { rawValue }
+
+    func matches(_ date: Date, now: Date = Date()) -> Bool {
+        switch self {
+        case .all: return true
+        case .week: return date >= now.addingTimeInterval(-7 * 86_400)
+        case .month: return date >= now.addingTimeInterval(-30 * 86_400)
+        }
+    }
+}
+
 struct DashboardTabOption: Identifiable, Equatable {
     let id: String
     let title: String
@@ -126,6 +141,54 @@ struct DashboardTabStrip: View {
                 }
             }
         }
+    }
+}
+
+/// Firestone app window 的左侧窄图标栏：一级模块在这里切换，当前项金色。
+struct DashboardSideRail: View {
+    let selectedID: String
+    let onSelect: (String) -> Void
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ForEach(DashboardSection.allCases) { section in
+                let active = section.rawValue == selectedID
+                Button {
+                    onSelect(section.rawValue)
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: section.symbol)
+                            .font(.system(size: 16, weight: .semibold))
+                        Text(section.title)
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                    }
+                    .foregroundStyle(active ? Palette.gold : Palette.textSecondary)
+                    .frame(width: 55, height: 52)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(active ? Palette.gold.opacity(0.11) : Color.clear)
+                    )
+                    .overlay(alignment: .leading) {
+                        if active {
+                            Rectangle()
+                                .fill(Palette.gold)
+                                .frame(width: 2.5, height: 28)
+                                .clipShape(Capsule())
+                                .offset(x: -5)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .help(section.title)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 16)
+        .padding(.horizontal, 5)
+        .frame(width: 66)
+        .frame(maxHeight: .infinity)
     }
 }
 
@@ -353,27 +416,49 @@ struct MetaArchetypesPage: View {
 
 struct ArenaStatsOverviewCard: View {
     @ObservedObject var model: AppModel
+    @State private var period: ArenaRunPeriod = .all
 
-    private var runs: [ArenaRun] { ArenaRunBuilder.build(from: model.history) }
+    private var allRuns: [ArenaRun] { ArenaRunBuilder.build(from: model.history) }
+    private var runs: [ArenaRun] { allRuns.filter { period.matches($0.endedAt) } }
     private var wins: Int { runs.reduce(0) { $0 + $1.wins } }
     private var losses: Int { runs.reduce(0) { $0 + $1.losses } }
 
     var body: some View {
         CardShell("我的统计", icon: "chart.bar.xaxis") {
-            if runs.isEmpty {
-                Text("还没有竞技场轮次；完成一轮后会在这里显示统计。")
-                    .font(.system(size: 11))
+            VStack(alignment: .leading, spacing: 8) {
+                Menu {
+                    ForEach(ArenaRunPeriod.allCases) { value in
+                        Button(value.rawValue) { period = value }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(period.rawValue)
+                        Image(systemName: "chevron.down").font(.system(size: 7.5, weight: .bold))
+                    }
+                    .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(Palette.textSecondary)
-                    .padding(.vertical, 12)
-            } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                    stat("轮次", "\(runs.count)")
-                    stat("胜场", "\(wins)")
-                    stat("负场", "\(losses)")
-                    stat("平均胜场", String(format: "%.1f", Double(wins) / Double(runs.count)))
-                    stat("最高胜场", "\(runs.map(\.wins).max() ?? 0)")
-                    stat("胜率", String(format: "%.1f%%", wins + losses > 0 ? Double(wins) * 100 / Double(wins + losses) : 0))
-                    if let rating = model.arenaRating { stat("竞技场等级", "\(rating)") }
+                    .padding(.horizontal, 7)
+                    .frame(height: 24)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x1A0F1E)))
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.cardStroke, lineWidth: 1))
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                if runs.isEmpty {
+                    Text(allRuns.isEmpty ? "还没有竞技场轮次；完成一轮后会在这里显示统计。" : "没有符合时间筛选的轮次。")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.textSecondary)
+                        .padding(.vertical, 12)
+                } else {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                        stat("轮次", "\(runs.count)")
+                        stat("胜场", "\(wins)")
+                        stat("负场", "\(losses)")
+                        stat("平均胜场", String(format: "%.1f", Double(wins) / Double(runs.count)))
+                        stat("最高胜场", "\(runs.map(\.wins).max() ?? 0)")
+                        stat("胜率", String(format: "%.1f%%", wins + losses > 0 ? Double(wins) * 100 / Double(wins + losses) : 0))
+                        if let rating = model.arenaRating { stat("竞技场等级", "\(rating)") }
+                    }
                 }
             }
         }
