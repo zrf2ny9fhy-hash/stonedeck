@@ -35,6 +35,7 @@ let checks: [(String, () throws -> Void)] = [
     ("arenaRedraftReplay", CoreChecks.arenaRedraftReplay),
     ("reconnectAndRewards", CoreChecks.reconnectAndRewards),
     ("lobbyPagesAndDuration", CoreChecks.lobbyPagesAndDuration),
+    ("combatFocus", CoreChecks.combatFocus),
     ("diagnosticReplay", CoreChecks.diagnosticReplay),
     ("arenaMatchIdentity", CoreChecks.arenaMatchIdentity),
     ("lobbyRatingIsolation", CoreChecks.lobbyRatingIsolation),

@@ -16,8 +16,12 @@ struct TrackerPanelView: View {
     @ObservedObject var model: AppModel
     let side: TrackerSide
     /// 分节区内容实际高度（用于判断是否需要显示「滚动查看全部」提示）
+    @State var focus: TrackerFocus = .all
+    @State var expandedStats = false
+    var initialMana: Int? = nil
     @State private var bodyContentHeight: CGFloat = 0
     /// 面板当前实际高度：由几何信息实时测量（用户拖动窗口改大小时随窗口变化，用于滚动视口上限）
+    @State private var headerHeight: CGFloat = 0
     @State private var measuredPanelHeight: CGFloat = 0
 
     static let panelWidth = TrackerTheme.width
@@ -69,6 +73,10 @@ struct TrackerPanelView: View {
                 TrackerDeckPreviewContent(model: model, deck: preview, panelHeight: userPanelHeight)
             } else if let snap = model.snapshot {
                 TrackerHeroHeader(model: model, snapshot: snap, side: side)
+                    .background(GeometryReader { geometry in
+                        Color.clear.preference(key: CombatHeaderHeightKey.self, value: geometry.size.height)
+                    })
+                    .onPreferenceChange(CombatHeaderHeightKey.self) { headerHeight = $0 }
                 if model.showCounters, countersVisible(snapshot: snap) {
                     TrackerCountersStrip(
                         counters: side == .local ? snap.localCounters : snap.opponentCounters,
@@ -76,8 +84,7 @@ struct TrackerPanelView: View {
                     )
                 }
                 if side == .local {
-                    // Firestone 风格战绩统计表：套牌胜率 + 对阵各职业（固定在我方面板顶部）
-                    TrackerStatsBlock(stats: model.winStats())
+                    CombatRecordSummary(stats: model.winStats(), expanded: $expandedStats)
                 }
                 if side == .local && snap.phase == .ended {
                     TrackerResultStrip(snapshot: snap)
@@ -87,58 +94,73 @@ struct TrackerPanelView: View {
                 }
                 // 分节列表放进滚动视口：内容少时与内容等高，内容多（牌库/手牌/其他很长）时高度封顶、在面板内滚动，
                 // 保证整块面板始终完整落在屏幕可见区域内（窗口控制器按同样公式限制面板高度）。
+                CombatNavigation(selection: $focus, secrets: side == .opponent ? snap.opponentSecrets.filter { $0.isActive }.count : 0)
                 let limit = bodyViewportLimit(snapshot: snap)
                 let overflows = bodyContentHeight > limit + 1
-                ScrollView(.vertical, showsIndicators: false) {
-                    TrackerBody(
-                        snapshot: snap,
-                        side: side,
-                        linkSource: model.activeLinkSource,
-                        recentHandIDs: model.recentlyDrawnHandIDs,
-                        manuallyExcludedSecretCardIDs: model.manuallyExcludedSecretCardIDs,
-                        onRowHover: { row, sectionID, inside in
-                            model.setTrackerRowHover(
-                                cardID: row.cardID,
-                                name: row.name,
-                                rowID: row.id,
-                                sectionID: sectionID,
-                                inside: inside
+                ScrollViewReader { scroll in
+                    ScrollView(.vertical, showsIndicators: overflows) {
+                        VStack(spacing: 0) {
+                            Color.clear.frame(height: 0).id("combat-top")
+                            if side == .local && expandedStats { TrackerStatsBlock(stats: model.winStats()) }
+                            TrackerBody(
+                                snapshot: snap,
+                                side: side,
+                                focus: focus,
+                                mana: initialMana,
+                                linkSource: model.activeLinkSource,
+                                recentHandIDs: model.recentlyDrawnHandIDs,
+                                manuallyExcludedSecretCardIDs: model.manuallyExcludedSecretCardIDs,
+                                onRowHover: { row, sectionID, inside in
+                                    model.setTrackerRowHover(
+                                        cardID: row.cardID,
+                                        name: row.name,
+                                        rowID: row.id,
+                                        sectionID: sectionID,
+                                        inside: inside
+                                    )
+                                },
+                                onSecretCandidateTap: { model.toggleSecretCandidateExclusion($0) }
                             )
-                        },
-                        onSecretCandidateTap: { model.toggleSecretCandidateExclusion($0) }
-                    )
-                        .padding(.top, 2)
-                        .padding(.bottom, 1)
-                        .background(
-                            GeometryReader { proxy in
-                                Color.clear.preference(key: TrackerBodyHeightKey.self, value: proxy.size.height)
-                            }
-                        )
+                        }
+                            .padding(.top, 2)
+                            .padding(.bottom, 1)
+                            .background(
+                                GeometryReader { proxy in
+                                    Color.clear.preference(key: TrackerBodyHeightKey.self, value: proxy.size.height)
+                                }
+                            )
+                    }
+                    .id("\(snap.gameCreatedToken)-\(focus.rawValue)")
+                    .frame(maxHeight: limit)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .onChange(of: expandedStats) { _, open in
+                        if open { scroll.scrollTo("combat-top", anchor: .top) }
+                    }
                 }
-                .frame(maxHeight: overflows ? max(80, limit - 21) : limit)
-                .scrollBounceBehavior(.basedOnSize)
-                if overflows {
-                    HStack(spacing: 3) {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 7.5, weight: .heavy))
-                        Text("下方还有内容 · 滚动查看全部")
-                            .font(.system(size: 9, weight: .bold))
-                    }
-                    .foregroundStyle(TrackerTheme.textDim)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 21)
-                    .background(TrackerTheme.panelBottom.opacity(0.92))
-                    .overlay(alignment: .top) {
-                        Rectangle().fill(TrackerTheme.rowLine).frame(height: 1)
-                    }
-                    .allowsHitTesting(false)
+                .onChange(of: focus) { _, _ in
+                    CardTooltipController.shared.dismissAll()
+                    model.clearTrackerRowHover()
+                }
+                .onChange(of: snap.gameCreatedToken) { _, _ in
+                    focus = .all
+                    expandedStats = false
+                }
+                .onChange(of: snap.phase) { _, phase in
+                    if phase == .ended { focus = .all }
                 }
             } else {
                 TrackerWaiting(side: side)
             }
         }
+        .onChange(of: model.isShowingDeckPreview) { _, _ in
+            focus = .all
+            expandedStats = false
+        }
         .onPreferenceChange(TrackerBodyHeightKey.self) { height in
-            if abs(height - bodyContentHeight) > 0.5 { bodyContentHeight = height }
+            if abs(height - bodyContentHeight) > 0.5 {
+                bodyContentHeight = height
+                NotificationCenter.default.post(name: .trackerContentChanged, object: model)
+            }
         }
     }
 
@@ -154,13 +176,13 @@ struct TrackerPanelView: View {
         } else {
             panelMax = userSize?.height ?? max(240, visible - 56)
         }
-        // 英雄头：对手去掉 ID 行后 60；我方面板还有自己的 BattleTag/ID 行与法力水晶栏 → 89
-        var fixed: CGFloat = 24 + (side == .local ? 89 : 60)
+        // 英雄头包含职业、身份、法力与资源栏。窄窗始终保留至少一行牌的滚动空间。
+        var fixed: CGFloat = 24 + (headerHeight > 0 ? headerHeight : (side == .local ? 99 : 60))
         if model.showCounters, countersVisible(snapshot: snap) { fixed += TrackerCountersStrip.height }
-        if side == .local { fixed += TrackerStatsBlock.height(rowCount: model.winStats().rowCount) }
+        fixed += 25 + (side == .local ? 21 : 0) // 分区导航与可展开的战绩摘要
         if side == .local && snap.phase == .ended { fixed += 24 }
         if snap.phase == .mulligan { fixed += 22 }
-        return max(120, panelMax - fixed)
+        return max(24, panelMax - fixed)
     }
 
     private func countersVisible(snapshot snap: GameSnapshot) -> Bool {
@@ -168,6 +190,11 @@ struct TrackerPanelView: View {
         let peaks = side == .local ? snap.localPeaks : snap.opponentPeaks
         return !counters.isEmpty || peaks.peakMana > 0 || peaks.peakHealth > 0
     }
+}
+
+private struct CombatHeaderHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 struct TrackerBodyHeightKey: PreferenceKey {
@@ -355,6 +382,11 @@ struct TrackerTitleBar: View {
         return snap.turnStartedAtSeconds
     }
 
+    private var acting: Bool {
+        guard !model.isShowingDeckPreview, let snap = model.snapshot else { return false }
+        return side == .local ? snap.isLocalTurn : snap.isOpponentTurn
+    }
+
     var body: some View {
         HStack(spacing: 5) {
             // 左上角关闭键：收起左右两块悬浮面板（本局有效，下一局自动恢复）
@@ -374,17 +406,19 @@ struct TrackerTitleBar: View {
             .buttonStyle(.plain)
             .onHover { closeHovering = $0 }
             .help("关闭记牌器悬浮窗（下一局自动恢复，也可从菜单栏重新显示）")
-            ZStack {
+            if turnTimerStart == nil {
+                ZStack {
                 RoundedRectangle(cornerRadius: 3, style: .continuous)
                     .fill(LinearGradient(colors: [Palette.accentSoft, Palette.accentDeep], startPoint: .top, endPoint: .bottom))
                     .frame(width: 14, height: 14)
                 Image(systemName: "flame.fill")
                     .font(.system(size: 7, weight: .bold))
                     .foregroundStyle(.white)
+                }
             }
             if let turnStart = turnTimerStart {
                 TurnTimerChip(turnStartedAtSeconds: turnStart)
-            } else {
+            } else if model.isShowingDeckPreview || model.snapshot == nil {
                 Text("stonedeck")
                     .font(.system(size: 10.5, weight: .heavy))
                     .foregroundStyle(TrackerTheme.text)
@@ -396,6 +430,11 @@ struct TrackerTitleBar: View {
             Text(side == .opponent ? "对手" : "我方")
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(side == .opponent ? Color(hex: 0xFFA08C) : Palette.accentSoft)
+            if acting {
+                Text("行动中")
+                    .font(.system(size: 8, weight: .bold)).foregroundStyle(side == .local ? Palette.green : Color(hex: 0xFF998A))
+                    .fixedSize()
+            }
             Spacer(minLength: 2)
             if model.isDemoRunning {
                 Text("演示")
@@ -417,7 +456,7 @@ struct TrackerTitleBar: View {
         .frame(maxWidth: .infinity)
         .background(LinearGradient(colors: [TrackerTheme.titleBarTop, TrackerTheme.titleBarBottom], startPoint: .top, endPoint: .bottom))
         .overlay(alignment: .bottom) {
-            Rectangle().fill(TrackerTheme.rowLine).frame(height: 1)
+            Rectangle().fill(acting ? (side == .local ? Palette.green : Color(hex: 0xFF998A)) : TrackerTheme.rowLine).frame(height: acting ? 2 : 1)
         }
     }
 }
@@ -539,6 +578,7 @@ struct TrackerHeroHeader: View {
     private var subtitle: String {
         if side == .local {
             if player.heroClass == .neutral { return stateText }
+            if snapshot.phase == .playing && snapshot.isLocalTurn { return player.heroClass.displayName }
             return "\(player.heroClass.displayName) · \(stateText)"
         }
         let who = (player.name.isEmpty || player.name == "对手") ? "对手" : player.name
@@ -586,16 +626,7 @@ struct TrackerHeroHeader: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.72)
                             .layoutPriority(1)
-                        if side == .local && model.isAutoDetectedDeck {
-                            Text(model.usingCollectionDeck ? "来自炉石" : "自动识别")
-                                .font(.system(size: 8.5, weight: .bold))
-                                .foregroundStyle(Palette.green)
-                                .padding(.horizontal, 4)
-                                .frame(height: 13)
-                                .fixedSize()
-                                .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.green.opacity(0.16)))
-                                .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.green.opacity(0.34), lineWidth: 0.8))
-                        }
+                            .help(title)
                         if side == .local, snapshot.mode == .arena {
                             ArenaCompactScoreBadge(wins: model.currentArenaWins, losses: model.currentArenaLosses)
                                 .padding(.leading, 6)
@@ -656,23 +687,30 @@ struct TrackerHeroHeader: View {
                                 .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.blue.opacity(0.34), lineWidth: 0.8))
                                 .help("对手牌表：\(progress.planName) · 剩余 \(progress.remainingCount)/\(progress.totalCards)（手动导入，已扣除对手已打出/揭示的牌，不是日志确认）")
                         }
-                        if side == .opponent, let guess = snapshot.opponentDeckGuess, !guess.name.isEmpty {
+                        if side == .opponent, snapshot.opponentPlanProgress == nil, let guess = snapshot.opponentDeckGuess, !guess.name.isEmpty {
                             Text("疑似 \(guess.name)")
+                                .lineLimit(1)
+                                .truncationMode(.tail)
                                 .font(.system(size: 8.5, weight: .bold))
                                 .foregroundStyle(Color(hex: 0xB99CFF))
                                 .padding(.horizontal, 4)
                                 .frame(height: 13)
-                                .fixedSize()
                                 .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Color(hex: 0xB99CFF).opacity(0.16)))
                                 .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Color(hex: 0xB99CFF).opacity(0.34), lineWidth: 0.8))
                                 .opacity(snapshot.opponentPlanProgress == nil ? 1 : 0.55)
                                 .help("根据对手已亮出的 \(guess.evidenceCount) 张牌推测（\(Int((guess.confidence * 100).rounded()))% 吻合），只是猜测，不是确定卡组")
                         }
                     }
-                    Text(subtitle)
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(TrackerTheme.textFaint)
-                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        Text(subtitle)
+                            .foregroundStyle(TrackerTheme.textDim)
+                            .lineLimit(1).minimumScaleFactor(0.78)
+                        if side == .local && model.isAutoDetectedDeck {
+                            Text(model.usingCollectionDeck ? "炉石" : "自动")
+                                .font(.system(size: 8, weight: .bold)).foregroundStyle(Palette.green)
+                                .lineLimit(1)
+                        }
+                    }.font(.system(size: 9.5, weight: .semibold))
                     if side == .local {
                         Text(idLine)
                             .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
@@ -1040,7 +1078,7 @@ struct TrackerCountersStrip: View {
         if peaks.peakHealth > 0 {
             out.append(Chip(id: "peakHealth", text: "生命峰 \(peaks.peakHealth)", tint: Palette.green))
         }
-        for counter in counters {
+        for counter in counters where counter.id != "boardAttack" {
             out.append(Chip(id: counter.id, text: counter.text, tint: Self.tint(for: counter.id)))
         }
         return out

@@ -227,6 +227,13 @@ final class OverlayWindowController {
         applySavedPositions()
         isPositioned = true
 
+        observers.append(NotificationCenter.default.addObserver(forName: .trackerContentChanged, object: nil, queue: .main) { [weak self] note in
+            guard let source = note.object as? AppModel else { return }
+            Task { @MainActor in
+                guard let self, source === self.model else { return }
+                self.updatePanelSizes()
+            }
+        })
         model.$overlayShouldShow
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refreshVisibility() }
@@ -990,4 +997,8 @@ final class GlobalEffectsPanelController {
             defaults.set(frame.size.height, forKey: "globalEffectsPanelHeight")
         }
     }
+}
+
+extension Notification.Name {
+    static let trackerContentChanged = Notification.Name("stonedeck.trackerContentChanged")
 }

@@ -54,6 +54,8 @@ struct TrackerSectionData: Identifiable {
 struct TrackerBody: View {
     let snapshot: GameSnapshot
     let side: TrackerSide
+    var focus: TrackerFocus = .all
+    @State var mana: Int? = nil
     var linkSource: TrackerLinkSource? = nil
     var recentHandIDs: Set<Int> = []
     var manuallyExcludedSecretCardIDs: Set<String> = []
@@ -68,12 +70,74 @@ struct TrackerBody: View {
             recentHandIDs: recentHandIDs,
             manuallyExcludedSecretCardIDs: manuallyExcludedSecretCardIDs
         )
-        TrackerSectionsBody(
-            sections: sections,
-            mode: snapshot.mode,
-            onRowHover: onRowHover,
-            onSecretCandidateTap: onSecretCandidateTap
-        )
+        let ordered = visibleSections(sections)
+        let counts = manaCounts(ordered)
+        let matches = filtered(ordered)
+        VStack(spacing: 0) {
+            if focus == .deck && (!counts.isEmpty || mana != nil) {
+                ManaFilter(counts: counts, selection: $mana)
+                if let mana {
+                    Button { self.mana = nil } label: {
+                        HStack {
+                            Text(mana == 7 ? "7 费及以上" : "\(mana) 费")
+                            Text("\(counts[mana] ?? 0) 张")
+                            Spacer()
+                            Label("清除", systemImage: "xmark.circle")
+                        }
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Palette.gold)
+                        .padding(.horizontal, 8).frame(height: 20)
+                        .background(Palette.gold.opacity(0.08))
+                    }.buttonStyle(.plain)
+                }
+            }
+            if matches.isEmpty {
+                Text(mana == nil ? "暂无记录" : "没有符合费用的已知牌")
+                    .font(.system(size: 11)).foregroundStyle(TrackerTheme.textDim)
+                    .frame(maxWidth: .infinity).padding(.vertical, 12)
+            } else {
+                TrackerSectionsBody(
+                    sections: matches, mode: snapshot.mode,
+                    onRowHover: onRowHover,
+                    onSecretCandidateTap: onSecretCandidateTap
+                )
+            }
+        }
+    }
+
+    private func visibleSections(_ input: [TrackerSectionData]) -> [TrackerSectionData] {
+        let visible = input.filter { focus.includes($0.id) && (!$0.rows.isEmpty || $0.count > 0) }
+        guard side == .opponent else {
+            if focus == .all && snapshot.phase == .mulligan {
+                return visible.filter { $0.id == "hand" } + visible.filter { $0.id != "hand" }
+            }
+            return visible
+        }
+        // 优先显示能操作的奥秘和公开信息，将纯未知牌库放在最后。
+        let order = ["opp-secret-candidates", "opp-hand", "opp-board", "opp-other", "opp-deck", "opp-deck-bottom"]
+        return visible.sorted { (order.firstIndex(of: $0.id) ?? order.count) < (order.firstIndex(of: $1.id) ?? order.count) }
+    }
+
+    private func manaCounts(_ sections: [TrackerSectionData]) -> [Int:Int] {
+        guard focus == .deck else { return [:] }
+        var counts: [Int:Int] = [:]
+        for section in sections where section.id != "dynamic-link" {
+            for row in section.rows where row.kind == .card && row.cardID != nil {
+                counts[TrackerFocus.manaBucket(row.cost), default: 0] += row.count
+            }
+        }
+        return counts
+    }
+
+    private func filtered(_ sections: [TrackerSectionData]) -> [TrackerSectionData] {
+        guard focus == .deck, let mana else { return sections }
+        return sections.compactMap { section in
+            guard section.id != "dynamic-link" else { return section }
+            let rows = section.rows.filter { $0.kind == .card && $0.cardID != nil && TrackerFocus.manaBucket($0.cost) == mana }
+            guard !rows.isEmpty else { return nil }
+            return TrackerSectionData(id: section.id, title: section.title,
+                                      count: rows.reduce(0) { $0 + $1.count }, rows: rows)
+        }
     }
 }
 
@@ -117,9 +181,8 @@ struct TrackerSectionsBody: View {
     }
 
     private func toggle(_ id: String) {
-        withAnimation(.easeInOut(duration: 0.14)) {
-            if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
-        }
+        CardTooltipController.shared.dismissAll()
+        if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
     }
 }
 
@@ -134,24 +197,25 @@ struct TrackerSectionView: View {
     var body: some View {
         VStack(spacing: 0) {
             Button(action: toggle) {
-                ZStack {
-                    Text("\(section.title) (\(section.count))")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(TrackerTheme.text.opacity(0.95))
-                    HStack {
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 8.5, weight: .heavy))
-                            .foregroundStyle(TrackerTheme.textFaint)
-                            .rotationEffect(.degrees(expanded ? 0 : -90))
+                HStack(spacing: 5) {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 8, weight: .bold))
+                    Text(section.title)
+                    Text(String(section.count))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.gold)
+                    Spacer(minLength: 2)
+                    if section.id == "opp-secret-candidates" {
+                        Text("点击排除").font(.system(size: 9)).foregroundStyle(Palette.gold)
+                    } else if section.rows.contains(where: { $0.isFresh }) {
+                        Text("新抽入").font(.system(size: 9)).foregroundStyle(Palette.green)
                     }
-                    .padding(.trailing, 7)
                 }
+                .padding(.horizontal, 8)
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundStyle(expanded ? TrackerTheme.text : TrackerTheme.textDim)
                 .frame(height: TrackerTheme.sectionHeight)
-                .frame(maxWidth: .infinity)
-                .background(
-                    LinearGradient(colors: [TrackerTheme.sectionTop, TrackerTheme.sectionBottom], startPoint: .top, endPoint: .bottom)
-                )
+                .background(Color(hex: 0x252B3C))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -210,6 +274,7 @@ struct TrackerRowView: View {
     var onRowHover: ((Bool) -> Void)? = nil
     var onRowTap: (() -> Void)? = nil
     @State private var highlightPulse = false
+    @State private var pointerInside = false
     @State private var freshRevealed = false
 
     /// 悬停时展示完整卡牌 + 衍生牌的卡牌 ID（未知卡牌 / 占位行没有）
@@ -317,7 +382,9 @@ struct TrackerRowView: View {
                 if let trailing = row.trailing {
                     Text(trailing)
                         .font(.system(size: 9, weight: .bold, design: .rounded))
-                        .foregroundStyle(row.trailingTint)
+                        .foregroundStyle(row.trailingTint == TrackerTheme.textFaint ? TrackerTheme.text : row.trailingTint)
+                        .padding(.horizontal, 3).frame(height: 15)
+                        .background(RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.72)))
                         .lineLimit(1)
                         .fixedSize()
                         .padding(.trailing, 4)
@@ -333,8 +400,9 @@ struct TrackerRowView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture { onRowTap?() }
-        .opacity(row.dimmed ? 0.42 : (row.isFresh && !freshRevealed ? 0.35 : 1))
         .background(background)
+        .opacity(row.dimmed ? 0.48 : 1)
+        .accessibilityLabel(row.tooltip ?? row.name)
         .overlay {
             if row.highlighted {
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
@@ -359,7 +427,17 @@ struct TrackerRowView: View {
         }
         .background {
             if enableHover {
-                CardHoverArea(cardID: hoverCardID, mode: mode, onRowHover: onRowHover)
+                CardHoverArea(cardID: hoverCardID, mode: mode) { inside in
+                    pointerInside = inside
+                    onRowHover?(inside)
+                }
+            }
+        }
+        .overlay {
+            if pointerInside {
+                Rectangle().fill(Color.white.opacity(0.07))
+                    .overlay(alignment: .leading) { Rectangle().fill(Palette.gold).frame(width: 2) }
+                    .allowsHitTesting(false)
             }
         }
         .help(row.tooltip ?? row.name)
@@ -596,8 +674,8 @@ enum TrackerRows {
                     count: 1,
                     flag: "发现",
                     flagTint: Palette.blue,
-                trailing: "第 \(record.turn) 回合\(choiceTime)",
-                tooltip: "发现来源：\(sourceName) · 第 \(record.turn) 回合\(choiceTime)",
+                trailing: "\(TrackerFocus.roundLabel(record.turn))\(choiceTime)",
+                tooltip: "发现来源：\(sourceName) · \(TrackerFocus.roundLabel(record.turn))\(choiceTime)",
                     artTint: rarityArtTint(info?.rarity)
                 ))
             }
@@ -804,8 +882,9 @@ enum TrackerRows {
                 cost: item.cost,
                 cardID: item.cardID,
                 name: item.name,
-                flag: item.isCoin ? "后手" : nil,
-                flagTint: Palette.gold,
+                flag: recentHandIDs.contains(item.id) ? "新" : (item.isCoin ? "后手" : nil),
+                flagTint: recentHandIDs.contains(item.id) ? Palette.green : Palette.gold,
+                trailing: snap.phase == .mulligan ? "起手" : item.drawnTurn.map(TrackerFocus.roundLabel),
                 tooltip: cardTooltip(name: item.name, cost: item.cost, rarity: item.rarity ?? info?.rarity, text: item.text ?? info?.text),
                 artTint: rarityArtTint(item.rarity ?? info?.rarity),
                 isFresh: recentHandIDs.contains(item.id)
@@ -842,7 +921,7 @@ enum TrackerRows {
         }
         sections.append(TrackerSectionData(id: "hand", title: "手牌中", count: snap.hand.count, rows: handRows))
         sections.append(TrackerSectionData(id: "board", title: "场面", count: snap.localBoard.count, rows: boardRows(snap.localBoard, idPrefix: "local-board")))
-        sections.append(TrackerSectionData(id: "other", title: "其他", count: otherCount, rows: otherRows))
+        sections.append(TrackerSectionData(id: "other", title: "使用与移除", count: otherCount, rows: otherRows))
         return sections
     }
 
@@ -1059,7 +1138,7 @@ enum TrackerRows {
                 name: secret.name,
                 flag: "奥秘",
                 flagTint: Palette.gold,
-                trailing: "T\(secret.turn) \(secret.isActive ? "未触发" : "已触发")",
+                trailing: "\(TrackerFocus.roundLabel(secret.turn)) \(secret.isActive ? "未触发" : "已触发")",
                 trailingTint: secret.isActive ? Palette.gold : TrackerTheme.textFaint,
                 tooltip: cardTooltip(name: secret.name, cost: info?.cost, rarity: info?.rarity, text: info?.text),
                 muted: !secret.isActive,
@@ -1068,7 +1147,7 @@ enum TrackerRows {
         }
         var order: [String] = []
         var grouped: [String: (first: PlayedCardInfo, count: Int)] = [:]
-        for played in snap.opponentPlayed {
+        for played in snap.opponentPlayed.reversed() {
             if let cur = grouped[played.cardID] {
                 grouped[played.cardID] = (cur.first, cur.count + 1)
             } else {
@@ -1085,7 +1164,7 @@ enum TrackerRows {
                 cardID: g.first.cardID,
                 name: g.first.name,
                 count: g.count,
-                trailing: "T\(g.first.turn)",
+                trailing: TrackerFocus.roundLabel(g.first.turn),
                 trailingTint: TrackerTheme.textFaint,
                 tooltip: cardTooltip(name: g.first.name, cost: g.first.cost, rarity: info?.rarity, text: info?.text),
                 artTint: rarityArtTint(info?.rarity)
@@ -1104,7 +1183,7 @@ enum TrackerRows {
         }
         sections.append(TrackerSectionData(id: "opp-hand", title: "手牌中", count: snap.opponent.handCount, rows: handRows))
         sections.append(TrackerSectionData(id: "opp-board", title: "场面", count: snap.opponentBoard.count, rows: boardRows(snap.opponentBoard, idPrefix: "opp-board")))
-        sections.append(TrackerSectionData(id: "opp-other", title: "其他", count: snap.opponentPlayed.count + snap.opponentSecrets.count, rows: otherRows))
+        sections.append(TrackerSectionData(id: "opp-other", title: "出牌与奥秘", count: snap.opponentPlayed.count + snap.opponentSecrets.count, rows: otherRows))
 
         // 奥秘助手：还有未揭晓的奥秘时列出候选（按职业 / 模式筛过）
         let manualCandidates = SecretHelper.manuallyExcluding(snap.secretCandidates, cardIDs: manuallyExcludedSecretCardIDs)
@@ -1137,7 +1216,7 @@ enum TrackerRows {
     /// 对手已知手牌的紧凑元数据：「T3 · +2/+1 · 锻造」
     private static func handMetaText(_ item: HandCardItem) -> String {
         var parts: [String] = []
-        if let turn = item.drawnTurn { parts.append("T\(turn)") }
+        if let turn = item.drawnTurn { parts.append(TrackerFocus.roundLabel(turn)) }
         if item.buffAttack != 0 || item.buffHealth != 0 { parts.append("+\(item.buffAttack)/+\(item.buffHealth)") }
         if item.isForged { parts.append("锻造") }
         return parts.joined(separator: " · ")
@@ -1145,7 +1224,7 @@ enum TrackerRows {
 
     private static func handMetaTooltip(_ item: HandCardItem) -> String {
         var parts: [String] = []
-        if let turn = item.drawnTurn { parts.append("第 \(turn) 回合抽到") }
+        if let turn = item.drawnTurn { parts.append("\(TrackerFocus.roundLabel(turn))抽到") }
         if item.buffAttack != 0 || item.buffHealth != 0 { parts.append("手牌增益 +\(item.buffAttack)/+\(item.buffHealth)") }
         if item.isForged { parts.append("已锻造") }
         return parts.isEmpty ? "" : "\n\n" + parts.joined(separator: " · ")

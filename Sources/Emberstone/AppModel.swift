@@ -1019,7 +1019,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func clearTrackerRowHover() {
+    func clearTrackerRowHover() {
         hoveredTrackerKey = nil
         if hoveredTrackerCardID != nil { hoveredTrackerCardID = nil }
         if hoveredTrackerCardName != nil { hoveredTrackerCardName = nil }

@@ -108,6 +108,23 @@ enum SnapshotRenderer {
         if let snap = snaps[14] {
             show(snap, title: previewTitle)
             renderPanels("overlay_turn13")
+            for (name, side, focus) in [("deck", TrackerSide.local, TrackerFocus.deck),
+                                        ("hand", .local, .hand), ("board", .local, .board),
+                                        ("log", .opponent, .log)] {
+                let view = TrackerPanelView(model: overlayModel, side: side, focus: focus)
+                render(view, size: CGSize(width: width, height: fittingHeight(view, width: width)),
+                       name: "combat_" + name, dir: dir)
+            }
+            let filteredDeck = TrackerPanelView(model: overlayModel, side: .local, focus: .deck, initialMana: 2)
+            render(filteredDeck, size: CGSize(width: width, height: fittingHeight(filteredDeck, width: width)),
+                   name: "combat_filtered", dir: dir)
+            let summary = TrackerPanelView(model: overlayModel, side: .local, focus: .hand, expandedStats: true)
+            render(summary, size: CGSize(width: width, height: fittingHeight(summary, width: width)),
+                   name: "combat_stats", dir: dir)
+            overlayModel.overlayPanelSizes["local"] = CGSize(width: 200, height: 300)
+            render(TrackerPanelView(model: overlayModel, side: .local), size: CGSize(width: 200, height: 300),
+                   name: "combat_narrow", dir: dir)
+            overlayModel.overlayPanelSizes["local"] = nil
         }
 
         // 终局结算

@@ -1,7 +1,14 @@
-# stonedeck v2.1.2
+# stonedeck v2.1.3
 
 > macOS 端的炉石传说记牌器，仿照 Firestone 的「局内悬浮记牌器」体验，用原生 Swift / SwiftUI 独立实现。
 > 默认只读取炉石自己写出的 `Power.log`、`Decks.log` 与 `Arena.log`，不读写游戏内存、不注入、不模拟任何操作；可选屏幕识别用于选牌、牌表、段位及分数等。诊断截图默认关闭。
+
+## v2.1.3 局内记牌器
+
+- 左右面板独立切换全部、牌库、手牌、场面和记录。再次点选当前分区可回到全部。换牌时手牌排在前面。
+- 点击「牌库」查看费用分布，点柱形筛选，再点同一费用或「清除」取消。7+ 合并 7 费及以上，未知卡不参与费用统计。手动导入的对手牌表仍为推算。
+- 点击套牌胜率展开对阵战绩。行动方有彩色提示线；手牌、奥秘和出牌记录按双方各行动一次计一回合。
+- 对手奥秘候选优先显示，有激活奥秘时「记录」入口显示为「奥秘」。同名出牌合并张数，显示最近一次出牌回合。
 
 ## v2.1.2 更新
 
@@ -28,8 +35,8 @@
 
 ## 已发布版本下载
 
-- 最新版：[GitHub Releases · stonedeck v2.1.2](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（Apple Silicon，macOS 14+，公开仓库，所有人可直接下载）
-- 直接下载：[stonedeck-v2.1.2-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v2.1.2/stonedeck-v2.1.2-macOS.zip)
+- 最新版：[GitHub Releases · stonedeck v2.1.3](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（Apple Silicon，macOS 14+，公开仓库，所有人可直接下载）
+- 直接下载：[stonedeck-v2.1.3-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v2.1.3/stonedeck-v2.1.3-macOS.zip)
 - 解压后把 `stonedeck.app` 拖进「应用程序」；首次打开如果被 Gatekeeper 拦截，右键选择「打开」。只需要保留一个 `stonedeck.app`，不要复制多份。
 
 ![双面板悬浮记牌器](docs/screenshots/overlay_duo.png)

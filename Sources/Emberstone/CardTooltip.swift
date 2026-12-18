@@ -11,6 +11,7 @@ final class HoverTrackingView: NSView {
     var mode: PlayMode = .unknown
     var onHover: ((String, Bool, NSRect, PlayMode) -> Void)?
     var onRowHover: ((Bool) -> Void)?
+    let hoverToken = UUID()
     private var hovering = false
 
     override func updateTrackingAreas() {
@@ -62,8 +63,8 @@ struct CardHoverArea: NSViewRepresentable {
         v.onRowHover = onRowHover
         v.onHover = { [weak v] id, entering, rect, mode in
             // 离开事件可能来自已经过期的旧视图：只在仍是当前 cardID 时处理
-            guard v?.cardID == id else { return }
-            CardTooltipController.shared.handleHover(cardID: id, entering: entering, rowScreenRect: rect, mode: mode)
+            guard let v, v.cardID == id else { return }
+            CardTooltipController.shared.handleHover(cardID: id, entering: entering, rowScreenRect: rect, mode: mode, token: v.hoverToken)
         }
         return v
     }
@@ -258,8 +259,12 @@ final class CardTooltipController {
 
     // MARK: Hover handling
 
-    func handleHover(cardID: String, entering: Bool, rowScreenRect: NSRect, mode: PlayMode) {
+    private var currentRowToken: UUID?
+    func handleHover(cardID: String, entering: Bool, rowScreenRect: NSRect, mode: PlayMode, token: UUID) {
         if entering {
+            currentRowToken = token
+            pendingShow?.cancel()
+            pendingShow = nil
             lastAnchor = rowScreenRect
             lastMode = mode
             pendingHide?.cancel()
@@ -268,16 +273,17 @@ final class CardTooltipController {
             pendingRelated = nil
             resetNavigation()
             if panel.isVisible, model.content?.cardID == cardID, model.content?.mode == mode { return }
-            pendingShow?.cancel()
             let work = DispatchWorkItem { [weak self] in
-                self?.present(cardID: cardID, mode: mode, anchor: rowScreenRect)
+                guard let self, self.currentRowToken == token else { return }
+                self.present(cardID: cardID, mode: mode, anchor: rowScreenRect)
             }
             pendingShow = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
         } else {
+            guard currentRowToken == token else { return }
+            currentRowToken = nil
             pendingShow?.cancel()
             pendingShow = nil
-            guard model.content?.cardID == cardID else { return }
             pendingHide?.cancel()
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
@@ -365,6 +371,7 @@ final class CardTooltipController {
 
     /// 面板被隐藏 / 切换对局时强制收起
     func dismissAll() {
+        currentRowToken = nil
         pendingShow?.cancel()
         pendingShow = nil
         pendingHide?.cancel()

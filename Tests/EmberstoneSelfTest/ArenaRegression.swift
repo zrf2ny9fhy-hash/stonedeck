@@ -148,3 +148,23 @@ extension CoreChecks {
         expect(replay.durationLabel == "时长未知")
     }
 }
+
+extension CoreChecks {
+    static func combatFocus() {
+        for prefix in ["", "opp-"] {
+            for key in ["deck", "deck-bottom", "hand", "board", "other"] {
+                let zone = prefix + key
+                expect(TrackerFocus.all.includes(zone))
+                expect(TrackerFocus.allCases.filter { $0 != .all && $0.includes(zone) }.count == 1)
+            }
+            expect(TrackerFocus.deck.includes(prefix + "deck-bottom"))
+            expect(!TrackerFocus.deck.includes(prefix + "hand"))
+        }
+        expect(TrackerFocus.log.includes("opp-secret-candidates"))
+        expect(TrackerFocus.log.includes("discoveries"))
+        expect(TrackerFocus.log.includes("key-cards"))
+        expect(TrackerFocus.allCases.allSatisfy { $0.includes("dynamic-link") })
+        expect([0,1,2,11,12,13].map(TrackerFocus.roundLabel) == ["起手","第1回合","第1回合","第6回合","第6回合","第7回合"])
+        expect([0,1,5,6,7,8,12].map(TrackerFocus.manaBucket) == [0,1,5,6,7,7,7])
+    }
+}
