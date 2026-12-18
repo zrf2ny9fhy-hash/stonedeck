@@ -219,7 +219,7 @@ enum SnapshotRenderer {
                 date: ended, deckName: "牧师卡组", heroClassRaw: "PRIEST", opponentClassRaw: opp,
                 resultRaw: result, turns: turns, modeRaw: PlayMode.arena.rawValue,
                 deckKey: "blizzard:arena-preview", opponentName: name, opponentAccountID: account,
-                startedAt: ended.addingTimeInterval(-900), endedAt: ended
+                gameID: "arena-example-" + account, startedAt: ended.addingTimeInterval(-900), endedAt: ended
             )
         }
         let history: [MatchRecord] = [
@@ -291,6 +291,14 @@ enum SnapshotRenderer {
                 size: CGSize(width: 960, height: 700),
                 name: "dashboard_constructed_\(tab.rawValue)", dir: dir
             )
+        }
+        if let snap = snaps[14], let example = ReplayRecorder().document(
+            gameID: "arena-example-5123", snapshot: snap, deckName: "回放入口演示"
+        ) { dashModel.replays = [example] }
+        if let run = ArenaRunBuilder.build(from: dashModel.history).first {
+            render(ArenaRunsCard(model: dashModel, openDeckDetail: { _ in }, expandedRun: run.id)
+                .padding().background(Color(hex: 0x1A0F1E)),
+                size: CGSize(width: 700, height: 420), name: "dashboard_arena_expanded", dir: dir)
         }
         for tab in ArenaTab.allCases {
             render(

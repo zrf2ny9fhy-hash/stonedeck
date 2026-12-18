@@ -13,6 +13,7 @@ final class DeckSelectionWatcher {
     private let model: AppModel
     private var timer: Timer?
     private var busy = false
+    private var ratingGate = LobbyRatingGate()
     private var stableRuneSlots: [RuneKind]?
     private var pendingRuneSlots: [RuneKind]?
     private var pendingRuneSlotsCount = 0
@@ -143,17 +144,19 @@ final class DeckSelectionWatcher {
                     }
                     // 竞技场与酒馆战棋页面都有「你的等级」，数值各自独立；用顶部页面标题区分，
                     // 酒馆战棋不能写进竞技场等级，竞技场也不能丢进酒馆战棋字段。
-                    if let rating = ArenaRatingTextParser.extract(from: lobbyLines) {
-                        if lobbyBattlegroundsMode {
-                            model.applyScreenDetectedBattlegroundsRating(rating)
-                        } else if lobbyArenaMode {
-                            model.applyScreenDetectedArenaRating(rating)
+                    let rating = ArenaRatingTextParser.extract(from: lobbyLines)
+                    let mode = ratingGate.observe(arena: lobbyArenaMode, battlegrounds: lobbyBattlegroundsMode,
+                                                  rating: rating, at: ProcessInfo.processInfo.systemUptime)
+                    if let mode, let rating {
+                        switch mode {
+                        case .arena: model.applyScreenDetectedArenaRating(rating)
+                        case .battlegrounds: model.applyScreenDetectedBattlegroundsRating(rating)
                         }
-                    } else if lobbyBattlegroundsMode || lobbyArenaMode {
+                    } else if (lobbyBattlegroundsMode || lobbyArenaMode) && (rating == nil || lobbyArenaMode == lobbyBattlegroundsMode) {
                         OCRDiagnostics.recordFailure(
                             kind: lobbyBattlegroundsMode ? "battlegrounds_rating" : "arena_rating",
                             image: lobbyImage, ocrLines: lobbyLines,
-                            detail: "未从竞技场/酒馆战棋页面读到等级数字"
+                            detail: lobbyArenaMode && lobbyBattlegroundsMode ? "模式冲突，跳过写入" : "未读到等级数字"
                         )
                     }
                 }

@@ -643,7 +643,8 @@ final class AppModel: ObservableObject {
         }
         arenaMonitor.onLines = { [weak self] lines in
             guard let self else { return }
-            let snapshot = self.arenaLogParser.feed(lines)
+            self.arenaLogParser.feed(lines)
+            let snapshot = self.arenaLogParser.finishBatch(at: ProcessInfo.processInfo.systemUptime)
             guard snapshot != self.lastArenaDraftSnapshot else { return }
             self.lastArenaDraftSnapshot = snapshot
             self.applyArenaDraftSnapshot(snapshot)
@@ -658,6 +659,7 @@ final class AppModel: ObservableObject {
                 || state.phase == .redrafting || state.phase == .rewards else {
             if state.phase == .choosingHero {
                 arenaDraftDeck = nil
+                lastArenaDeck = nil
                 if arenaDraftInProgress { arenaDraftInProgress = false }
                 if previewDeckKind == .arena, showingDeckPreview { clearDeckPreview() }
             }
@@ -665,47 +667,31 @@ final class AppModel: ObservableObject {
         }
         let hero = state.heroCardID.flatMap { CardDB.shared.heroClass(forCardID: $0) }
         var counts: [String: Int] = [:]
-        for card in state.cards { counts[card, default: 0] += 1 }
-        // Arena.log 的 `Draft deck contains` 在重选弃牌后常回退成 28 张（截图实测），不能覆盖
-        // Decks.log 已写出的 30 张完整套牌。重选结束后以 arenaDecks 的完整 30 张记录为底；
-        // 若还在选新牌，则再加 redraftPicks 组成暂态 35 张。只有不存在完整记录时才退回日志列表。
-        let savedArenaRecord = state.deckID.flatMap { arenaDecks[$0] }
-        let savedArenaTotal = savedArenaRecord?.cards.reduce(0) { $0 + $1.count } ?? 0
-        if savedArenaRecord != nil, savedArenaTotal == 30, state.redraftPicks.isEmpty,
-           state.phase == .activeDeck || state.phase == .redrafting {
-            counts.removeAll()
-            for entry in savedArenaRecord!.cards { counts[entry.cardID, default: 0] += entry.count }
-        } else if state.phase == .activeDeck || state.phase == .redrafting,
-                  !state.redraftPicks.isEmpty {
-            counts.removeAll()
-            if let base = lastArenaDeck {
-                for entry in base.cards { counts[entry.cardID, default: 0] += entry.count }
-            } else if let record = savedArenaRecord {
-                for entry in record.cards { counts[entry.cardID, default: 0] += entry.count }
-            } else {
-                for card in state.cards { counts[card, default: 0] += 1 }
-            }
-            for card in state.redraftPicks { counts[card, default: 0] += 1 }
-        }
+        let saved = state.deckID.flatMap { arenaDecks[$0] }
+        for card in state.previewCards(saved: saved) { counts[card, default: 0] += 1 }
         let entries = counts.map { DeckCardEntry(cardID: $0.key, count: $0.value) }
             .sorted { lhs, rhs in
                 let lc = CardDB.shared.cost(for: lhs.cardID), rc = CardDB.shared.cost(for: rhs.cardID)
                 if lc != rc { return lc < rc }
                 return lhs.cardID < rhs.cardID
             }
-        let inProgress = state.phase == .drafting || state.phase == .redrafting
+        let inProgress = state.isDrafting || !state.redraftPicks.isEmpty
         let deckName: String
-        if inProgress {
+        if !state.redraftPicks.isEmpty {
+            deckName = "竞技场重选 · 待确认"
+        } else if inProgress {
             deckName = "竞技场选牌中"
         } else if let hero {
             deckName = "\(hero.displayName)卡组"
         } else {
             deckName = "竞技场卡组"
         }
-        let deck = Deck(
-            name: deckName, heroClass: hero, cards: entries,
+        var deck = Deck(
+            name: deckName, heroClass: hero ?? state.confirmed?.heroClass, cards: entries,
             format: "竞技场"
         )
+        deck.externalID = state.deckID
+        if !inProgress, deck.totalCards == 30 { deck.code = state.confirmed?.code ?? saved?.code }
         arenaDraftDeck = deck
         arenaDraftInProgress = inProgress
         if !inProgress, state.redraftPicks.isEmpty, deck.totalCards == 30 {
@@ -717,8 +703,8 @@ final class AppModel: ObservableObject {
             if deckEditorRuneSlots != nil { deckEditorRuneSlots = nil }
         }
         if !inProgress, state.redraftPicks.isEmpty,
-           let deckID = state.deckID, !deckID.isEmpty, !deck.cards.isEmpty {
-            saveArenaDeck(deck, deckKey: "blizzard:\(deckID)", name: deckName)
+           let deckID = state.deckID, !deckID.isEmpty, deck.totalCards == 30 {
+            saveArenaDeck(deck, deckKey: "blizzard:\(deckID)", name: deckName, replaceExisting: state.confirmed != nil && (saved?.code != deck.code || saved?.cards != deck.cards))
         }
         // 对局进行中不覆盖对局面板；对局结束/空闲时立即显示实时选牌。
         guard snapshot == nil || snapshot?.phase == .ended else { return }
@@ -841,26 +827,11 @@ final class AppModel: ObservableObject {
     /// 竞技场重选会先临时增加到 35 张，弃掉 5 张后由 `Decks.log` 的
     /// `Finished Editing Deck:` 写出最终 30 张。它是权威列表，优先级高于编辑器 OCR 的局部列表。
     private func adoptFinishedArenaDeckIfNeeded(_ edited: CollectionDeck) {
-        guard lastArenaDraftSnapshot.phase == .activeDeck,
-              lastArenaDraftSnapshot.deckID == edited.id,
-              !lastArenaDraftSnapshot.redraftPicks.isEmpty else { return }
-        let cards = edited.cards.flatMap { entry in
-            Array(repeating: entry.cardID, count: entry.count)
-        }
-        guard !cards.isEmpty else { return }
-        arenaLogParser.adoptEditedDeck(cards: cards)
+        guard arenaLogParser.receiveEdit(edited, at: ProcessInfo.processInfo.systemUptime) else { return }
         lastArenaDraftSnapshot = arenaLogParser.state
-        if deckEditorPreviewActive { deckEditorPreviewActive = false }
-        if deckEditorRuneSlots != nil { deckEditorRuneSlots = nil }
+        deckEditorPreviewActive = false
+        deckEditorRuneSlots = nil
         applyArenaDraftSnapshot(lastArenaDraftSnapshot)
-        if var adopted = arenaDraftDeck {
-            adopted.code = edited.code
-            adopted.externalID = edited.id
-            adopted.format = "竞技场"
-            arenaDraftDeck = adopted
-            lastArenaDeck = adopted
-            saveArenaDeck(adopted, deckKey: "blizzard:\(edited.id)", name: adopted.name, replaceExisting: true)
-        }
     }
 
     /// 点击「开始」进入匹配时炉石会写出本次要使用的整套卡组：
@@ -869,10 +840,17 @@ final class AppModel: ObservableObject {
         if deckEditorPreviewActive { deckEditorPreviewActive = false }
         if deckEditorRuneSlots != nil { deckEditorRuneSlots = nil }
         if kind == .arena {
-            lastArenaDeck = deck.asDeck()
+            if deck.totalCards == 30 {
+                lastArenaDeck = deck.asDeck()
+                if arenaLogParser.confirm(deck) {
+                    lastArenaDraftSnapshot = arenaLogParser.state
+                    arenaDraftDeck = lastArenaDeck
+                    arenaDraftInProgress = false
+                }
+            }
             // 竞技场套牌不在收藏里，只有「开始匹配」时的 Decks.log 会带完整 30 张牌表：
             // 立刻按套牌 ID 存一份，供「竞技场战绩」套牌详情 / 单轮详情使用。
-            saveArenaDeck(deck.asDeck(), deckKey: "blizzard:\(deck.id)", name: deck.name)
+            if deck.totalCards == 30 { saveArenaDeck(deck.asDeck(), deckKey: "blizzard:\(deck.id)", name: deck.name, replaceExisting: true) }
         }
         arenaScreenSuppression = false
         selectedCollectionDeck = deck
@@ -1937,6 +1915,7 @@ final class AppModel: ObservableObject {
         let id = String(deckKey.dropFirst("blizzard:".count)).trimmingCharacters(in: .whitespaces)
         guard !id.isEmpty, !deck.cards.isEmpty else { return }
         let total = deck.cards.reduce(0) { $0 + $1.count }
+        guard total == 30 else { return }
         if let existing = arenaDecks[id] {
             let existingTotal = existing.cards.reduce(0) { $0 + $1.count }
             if !replaceExisting, existingTotal >= total { return }
@@ -2588,14 +2567,14 @@ final class AppModel: ObservableObject {
         }
         let fingerprint = record.legacyDedupeKey
         let token = snap.gameCreatedToken
-        let gameID = token.isEmpty ? fingerprint : "\(token)|\(fingerprint)"
+        let gameID = token.isEmpty ? record.timedLegacyKey : "\(token)|\(fingerprint)"
         saveChoiceArchive(snapshot: snap, gameID: gameID)
         saveReplay(snapshot: snap, gameID: gameID)
         if history.contains(where: { $0.gameID == gameID }) { return }
         // 旧版本没有 gameID 的历史记录：如果它就是这一局（日志回放），直接把 gameID 补上，
         // 不再新增一条；之后所有重启/回放都能按同一个 gameID 去重。
         if let legacyIndex = history.firstIndex(where: {
-            $0.gameID == nil && $0.legacyDedupeKey == fingerprint
+            ($0.gameID == nil || $0.gameID == fingerprint) && $0.timedLegacyKey == record.timedLegacyKey
         }) {
             history[legacyIndex].gameID = gameID
             saveHistory()
@@ -2651,18 +2630,7 @@ final class AppModel: ObservableObject {
     /// 清理旧历史里同一局被日志回放多次写下的重复记录；保留最早一条。
     private func deduplicateHistory() {
         let original = history
-        var seenGameIDs = Set<String>()
-        var seenLegacyKeys = Set<String>()
-        var kept: [MatchRecord] = []
-        for record in history.sorted(by: { $0.date < $1.date }) {
-            if let gameID = record.gameID, !gameID.isEmpty {
-                if seenGameIDs.insert(gameID).inserted { kept.append(record) }
-            } else {
-                let key = record.legacyDedupeKey
-                if seenLegacyKeys.insert(key).inserted { kept.append(record) }
-            }
-        }
-        let cleaned = kept.sorted { $0.date > $1.date }
+        let cleaned = MatchRecord.uniqueGames(original)
         if cleaned != original {
             history = cleaned
             saveHistory()

@@ -1668,6 +1668,7 @@ struct ArenaRunsCard: View {
     @State private var period: ArenaRunPeriod = .all
     @State private var heroClassRaw = "ALL"
     @State private var sort: ArenaRunSort = .newest
+    @State var expandedRun: String? = nil
 
     private struct RunDayGroup: Identifiable {
         let day: Date
@@ -1708,6 +1709,7 @@ struct ArenaRunsCard: View {
 
     private var dayGroups: [RunDayGroup] {
         let calendar = Calendar.current
+        if sort == .highestWins { return [RunDayGroup(day: .distantPast, runs: sortedRuns)] }
         let grouped = Dictionary(grouping: sortedRuns) { calendar.startOfDay(for: $0.endedAt) }
         return grouped.map { RunDayGroup(day: $0.key, runs: $0.value) }
             .sorted { $0.day > $1.day }
@@ -1754,6 +1756,7 @@ struct ArenaRunsCard: View {
                         arenaFilterLabel(period.rawValue)
                     }
                     .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
                     .fixedSize()
                     Menu {
                         Button("全部职业") { heroClassRaw = "ALL" }
@@ -1765,6 +1768,7 @@ struct ArenaRunsCard: View {
                         arenaFilterLabel(classTitle)
                     }
                     .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
                     .fixedSize()
                     Menu {
                         ForEach(ArenaRunSort.allCases) { value in
@@ -1774,6 +1778,7 @@ struct ArenaRunsCard: View {
                         arenaFilterLabel(sort.rawValue)
                     }
                     .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
                     .fixedSize()
                     Spacer()
                 }
@@ -1784,12 +1789,31 @@ struct ArenaRunsCard: View {
                         .padding(.vertical, 10)
                 } else {
                     ForEach(dayGroups) { group in
-                        Text(dayLabel(group.day))
-                            .font(.system(size: 9.5, weight: .bold))
-                            .foregroundStyle(Palette.textTertiary)
+                        Text(sort == .highestWins ? "按胜场排序" : dayLabel(group.day))
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Palette.gold)
                             .padding(.top, 2)
                         ForEach(group.runs) { run in
-                            arenaRunRow(run)
+                            VStack(spacing: 0) {
+                                HStack(spacing: 5) {
+                                    arenaRunRow(run)
+                                    Button {
+                                        expandedRun = expandedRun == run.id ? nil : run.id
+                                    } label: {
+                                        Label(expandedRun == run.id ? "收起" : "展开",
+                                              systemImage: expandedRun == run.id ? "chevron.up" : "chevron.down")
+                                            .font(.system(size: 11, weight: .medium))
+                                            .foregroundStyle(Palette.gold)
+                                            .padding(7).contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                if expandedRun == run.id {
+                                    ForEach(ArenaRunBuilder.records(in: run, from: model.history)) { match in
+                                        arenaMatchRow(match)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1808,6 +1832,32 @@ struct ArenaRunsCard: View {
         .frame(height: 24)
         .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x1A0F1E)))
         .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.cardStroke, lineWidth: 1))
+    }
+
+    private func arenaMatchRow(_ match: MatchRecord) -> some View {
+        let result = [MatchResult.win: "胜", .loss: "负", .tie: "平"][match.result] ?? "—"
+        let replay = model.replays.first { $0.id == match.gameID }
+        return HStack(spacing: 10) {
+            Text(result).bold().foregroundStyle(match.result == .win ? Palette.green : Palette.textPrimary)
+            ClassBadge(heroClass: match.opponentClass, size: 18)
+            Text(match.opponentName ?? match.opponentClass.displayName).lineLimit(1)
+            Spacer()
+            Text("\(match.roundCount) 回合")
+            Text(match.date, format: .dateTime.month().day().hour().minute())
+            if let replay {
+                Button { ReplayDetailWindowManager.shared.show(replay: replay) } label: {
+                    Label("回放", systemImage: "play.rectangle").foregroundStyle(Palette.gold)
+                }.buttonStyle(.plain)
+            } else {
+                Text("无回放").foregroundStyle(Palette.textTertiary)
+            }
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(Palette.textSecondary)
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .background(Palette.gold.opacity(0.045))
+        .overlay(alignment: .leading) { Rectangle().fill(Palette.gold).frame(width: 2) }
+        .padding(.leading, 9)
     }
 
     private func arenaRunRow(_ run: ArenaRun) -> some View {

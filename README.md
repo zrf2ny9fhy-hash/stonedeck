@@ -1,9 +1,16 @@
-# stonedeck v2.0.38
+# stonedeck v2.1.0（本地测试版）
 
 > macOS 端的炉石传说记牌器，仿照 Firestone 的「局内悬浮记牌器」体验，用原生 Swift / SwiftUI 独立实现。
-> 默认只读取炉石自己写出的 `Power.log`、`Decks.log` 与 `Arena.log`，不读写游戏内存、不注入、不模拟任何操作；可选开启屏幕录制，仅用于识别选牌页当前卡组名称、套牌编辑器右侧套牌列表（不保存、不上传截图）。
+> 默认只读取炉石自己写出的 `Power.log`、`Decks.log` 与 `Arena.log`，不读写游戏内存、不注入、不模拟任何操作；可选屏幕识别用于选牌、牌表、段位及分数等。识别失败时可能在本机 ocr_diagnostics 保留截图和文字，默认不上传。
 
-## 下载
+## v2.1.0 测试重点
+
+- 竞技场重选期间显示待确认状态，核对弃牌后的每张卡及数量。完整编辑结果优先于旧缓存和局部刷新。
+- 竞技场战绩可展开单局，存在本地回放时可直接打开。最高胜场排序跨日期生效。
+- 竞技场和战棋的分数需要同一模式下两次相符的观测。模式冲突时保留原值。
+- 本地测试记录与待验证场景见[开发文档](docs/Firestone对齐开发文档-v0.2.md)。
+
+## 已发布版本下载
 
 - 最新版：[GitHub Releases · stonedeck v2.0.38](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（macOS 14+，公开仓库，所有人可直接下载）
 - 直接下载：[stonedeck-v2.0.38-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v2.0.38/stonedeck-v2.0.38-macOS.zip)

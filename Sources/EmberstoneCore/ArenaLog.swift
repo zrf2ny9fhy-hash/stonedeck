@@ -15,6 +15,16 @@ public struct ArenaDraftSnapshot: Equatable, Sendable {
     public var cards: [String] = []
     /// 重选阶段新挑的 5 张牌。此时 `cards` 还没有反映它们，App 可把它叠加到上一份完整套牌上。
     public var redraftPicks: [String] = []
+    /// 本轮最后一次由 Decks.log 确认的牌表，优先于缓存和局部刷新。
+    public var confirmed: CollectionDeck?
+
+    public func previewCards(saved: ArenaDeckRecord?) -> [String] {
+        guard phase == .activeDeck || phase == .redrafting || phase == .rewards else { return cards }
+        let entries = confirmed?.cards ?? (saved?.deckID == deckID ? saved?.cards : nil)
+        let base = entries?.flatMap { Array(repeating: $0.cardID, count: max(0, $0.count)) } ?? []
+        return (base.count == 30 ? base : cards) + redraftPicks
+    }
+
     public var phase: ArenaDraftPhase = .idle
 
     public init() {}
@@ -32,9 +42,44 @@ public final class ArenaLogParser {
     private var pendingDeckCards: [String]?
     private var readingDeck = false
 
+    // 两个日志监视器独立回调。仅在短时间内等待相同 ID 的重选批次。
+    private var waitingEdit: (CollectionDeck, TimeInterval)?
+
+    public func receiveEdit(_ deck: CollectionDeck, at time: TimeInterval) -> Bool {
+        guard deck.totalCards == 30, !deck.id.isEmpty else { return false }
+        if confirm(deck) {
+            waitingEdit = nil
+            return true
+        }
+        waitingEdit = (deck, time)
+        return false
+    }
+
+    public func finishBatch(at time: TimeInterval) -> ArenaDraftSnapshot {
+        guard let (edit, arrival) = waitingEdit else { return state }
+        if time < arrival || time - arrival > 5 {
+            waitingEdit = nil
+        } else if !state.redraftPicks.isEmpty, confirm(edit) {
+            waitingEdit = nil
+        }
+        return state
+    }
+
+    @discardableResult
+    public func confirm(_ deck: CollectionDeck) -> Bool {
+        guard deck.id == state.deckID, !deck.id.isEmpty, deck.totalCards == 30,
+              deck.cards.allSatisfy({ $0.count > 0 }),
+              state.phase == .redrafting || state.phase == .activeDeck else { return false }
+        adoptEditedDeck(cards: deck.cards.flatMap { Array(repeating: $0.cardID, count: $0.count) })
+        waitingEdit = nil
+        state.confirmed = deck
+        return true
+    }
+
     public init() {}
 
     public func reset() {
+        waitingEdit = nil
         state = ArenaDraftSnapshot()
         pendingDeckCards = nil
         readingDeck = false
@@ -67,14 +112,14 @@ public final class ArenaLogParser {
             if let id = Self.value(after: "Draft Deck ID:", in: line)?.split(separator: ",").first
                 .map({ $0.trimmingCharacters(in: .whitespaces) }) {
                 if state.deckID != id {
-                    state.cards = []
+                    state = ArenaDraftSnapshot()
                 }
                 state.deckID = id
             }
             if let hero = Self.value(after: "Hero Card =", in: line)?.split(separator: " ").first {
                 state.heroCardID = String(hero)
             }
-            if !state.redraftPicks.isEmpty { state.redraftPicks = [] }
+            // 同一 ID 的刷新可能只有 28 张，不能据此结束重选。
             pendingDeckCards = []
             readingDeck = true
             return
@@ -99,7 +144,7 @@ public final class ArenaLogParser {
         }
         if line.contains("SetDraftMode - REDRAFTING") {
             commitPendingDeck()
-            state.redraftPicks = []
+            if state.phase != .redrafting { state.redraftPicks = [] }
             state.phase = .redrafting
             return
         }
@@ -121,6 +166,9 @@ public final class ArenaLogParser {
 
     /// `Decks.log` 的 `Finished Editing Deck:` 有重选并弃牌后的最终套牌：立刻替换掉重选阶段的暂态牌表。
     public func adoptEditedDeck(cards: [String]) {
+        pendingDeckCards = nil
+        readingDeck = false
+        state.confirmed = nil
         state.cards = cards
         state.redraftPicks = []
         state.phase = .activeDeck
@@ -129,7 +177,7 @@ public final class ArenaLogParser {
     private func commitPendingDeck() {
         guard readingDeck else { return }
         readingDeck = false
-        if let pending = pendingDeckCards, !pending.isEmpty {
+        if let pending = pendingDeckCards, !pending.isEmpty, state.redraftPicks.isEmpty, state.confirmed == nil {
             state.cards = pending
         }
         pendingDeckCards = nil

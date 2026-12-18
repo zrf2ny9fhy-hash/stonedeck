@@ -148,3 +148,18 @@ public enum MatchHistoryCodec {
         return try encoder.encode(MatchHistoryEnvelope(matches: matches))
     }
 }
+
+extension MatchRecord {
+    // 缺少游戏 ID 时，职业、胜负与回合数相同仍可能是连续两局。
+    public var timedLegacyKey: String {
+        legacyDedupeKey + "|" + String((startedAt ?? endedAt ?? date).timeIntervalSince1970.rounded(.down))
+    }
+
+    public static func uniqueGames(_ records: [MatchRecord]) -> [MatchRecord] {
+        var seen = Set<String>()
+        return records.sorted { $0.date < $1.date }.filter { record in
+            let key = record.gameID.flatMap { $0.isEmpty ? nil : $0 } ?? "legacy:" + record.timedLegacyKey
+            return seen.insert(key).inserted
+        }.sorted { $0.date > $1.date }
+    }
+}

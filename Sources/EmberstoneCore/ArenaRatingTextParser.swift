@@ -35,3 +35,23 @@ public enum ArenaRatingTextParser {
         return out
     }
 }
+
+/// 只有互斥的模式证据和连续两帧相同读数才能写入本地记录。
+public struct LobbyRatingGate {
+    public enum Mode { case arena, battlegrounds }
+    private var pending: (Mode, Int, TimeInterval)?
+    public init() {}
+
+    public mutating func observe(arena: Bool, battlegrounds: Bool, rating: Int?,
+                                 at time: TimeInterval) -> Mode? {
+        guard arena != battlegrounds, let rating, (1...99999).contains(rating) else {
+            pending = nil
+            return nil
+        }
+        let mode: Mode = arena ? .arena : .battlegrounds
+        defer { pending = (mode, rating, time) }
+        guard let previous = pending, previous.0 == mode, previous.1 == rating,
+              time > previous.2, time - previous.2 <= 4 else { return nil }
+        return mode
+    }
+}
