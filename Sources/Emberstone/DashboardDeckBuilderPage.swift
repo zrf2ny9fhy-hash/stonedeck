@@ -32,6 +32,7 @@ struct DeckBuilderPage: View {
     @State private var savedDeckID: UUID?
     @State private var feedback: ImportFeedback?
     @State private var copied = false
+    @State private var detailCardID: String?
 
     private var standardOnly: Bool { format == "标准" }
     private var wildOnly: Bool { format == "狂野" }
@@ -151,6 +152,44 @@ struct DeckBuilderPage: View {
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Palette.card))
         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Palette.cardStroke, lineWidth: 1))
+        .sheet(isPresented: Binding(
+            get: { detailCardID != nil },
+            set: { if !$0 { detailCardID = nil } }
+        )) {
+            if let id = detailCardID,
+               let content = CardTooltipContent.build(cardID: id, mode: format == "狂野" ? .wild : .standard) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Text(content.card.name)
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(Palette.gold)
+                            .lineLimit(1)
+                        Spacer()
+                        Button("关闭") { detailCardID = nil }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Palette.textSecondary)
+                            .keyboardShortcut(.cancelAction)
+                    }
+                    ScrollView(.vertical, showsIndicators: true) {
+                        CardTooltipBody(content: content, interactiveRelated: false)
+                    }
+                }
+                .padding(14)
+                .frame(width: 360, height: 620)
+                .background(Palette.bgBottom)
+            } else {
+                VStack(spacing: 12) {
+                    Text("暂时无法加载这张卡牌的详情")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Palette.textPrimary)
+                    Button("关闭") { detailCardID = nil }
+                }
+                .padding(24)
+                .frame(width: 320, height: 160)
+                .background(Palette.bgBottom)
+            }
+        }
     }
 
     private var cardBrowser: some View {
@@ -199,47 +238,73 @@ struct DeckBuilderPage: View {
         let count = deckCounts[card.id] ?? 0
         let canAdd = totalCards < 30 && count < maxCopies(card)
         let isSelected = count > 0
-        return HStack(spacing: 9) {
-            Text("\(card.cost ?? 0)")
-                .font(.system(size: 15, weight: .heavy, design: .rounded))
-                .foregroundStyle(Palette.textPrimary)
-                .frame(width: 25, height: 27)
-                .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x3B2443)))
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 5) {
-                    Text(card.name)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Palette.textPrimary)
-                        .lineLimit(1)
-                    if count > 0 {
-                        Text("已选 \(count)").font(.system(size: 8.5, weight: .semibold))
-                            .foregroundStyle(Palette.gold)
-                    }
-                }
-                Text("\(typeLabel(card.type)) · \(card.rarity.map(rarityLabel) ?? "")")
-                    .font(.system(size: 9))
-                    .foregroundStyle(Palette.textTertiary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 2)
-            Button {
-                add(card)
-            } label: {
-                Text("+")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(canAdd ? Palette.gold : Palette.textTertiary)
-                    .frame(width: 24, height: 24)
-            }
-            .buttonStyle(.plain)
-            .disabled(!canAdd)
-            .help(count >= maxCopies(card) ? "已达到该卡上限" : "加入卡牌")
-        }
-        .padding(.horizontal, 8)
-        .frame(height: 42)
-        .background(
+        return ZStack(alignment: .trailing) {
             RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .fill(isSelected ? Color(hex: 0x3B1F40) : Color(hex: 0x180D1D))
-        )
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                CardArtThumb(cardID: card.id)
+                    .frame(width: 132, height: 42)
+                    .mask(LinearGradient(
+                        stops: [
+                            .init(color: .white.opacity(0), location: 0),
+                            .init(color: .white.opacity(0.55), location: 0.30),
+                            .init(color: .white, location: 0.65),
+                        ],
+                        startPoint: .leading, endPoint: .trailing
+                    ))
+                    .opacity(isSelected ? 0.95 : 0.78)
+                    .allowsHitTesting(false)
+            }
+            HStack(spacing: 9) {
+                Text("\(card.cost ?? 0)")
+                    .font(.system(size: 15, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Palette.textPrimary)
+                    .frame(width: 25, height: 27)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x3B2443)))
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text(card.name)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(Palette.textPrimary)
+                            .lineLimit(1)
+                        if count > 0 {
+                            Text("已选 \(count)").font(.system(size: 8.5, weight: .semibold))
+                                .foregroundStyle(Palette.gold)
+                        }
+                    }
+                    Text("\(typeLabel(card.type)) · \(card.rarity.map(rarityLabel) ?? "")")
+                        .font(.system(size: 9))
+                        .foregroundStyle(Palette.textTertiary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 2)
+                Button {
+                    detailCardID = card.id
+                } label: {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Palette.textSecondary)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+                .help("查看卡牌详情")
+                Button {
+                    add(card)
+                } label: {
+                    Text("+")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(canAdd ? Palette.gold : Palette.textTertiary)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+                .disabled(!canAdd)
+                .help(count >= maxCopies(card) ? "已达到该卡上限" : "加入卡牌")
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 42)
+        }
+        .frame(height: 42)
         .overlay(
             RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .strokeBorder(isSelected ? Palette.gold.opacity(0.45) : Palette.cardStroke.opacity(0.65), lineWidth: 1)
@@ -281,31 +346,51 @@ struct DeckBuilderPage: View {
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(spacing: 4) {
                     ForEach(selectedCards) { entry in
-                        HStack(spacing: 6) {
-                            Text("\(entry.card.cost ?? 0)")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(Palette.gold)
-                                .frame(width: 18)
-                            Text(entry.card.name)
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(Palette.textPrimary)
-                                .lineLimit(1)
-                            Spacer(minLength: 2)
-                            Text("×\(entry.count)")
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(Palette.textSecondary)
-                            Button {
-                                remove(entry.card)
-                            } label: {
-                                Image(systemName: "minus.circle")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(Palette.textSecondary)
+                        ZStack(alignment: .trailing) {
+                            RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x1A0F1E))
+                            HStack(spacing: 0) {
+                                Spacer(minLength: 0)
+                                CardArtThumb(cardID: entry.card.id)
+                                    .frame(width: 78, height: 25)
+                                    .mask(LinearGradient(
+                                        colors: [.clear, .white.opacity(0.7), .white],
+                                        startPoint: .leading, endPoint: .trailing
+                                    ))
+                                    .opacity(0.62)
+                                    .allowsHitTesting(false)
                             }
-                            .buttonStyle(.plain)
+                            HStack(spacing: 6) {
+                                Text("\(entry.card.cost ?? 0)")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(Palette.gold)
+                                    .frame(width: 18)
+                                Button {
+                                    detailCardID = entry.card.id
+                                } label: {
+                                    Text(entry.card.name)
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(Palette.textPrimary)
+                                        .lineLimit(1)
+                                }
+                                .buttonStyle(.plain)
+                                .help("查看卡牌详情")
+                                Spacer(minLength: 2)
+                                Text("×\(entry.count)")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(Palette.textSecondary)
+                                Button {
+                                    remove(entry.card)
+                                } label: {
+                                    Image(systemName: "minus.circle")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(Palette.textSecondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 7)
+                            .frame(height: 25)
                         }
-                        .padding(.horizontal, 7)
                         .frame(height: 25)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x1A0F1E)))
                     }
                     if selectedCards.isEmpty {
                         Text("从左侧加入卡牌，凑齐 30 张后保存。")

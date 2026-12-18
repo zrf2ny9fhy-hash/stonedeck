@@ -277,6 +277,12 @@ enum SnapshotRenderer {
                 deckID: "arena-preview", name: "牧师卡组", heroClassRaw: "PRIEST", code: nil, cards: arenaPreviewCards
             ),
         ])
+        // Deckbuilder first screen uses the default Standard Mage pool; preload its tile art
+        // so the off-screen screenshot can verify the thumbnails rather than just missing images.
+        CardArtStore.shared.prefetchAndWait(
+            Array(CardDB.shared.collectibleCards(heroClass: .mage, standardOnly: true).prefix(28).map(\.id)),
+            timeout: 8
+        )
         render(DashboardView(model: dashModel), size: CGSize(width: 960, height: 700), name: "dashboard_main", dir: dir)
         // Firestone-style navigation: every top-level page and tab gets a reproducible preview
         // so the interaction shell can be reviewed without operating the live window.
@@ -294,7 +300,7 @@ enum SnapshotRenderer {
                 name: "dashboard_arena_\(tab.rawValue)", dir: dir
             )
         }
-        for section in [DashboardSection.battlegrounds, .history, .tools] {
+        for section in [DashboardSection.battlegrounds, .collection, .history, .tools] {
             render(
                 DashboardView(model: dashModel, initialSection: section),
                 size: CGSize(width: 960, height: 700),

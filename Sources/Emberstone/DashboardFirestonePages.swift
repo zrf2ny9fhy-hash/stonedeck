@@ -4,7 +4,7 @@ import EmberstoneCore
 // MARK: - Firestone-style app navigation
 
 enum DashboardSection: String, CaseIterable, Identifiable {
-    case constructed, arena, battlegrounds, history, tools
+    case constructed, arena, battlegrounds, collection, history, tools
     var id: String { rawValue }
 
     var title: String {
@@ -12,6 +12,7 @@ enum DashboardSection: String, CaseIterable, Identifiable {
         case .constructed: return "构筑模式"
         case .arena: return "竞技场"
         case .battlegrounds: return "酒馆战棋"
+        case .collection: return "收藏"
         case .history: return "对局记录"
         case .tools: return "工具"
         }
@@ -22,6 +23,7 @@ enum DashboardSection: String, CaseIterable, Identifiable {
         case .constructed: return "suit.spade.fill"
         case .arena: return "trophy.fill"
         case .battlegrounds: return "crown.fill"
+        case .collection: return "square.grid.2x2.fill"
         case .history: return "clock.arrow.circlepath"
         case .tools: return "gearshape.fill"
         }

@@ -88,7 +88,7 @@ struct DashboardView: View {
                     if let tab = ArenaTab(rawValue: raw) { arenaTab = tab }
                 }
             )
-        case .battlegrounds, .history, .tools:
+        case .battlegrounds, .collection, .history, .tools:
             EmptyView()
         }
     }
@@ -103,6 +103,8 @@ struct DashboardView: View {
         case .battlegrounds:
             BattlegroundsScoreCard(model: model)
                 .frame(maxWidth: 440)
+        case .collection:
+            CollectionPage()
         case .history:
             HStack(alignment: .top, spacing: 14) {
                 HistoryCard(model: model)
