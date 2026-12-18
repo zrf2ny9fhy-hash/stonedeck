@@ -13,33 +13,6 @@ import EmberstoneCore
 // `buildHandAdjustment` 的手写偏移表（相对手牌区中心，单位 vw）排对手手牌标记，按棋盘对称布局
 // 排随从入场序号。覆盖层 `ignoresMouseEvents`，不拦截炉石的拖拽与点选。
 
-// MARK: - Firestone 手牌偏移表（buildHandAdjustment 的移植）
-
-/// 单张手牌的相对偏移（相对手牌区中心，单位是手牌区宽度的 0.2 倍，即 1 = 0.2 vw）。
-struct HandSlotAdjustment {
-    let positionLeft: [Int: Double]
-    let positionTop: [Int: Double]
-}
-
-/// Firestone `buildHandAdjustment` 的 1…12 张手牌偏移表（原值是「相对中心像素数 / 5」，
-/// 这里保留原数值；渲染时再乘以手牌区宽度的 0.2）。对手手牌区大致在窗口顶部 0…22% 高度。
-enum FirestoneHandAdjustment {
-    static let table: [Int: HandSlotAdjustment] = [
-        1: HandSlotAdjustment(positionLeft: [0: -31], positionTop: [0: 29]),
-        2: HandSlotAdjustment(positionLeft: [0: -58, 1: -4], positionTop: [0: 28, 1: 29]),
-        3: HandSlotAdjustment(positionLeft: [0: -75, 1: -25, 2: 23], positionTop: [0: 28, 1: 28, 2: 28]),
-        4: HandSlotAdjustment(positionLeft: [0: -95, 1: -52, 2: -7, 3: 39], positionTop: [0: 14, 1: 24, 2: 29, 3: 25]),
-        5: HandSlotAdjustment(positionLeft: [0: -99, 1: -65, 2: -29, 3: 6, 4: 42], positionTop: [0: 15, 1: 23, 2: 30, 3: 27, 4: 21]),
-        6: HandSlotAdjustment(positionLeft: [0: -103, 1: -75, 2: -45, 3: -15, 4: 17, 5: 45], positionTop: [0: 10, 1: 21, 2: 27, 3: 31, 4: 29, 5: 23]),
-        7: HandSlotAdjustment(positionLeft: [0: -106, 1: -81, 2: -56, 3: -29, 4: -3, 5: 22, 6: 46], positionTop: [0: 11, 1: 21, 2: 28, 3: 31, 4: 30, 5: 26, 6: 19]),
-        8: HandSlotAdjustment(positionLeft: [0: -104, 1: -84, 2: -62, 3: -40, 4: -17, 5: 6, 6: 28, 7: 48], positionTop: [0: 9, 1: 19, 2: 25, 3: 29, 4: 31, 5: 30, 6: 26, 7: 19]),
-        9: HandSlotAdjustment(positionLeft: [0: -106, 1: -87, 2: -69, 3: -49, 4: -30, 5: -10, 6: 9, 7: 29, 8: 49], positionTop: [0: 3, 1: 14, 2: 23, 3: 29, 4: 31, 5: 30, 6: 28, 7: 23, 8: 15]),
-        10: HandSlotAdjustment(positionLeft: [0: -108, 1: -90, 2: -74, 3: -56, 4: -39, 5: -21, 6: -3, 7: 15, 8: 33, 9: 50], positionTop: [0: 5, 1: 14, 2: 21, 3: 26, 4: 31, 5: 32, 6: 31, 7: 29, 8: 23, 9: 16]),
-        11: HandSlotAdjustment(positionLeft: [0: -109, 1: -92, 2: -76, 3: -60, 4: -44, 5: -28, 6: -13, 7: 3, 8: 20, 9: 35, 10: 50], positionTop: [0: 7, 1: 15, 2: 22, 3: 28, 4: 32, 5: 34, 6: 34, 7: 32, 8: 28, 9: 23, 10: 19]),
-        12: HandSlotAdjustment(positionLeft: [0: -109, 1: -95, 2: -80, 3: -66, 4: -51, 5: -37, 6: -22, 7: -7, 8: 9, 9: 23, 10: 38, 11: 53], positionTop: [0: 3, 1: 11, 2: 18, 3: 25, 4: 29, 5: 32, 6: 33, 7: 33, 8: 31, 9: 28, 10: 23, 11: 18]),
-    ]
-}
-
 // MARK: - 覆盖层根视图
 
 /// 铺满整个炉石窗口的透明覆盖层：上层是对手手牌入手回合标记，下层是双方棋盘随从入场序号。
@@ -69,23 +42,24 @@ struct BoardHandOverlayView: View {
 
     private func opponentHandMarkers(_ snap: GameSnapshot, size: CGSize) -> some View {
         let slots = snap.opponentSlots.sorted { $0.position < $1.position }
-        guard let adj = FirestoneHandAdjustment.table[min(12, max(1, slots.count))] else {
-            return AnyView(EmptyView())
-        }
-        // 对手手牌区中心：窗口宽度中点，垂直约在顶部 11% 处（对手手牌卡背所在带）。
-        let centerX = size.width * 0.5
-        let centerY = size.height * 0.11
-        // Firestone `cardPositionLeft` = 0.2 * positionLeft（单位 vw，即窗口宽的 1%）。
-        // 这里直接换算成点：偏移 = 0.2 * positionLeft * width / 100。
-        let unitX = size.width * 0.2 / 100.0
-        let unitY = size.width * 0.2 / 100.0
+        guard !slots.isEmpty else { return AnyView(EmptyView()) }
+        // 对手手牌卡背：屏幕顶部扇形展开，水平约 30%–70%，卡背顶部约在 6%–8% 高度。
+        // 标记放在每个卡背上方，沿扇形水平均分。
+        let count = slots.count
+        let left = size.width * 0.30
+        let right = size.width * 0.70
+        let markerY = size.height * 0.055
+        // 扇形拱起：中间卡背最高（标记最靠上），两侧卡背渐低（标记略靠下）。
+        let center = 0.5 * Double(count - 1)
         return AnyView(
             ZStack(alignment: .topLeading) {
                 ForEach(Array(slots.enumerated()), id: \.element.id) { index, slot in
-                    let left = centerX + (adj.positionLeft[index] ?? 0) * unitX
-                    let top = centerY + (adj.positionTop[index] ?? 0) * unitY
+                    let t = count == 1 ? 0.5 : Double(index) / Double(count - 1)
+                    let x = left + (right - left) * CGFloat(t)
+                    let arc = abs(Double(index) - center) / max(1.0, center)
+                    let y = markerY + size.height * 0.02 * CGFloat(arc * arc)
                     OpponentHandTurnMarker(slot: slot, turn: snap.turn)
-                        .position(x: left, y: top)
+                        .position(x: x, y: y)
                 }
             }
         )
@@ -94,34 +68,39 @@ struct BoardHandOverlayView: View {
     // MARK: T07 棋盘随从入场顺序
 
     private func boardOrderMarkers(_ snap: GameSnapshot, size: CGSize) -> some View {
-        // 按 zonePosition 排序后，用「排序后的 index」均分位置（zonePosition 是全局递增槽位号，非 0..N 连续）。
+        // 按 zonePosition 排序后，用「排序后的 index」定位（zonePosition 是全局递增槽位号，非 0..N 连续）。
         let local = snap.localBoard.sorted { $0.zonePosition < $1.zonePosition }
         let opponent = snap.opponentBoard.sorted { $0.zonePosition < $1.zonePosition }
         guard !local.isEmpty || !opponent.isEmpty else { return AnyView(EmptyView()) }
-        // 炉石棋盘：我方随从在下半区（约 80% 高），对手在上半区（约 34% 高），两侧随从沿中线对称排列。
+        // 炉石棋盘：对手随从在上半区（中心约 40% 高），我方随从在下半区（中心约 60% 高）。
+        // 标记放在随从头顶上方（约中心上方 6% 高）。随从沿中线「居中对称」排列（奇数个中间居中、偶数个对称两侧）。
         return AnyView(
             ZStack(alignment: .topLeading) {
-                ForEach(Array(local.enumerated()), id: \.element.id) { index, m in
-                    BoardOrderMarker(order: m.playOrder)
-                        .position(x: boardX(index: index, count: local.count, width: size.width),
-                                  y: size.height * 0.80)
-                }
                 ForEach(Array(opponent.enumerated()), id: \.element.id) { index, m in
                     BoardOrderMarker(order: m.playOrder)
                         .position(x: boardX(index: index, count: opponent.count, width: size.width),
-                                  y: size.height * 0.34)
+                                  y: size.height * 0.33)
+                }
+                ForEach(Array(local.enumerated()), id: \.element.id) { index, m in
+                    BoardOrderMarker(order: m.playOrder)
+                        .position(x: boardX(index: index, count: local.count, width: size.width),
+                                  y: size.height * 0.55)
                 }
             }
         )
     }
 
-    /// 随从在场上的水平位置：按 zonePosition 均分在中央区域（左右各留约 18% 给英雄/牌库）。
+    /// 随从在场上的水平位置：居中对称排列。炉石 7 个随从位从约 33% 到 67% 宽，
+    /// N 个随从时以中心对称放置（间距随数量自适应，最多 7 个时占满）。
     private func boardX(index: Int, count: Int, width: CGFloat) -> CGFloat {
         guard count > 1 else { return width * 0.5 }
-        let left = width * 0.18
-        let right = width * 0.82
-        let step = (right - left) / CGFloat(max(1, count - 1))
-        return left + step * CGFloat(max(0, min(count - 1, index)))
+        let slotCount = min(7, max(2, count))
+        let left = width * 0.33
+        let right = width * 0.67
+        let step = (right - left) / CGFloat(slotCount - 1)
+        // 居中：N 个随从占 N 个连续槽位，整体居中于 50%。
+        let firstSlot = (slotCount - count) / 2
+        return left + step * CGFloat(firstSlot + min(count - 1, index))
     }
 }
 
