@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import EmberstoneCore
 
-private enum BuilderCostFilter: String, CaseIterable, Identifiable {
+private enum BuilderCostFilter: String, CaseIterable, Identifiable, Sendable {
     case all = "全部"
     case low = "0–2"
     case mid = "3–4"
@@ -33,15 +33,36 @@ struct DeckBuilderPage: View {
     @State private var feedback: ImportFeedback?
     @State private var copied = false
     @State private var detailCardID: String?
+    @State private var cardPool: [CardInfo] = []
+    @State private var cardPoolLoading = true
 
     private var standardOnly: Bool { format == "标准" }
     private var wildOnly: Bool { format == "狂野" }
     private var totalCards: Int { deckCounts.values.reduce(0, +) }
 
-    private var cardPool: [CardInfo] {
-        CardDB.shared.collectibleCards(
-            heroClass: heroClass, standardOnly: standardOnly, wildOnly: wildOnly, query: query
-        ).filter { costFilter.matches($0.cost ?? 0) }
+    private var poolKey: String {
+        "\(heroClass.rawValue)|\(format)|\(costFilter.rawValue)|\(query)"
+    }
+
+    /// 卡池过滤放在后台线程并只在筛选条件变化时执行；AppModel 高频发布数据时不会反复扫描 38k 张卡。
+    private func loadCardPool() async {
+        let key = poolKey
+        let hero = heroClass
+        let standard = standardOnly
+        let wild = wildOnly
+        let query = query
+        let filter = costFilter
+        cardPoolLoading = true
+        if !query.isEmpty { try? await Task.sleep(nanoseconds: 80_000_000) }
+        guard !Task.isCancelled else { return }
+        let result = await Task.detached(priority: .userInitiated) {
+            CardDB.shared.collectibleCards(
+                heroClass: hero, standardOnly: standard, wildOnly: wild, query: query
+            ).filter { filter.matches($0.cost ?? 0) }
+        }.value
+        guard !Task.isCancelled, key == poolKey else { return }
+        cardPool = result
+        cardPoolLoading = false
     }
 
     private struct SelectedCard: Identifiable {
@@ -190,6 +211,7 @@ struct DeckBuilderPage: View {
                 .background(Palette.bgBottom)
             }
         }
+        .task(id: poolKey) { await loadCardPool() }
     }
 
     private var cardBrowser: some View {
@@ -213,7 +235,7 @@ struct DeckBuilderPage: View {
                 .controlSize(.small)
             }
             HStack {
-                Text("\(cardPool.count) 张可用")
+                Text(cardPoolLoading ? "正在加载卡池…" : "\(cardPool.count) 张可用")
                     .font(.system(size: 9.5))
                     .foregroundStyle(Palette.textTertiary)
                 Spacer()

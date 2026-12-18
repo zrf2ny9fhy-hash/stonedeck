@@ -8,17 +8,32 @@ struct CollectionPage: View {
     @State private var heroClassRaw = "ALL"
     @State private var query = ""
     @State private var typeFilter = "全部类型"
+    @State private var cards: [CardInfo] = []
+    @State private var loading = true
 
-    private var cards: [CardInfo] {
+    private var filterKey: String {
+        "\(format)|\(heroClassRaw)|\(typeFilter)|\(query)"
+    }
+
+    /// 卡池过滤放到后台线程且只在筛选变化时执行，避免切页时主线程扫描 3 万多张卡造成卡顿。
+    private func loadCards() async {
+        let key = filterKey
         let hero = heroClassRaw == "ALL" ? HeroClass.neutral : (HeroClass(rawValue: heroClassRaw) ?? .neutral)
-        return CardDB.shared.collectibleCards(
-            heroClass: hero,
-            standardOnly: format == "标准",
-            wildOnly: format == "狂野",
-            query: query
-        ).filter { card in
-            typeFilter == "全部类型" || typeLabel(card.type) == typeFilter
-        }
+        let standard = format == "标准"
+        let wild = format == "狂野"
+        let text = query
+        let type = typeFilter
+        loading = true
+        if !text.isEmpty { try? await Task.sleep(nanoseconds: 80_000_000) }
+        guard !Task.isCancelled else { return }
+        let raw = await Task.detached(priority: .userInitiated) {
+            CardDB.shared.collectibleCards(
+                heroClass: hero, standardOnly: standard, wildOnly: wild, query: text
+            )
+        }.value
+        guard !Task.isCancelled, key == filterKey else { return }
+        cards = type == "全部类型" ? raw : raw.filter { typeLabel($0.type) == type }
+        loading = false
     }
 
     private var classTitle: String {
@@ -32,7 +47,7 @@ struct CollectionPage: View {
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Palette.gold)
                 Spacer()
-                Text("\(cards.count) 张")
+                Text(loading && cards.isEmpty ? "加载中…" : "\(cards.count) 张")
                     .font(.system(size: 9.5))
                     .foregroundStyle(Palette.textTertiary)
             }
@@ -83,7 +98,7 @@ struct CollectionPage: View {
                 Spacer()
             }
             if cards.isEmpty {
-                Text("没有符合筛选条件的卡牌。")
+                Text(loading ? "正在加载卡牌…" : "没有符合筛选条件的卡牌。")
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.textSecondary)
                     .padding(.vertical, 24)
@@ -98,6 +113,7 @@ struct CollectionPage: View {
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Palette.card))
         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Palette.cardStroke, lineWidth: 1))
+        .task(id: filterKey) { await loadCards() }
     }
 
     private func cardTile(_ card: CardInfo) -> some View {

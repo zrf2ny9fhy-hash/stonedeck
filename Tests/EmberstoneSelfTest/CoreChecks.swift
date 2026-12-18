@@ -2773,6 +2773,7 @@ enum CoreChecks {
         })
         expect(Set(mageStandard.map(\.id)).count == mageStandard.count)
         expect(Set(mageStandard.map { CardDB.normalizeName($0.name) }).count == mageStandard.count)
+        expect(db.collectibleCards(heroClass: .mage, standardOnly: true).map(\.id) == mageStandard.map(\.id))
         expect(db.collectibleCards(heroClass: .mage, standardOnly: true, query: "火球").contains { $0.name == "火球术" })
         expect(db.collectibleCards(heroClass: .mage, wildOnly: true).count >= mageStandard.count)
         print("CARD RELATIONS SAMPLE: TIME_020 → \(db.derivedCards(of: "TIME_020").map(\.name))")

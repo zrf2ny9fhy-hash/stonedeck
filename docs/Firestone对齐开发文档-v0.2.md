@@ -2,14 +2,14 @@
 
 > 版本：v2.0.22 · 2026-12-17（进度更新：**v2.0.22 三模式独立**：新增 `battlegroundsRating`（持久化 key 同名），`DeckSelectionWatcher` 用 `lobbyBattlegroundsMode`（顶部/右栏「酒馆战棋/战棋/Battlegrounds」）识别，在竞技场页面才写 `arenaRating`，在酒馆战棋页面写 `battlegroundsRating`；主控制台新增独立 `BattlegroundsScoreCard`「酒馆战棋」卡片（CardShell）显示「酒馆战棋分数 996」，与 `ArenaRunsCard` 的「竞技场等级」、记牌器中的标准/狂野段位/实时星数分开。**v2.0.22 段位来源优先级**：`RankMedalWatcher` 实测会在金棕棋盘背景把铂金5的底部徽章判成 bronze 0.70（hue 38.42/sat .57/val .53），从而覆盖 `DeckSelectionWatcher` 刚从选牌页读到的 platinum5+星数。新规则：某天梯 `rankStarsByLadder` 有值时（已有联赛+tier+星数的完整截图结果）不再用对局内低置信颜色分类覆盖，等选牌页重新校准。**v2.0.22 竞技场等级来源**：`DeckSelectionWatcher` 的中心 OCR 高度从 0.58H 扩到 0.70H（此前「你的等级」被识别但下方的 996 被裁掉，join 行可能抓到下一个数字）；且只有 `lobbyArenaMode`（顶部「地下竞技场」/右侧通票等）为真时才 `applyScreenDetectedArenaRating`，酒馆战棋的「你的等级」不再写入竞技场字段，而是写入独立的 `battlegroundsRating`。旧版残留的 0 值在启动时清除。**v2.0.22 竞技场牌表 30 张**：弃牌完成后 `Finished Editing Deck` 的 30 张 deck code 已存入 `arenaDecks`；但事后 `Arena.log` 的 `OnChoicesAndContents` 仍会给出 28 张错误列表（与 final code 对比：少 DEEP_019/BE_561/BE_572/TIME_034，多 END_020/TIME_715），下一轮 apply 会把它盖回 28。现在 `applyArenaDraftSnapshot` 在 active/redrafting（无 pending picks）时优先用 `arenaDecks[deckID]` 的 30 张完整记录作为权威，并在 30 张时同步 `lastArenaDeck`；重启新日志也保持 30。**v2.0.22 天梯选牌页段位识别**：`DeckSelectionWatcher` 对中部 OCR 的段位数字做 1…10 候选，配合 `RankStarRecognizer` 亮星 + `RankMedalRecognizer.leagueForLobby` 徽章颜色得到联赛；不再要求「当前段位级数 == 屏幕数字」，所以能从你提供的 848×1222 截图中识别出 铂金5 的 1 颗亮星并写回标准/狂野各自段位簿。**v2.0.22 排位星数与竞技场等级**：客户端段位徽记改用无星版 `rank_emblems_starless`，不再显示资源图烘死的三颗星；`RankStarRecognizer` 在 848×1222 的天梯选牌页段位数字上方按亮金色连通域读取 0–3 颗星，标准/狂野各自保存并由 `DeckSelectionWatcher` 的 2x 屏幕 OCR 更新；记牌器在我方段位徽章旁显示 `1★` 实时星数。`ArenaRatingTextParser` 读取竞技场「你的等级 996」，`ArenaRunsCard`「竞技场战绩」标题后（v2.0.22）显示 `竞技场等级 996`，记牌器不显示。手动段位菜单去掉 macOS 二级子菜单，改为一级 `Section` 直接列 1–10 级，避免鼠标移过去前子菜单消失。**v2.0.22 竞技场重选与变形身份修复**：借鉴 Firestone 的实时 currentDeck 权威源，Arena.log 记录重选 5 张、暂态 35 张，弃牌期间禁止编辑器 OCR 覆盖，`Finished Editing Deck` 的最终 30 张立即接管；修复 CHANGE_ENTITY 后 TAG_CHANGE 括号旧 cardId 把新卡身份覆盖回去导致牌库补全失败（未知卡牌不消失）；**v2.0.11 竞技场胜场底图去 0**：`arena_wins_wings.png` 里原本烘死的 0 已清理并补成金色盾牌底纹，胜场数字只由 `ArenaOutlinedNumber` 动态绘制；**v2.0.10 标准/狂野实时段位移位放大**：记牌器的标准/狂野段位徽章从顶端标题栏移到「来自炉石」后，与竞技场实时成绩同一位置；段位徽章 22pt→28pt；**v2.0.9 客户端竞技场战绩图标统一**：控制台 `英雄（胜-负）` 后改为与记牌器相同的 `ArenaCompactScoreBadge`（翅膀胜场数字 + 3 个失败方格、黑边白心）；**v2.0.8 竞技场实时成绩**：新开轮次无已完成记录时显示 0-0，不再回退上一轮已结束的 5-3；实时翅膀成绩移到记牌器我方标题「来自炉石」之后并留间距；胜场数字改为炉石同款黑色描边、白色字心；**v2.0.7 竞技场显示范围**：实时胜场/失败翅膀徽记只保留在记牌器实时区域，控制台移除顶部胜场面板，改为每条「英雄（胜-负）」后只显示该轮胜场徽记；**v2.0.6 段位标识对齐炉石**：新增 51 张炉石段位真实徽记（青铜→钻石各 10 阶 + 传说，用户提供 BoostRoyal 图示）；标准/狂野/经典/幻变各自独立段位簿（`RankedLadder` + `rankPositionsByLadderV1`）；屏幕识别按当前对局模式写入；记录胜率新增标准/狂野「记录模式」切换（`rankClassStats(in:)`/`rankClassDeckStats`/`assignUnrankedRecords` 只统计当前天梯，记录卡下钻的卡组详情用 `ladderScope` 沿用同一口径）；`captureGameRankIfNeeded` 在天梯开局按 `snap.mode` 自动切到标准/狂野；记牌器段位徽章放大到 22pt（v2.0.10 起 28pt 并移到「来自炉石」后）；竞技场按参考游戏画面新增金色翅膀胜场徽记 + 3 个失败方格（v2.0.7 移除控制台顶部面板、v2.0.8 记牌器实时版移到「来自炉石」后、v2.0.9 控制台每条战绩后也用同一紧凑徽记）；**v2.0.5 段位数字 OCR 修复**：原始形状 IoU + 膨胀 IoU 混合模板匹配（修复铂金 7 被识别为 2/9）、置信度阈值 0.60/边距 0.03、真实 7 字形回归测试；**v2.0.4 洗入牌库追踪**：非初始实体进入牌库的事件按来源聚合（`DISPLAYED_CREATOR/CREATOR`、张数、未知/已揭示）；宇宙具象及类似卡牌在记牌器「牌库中」显示未知洗入牌，全局效果面板新增「牌库洗入」节，双方均记录；**v2.0.3 职业徽记图标**：ClassBadge 不再显示「战 / 萨 / 恶」单字，改为炉石官方 12 个职业徽记（含中立），控制台 / 记牌器 / 卡组详情 / 段位职业筛选等所有 ClassBadge 处统一使用并加入悬停职业名与无障碍标签；**v2.0.2 卡牌详情统一单点显示（悬停预览 / 点击固定）；v2.0.1 修复详情页点击/悬停卡牌；v2.0.0 原 v1.20.0 重命名发布（竞技场单轮详情、对局回放独立窗口）；v1.19.0 精确段位屏幕识别（铂金 9）；v1.18.0 记牌器按局记录当前段位；v1.17.0 卡组详情独立窗口；v1.16.0 记录胜率卡片重做；v1.15.0 D3 卡组版本合并；v1.14.0 D2 手动段位；v1.13.0 A13 对手牌表导入**；并入《学习我的打法》v0.4；文件名沿用 v0.2 以保持已有链接；本轮补充 §0.0.1 未实现清单的**分组速览**与**本地优先的下一步建议**）
 > 本版并入：《stonedeck「学习我的打法」开发文档（v0.4，经审阅修订）》全文，见篇末「附篇：打法学习 / D5–D6」。附篇保留原 §0–§14 编号，文内 § 引用均指附篇。
-> 适用基线：stonedeck **v2.0.27**（2026-12-18 自测 **73 组 / 4605 条断言通过**）
+> 适用基线：stonedeck **v2.0.28**（2026-12-18 自测 **73 组 / 4606 条断言通过**）
 > 代码范围：`Sources/EmberstoneCore`（解析与快照）+ `Sources/Emberstone`（App/UI）+ `Tests/EmberstoneSelfTest` + `scripts/` + `docs/`
 > 版本状态：按用户要求，**v2.0.27 后暂停发版/自动迭代**；以下未完成项保留 backlog，后续恢复时继续。
 > 定位：面向 Firestone 功能对齐的可执行开发文档；已实现项在 §0.0、§0.3、§1.2 和各节标题中标注，未标注的 P1 及之后项目默认尚未实现。
 
 ## 0. v0.1 审阅结论
 
-### 0.0 当前对齐到哪里（v2.0.27，2026-12-18）
+### 0.0 当前对齐到哪里（v2.0.28，2026-12-18）
 
 **一句话结论**：目前对齐到 **Firestone 的 Constructed（标准/狂野/乱斗等）局内记牌器基础盘**，**P0 与 P0.1 已收尾**，P1 的核心项 **A9、F1 绝对时间、F2、F3、A8、A10（本地）** 均已落地；P1.5 中 **A13 对手牌表手动导入、D1 打法画像 MVP、D2 段位分段统计（手动 + 屏幕识别精确段位）、D3 卡组版本合并** 已完成；C 组中 **C19 竞技场轮次/套牌详情/选牌跟随（本地）** 与 **C21 逐回合回放 MVP（含独立回放窗口）** 已部分落地，**A14 动态「上一张…牌」关联** 覆盖 11 张确定性引用子集。**尚未开始**：**B 组社区数据后端**（B13–B19 全部）、**D4 对局导出/导入**、**D5 打法学习 L0–L4** 与附篇服务器化、**C18 酒馆战棋**、**C20 决斗/佣兵**、**C22 成就/收藏**、**C23 应用内套牌构建器**、**C24 Twitch/Discord/贴屏**，以及 C25 的通知/隐藏身份等大部分一般功能。未实现项的完整清单见下方 §0.0.1。
 
@@ -62,6 +62,7 @@
 | M4.19 | v1.20.0 · 2026-12-17 | **对局回放独立窗口**：新增 `ReplayDetailWindowManager`（`NSWindow` + `.fullSizeContentView` 隐藏标题栏，标准关闭/最小化/缩放按钮，可拖动可缩放，`replayDetailFrameRect` 记忆位置）；`ReplayViewerView` 去掉固定 860×640 与「关闭」按钮，改为铺满 + padding 18/30/14；`ReplaySessionsCard` 与竞技场单轮详情的「回放」按钮统一调用窗口管理器 | 回放详情外框与卡组详情一致 |
 | M4.19.1 | v2.0.0 · 2026-12-17 | **版本重命名发布**：原 v1.20.0 整体重命名为 v2.0.0 并重新打包上传（功能不变）；删除旧 v1.20.0 Release/tag，README / 开发文档 / 版本号同步 | 版本语义升级 |
 | M4.20 | v2.0.1 · 2026-12-17 | **卡组 / 竞技场详情点击或悬停卡牌查看详情**：根因 ① `TrackerRowView` 自身 `.onTapGesture` 吞掉了外层 `Button` 点击，导致所有详情页点卡牌无反应 → 去掉 Button 包装，改用 `onRowTap` 设置 `selectedCardID`；② 竞技场单轮详情的 `arenaSidePanel` 没有消费 `selectedCardID` → 右侧栏在选中卡牌时切换为标题 + `CardTooltipBody` 卡图/完整卡牌详情，带「返回对阵」按钮；③ 开启 `enableHover: true`，鼠标停在卡牌行上弹出卡牌详情浮窗；新增离屏截图 `deck_detail_arena_card.png` | 用户反馈「详情页点击卡牌并不能看到卡组详情」「鼠标移到卡牌上或者点击都不能看到详情」 |
+| M4.21.32 | v2.0.28 · 2026-12-18 | **修复界面切换卡顿**：`CardDB.collectibleCards` 去重改 Set 并加有界缓存；`DeckBuilderPage`/`CollectionPage` 卡池改为 `@State` + `.task(id:)` + `Task.detached` 后台过滤，搜索去抖 80ms，避免每次 body/模型更新同步扫 38k 卡；新增缓存一致性断言（73/4606） | 用户：先修复界面切换卡顿，解决后先交付，先不自动迭代 |
 | M4.21.31 | v2.0.27 · 2026-12-18 | **组牌卡图 + 卡牌详情 + 收藏前端（版本停在此）**：DeckBuilder 卡池/已选牌表接 `CardArtThumb`（SnapshotRenderer 预取默认法师前28张用于截图验证），ⓘ/已选卡名打开 `CardTooltipBody` sheet；左侧 rail 增「收藏」，新增 `DashboardCollectionPage.swift`（CardDB 搜索/标准狂野/职业/类型与拥有状态待接入提示）；文档第六轮；**用户要求 v2.0.27 后暂停发版**。自测 73/4605 | 用户：组牌器所有卡牌配图、可查看卡牌详情，完成2.0.27，版本先停止并上传汇报 |
 | M4.21.30 | v2.0.26 · 2026-12-18 | **Firestone 左 rail + 竞技场筛选**：`DashboardSideRail` 替换 top-level tab；`DashboardView` 改为 HStack rail+内容；`ArenaRunsCard` 加时间/职业筛选；`ArenaStatsOverviewCard`、`ArenaHighWinsCard` 加时间筛选；`ArenaRunPeriod` 共享。UI/UX 清单第五轮。自测 73/4605 | 用户：继续按 Firestone 做全 UI/UX；后端暂无的先做前端 |
 | M4.21.29 | v2.0.25 · 2026-12-18 | **统计 + 数据未接入前端**：新增 `DashboardConstructedStatsPage.swift`（总场次/胜率/先手/后手/胜负/平均回合/平均时长 + 我方/对手职业分布 + 模式/最近30天筛选），接入 Constructed 统计 tab；新增 `DashboardArenaPendingPages.swift`：`ArenaClassTierPage`（职业表+时间筛选，值—）与 `ArenaCardStatsPage`（搜索/职业/费用/时间筛选+表头+空态）。按用户要求后端暂不可做部分先完成前端。文档第四轮；自测 73/4605 | 用户：后端暂时无法做的部分先完成相关前端，之后再补齐 |
@@ -117,7 +118,7 @@
 | 社区 meta / 换牌 / 卡牌统计（B 组） | ❌ | — | B13–B19 全部、F5 赛季/段位 API、opt-in 上传后端与隐私链路 |
 | 酒馆战棋 / 决斗 / 佣兵 / 乱斗 | ❌ | 模式识别；乱斗/战棋只识别 `GameType`，无专用解析 | C18（C18.0–C18.4 全部）、C20、B18 |
 
-#### 0.0.1 尚未实现的功能清单（截至 v2.0.27，按优先级）
+#### 0.0.1 尚未实现的功能清单（截至 v2.0.28，按优先级）
 
 > 口径：这里只列**尚未实现**或**只做了本地 MVP/部分子集**的功能；已实现细节见各章节与 §0.3。规模 S/M/L/XL 为相对工作量。
 
@@ -1158,7 +1159,7 @@ Firestone 的战棋能力远不止“解析英雄/对手”，应拆开；**战�
 
 > 并入说明（2026-12-17）：本附篇全文并入主文档，保留原《学习我的打法》专篇的独立编号（§0–§14）；本篇内的 `§N` 均指本附篇，不是上半篇的同名节。原文写于 v1.10.0 之后已落地 v1.11.0 A8 关键牌在线更新（手动）、v1.11.1 F1 事件级 `at`、v1.12.0 C21 逐回合回放 MVP。§3.2 的「无逐动作时间戳」因此部分收窄为「已有事件级 at；仍无动作目标、攻击/技能与决策时局面特征」，L0 仍需先补这些数据。
 >
-> **截至 v2.0.27 进度**：附篇各层**均未开工**——L0 动作流（P-A）、L1 画像二期、L2 习惯检索、L3 候选打分 MLP、L4 LLM 教练、S2 本机训练闭环、S3 服务器化、P-H/P-I 全部未开始；已存在可复用的只有 L1 的画像 MVP（D1，v1.9.0）、F1 事件级时间戳与 F3 选择记录。v1.18–v2.0 的功能（段位记录/屏幕识别、记录胜率卡片、竞技场单轮详情、对局回放独立窗口、卡牌详情统一）与本篇无关。
+> **截至 v2.0.28 进度**：附篇各层**均未开工**——L0 动作流（P-A）、L1 画像二期、L2 习惯检索、L3 候选打分 MLP、L4 LLM 教练、S2 本机训练闭环、S3 服务器化、P-H/P-I 全部未开始；已存在可复用的只有 L1 的画像 MVP（D1，v1.9.0）、F1 事件级时间戳与 F3 选择记录。v1.18–v2.0 的功能（段位记录/屏幕识别、记录胜率卡片、竞技场单轮详情、对局回放独立窗口、卡牌详情统一）与本篇无关。
 
 ## 0. 结论先说
 
@@ -2320,6 +2321,14 @@ Power.log ──► PowerLogParser ──► GameLogState（+ ActionEvent 追加
 - [x] 里程碑文档 + 本附篇第六轮。**用户要求版本停在 v2.0.27：本轮之后暂停发版，保持 backlog。**
 - [ ] 尚未做：收藏拥有数量/金卡异画/合成建议数据、组牌拖拽与卡牌大图、之前列出的其余模块。
 
+### 第七轮（v2.0.28）已落地 · 界面切换卡顿修复
+
+- [x] **CardDB 卡池查询去 O(n²)**：`collectibleCards` 的同名去重从逐项 `contains` 改为 `Set`，并加入有界查询缓存（48 条，`replace/reload` 清空）。
+- [x] **集团后台加载**：`DeckBuilderPage` 卡池不再在 body 里同步扫 38k 张卡；`@State cardPool` + `.task(id: poolKey)` + `Task.detached` 计算，搜索 80ms 防抖；模型高频发布不会再重复计算。`CollectionPage` 同样改为 `.task(id: filterKey)` 后台加载。
+- [x] **切页/输入不再卡**：筛选变化时立即保留旧列表、后台完成后替换；首次加载显示“正在加载卡池”。`AppModel` 更新不会触发卡池重算。
+- [x] 缓存命中正确性测试 +1（73组/4606）。
+- [ ] 尚未做：按 tab 保活各页草稿、日期分组/排序筛选等既有 backlog。
+
 ### 接下来（按顺序）
 
 1. [ ] **UX-S1 二级筛选条**：把“格式 / 职业 / 排序 / 时间”做成 Firestone 的短控件条，驱动 My Decks / Meta / Runs；记录筛选状态、空态计数。
@@ -2337,7 +2346,7 @@ Power.log ──► PowerLogParser ──► GameLogState（+ ActionEvent 追加
 
 ## UX.2 每轮验收与回归
 
-- 新增/改 tab：`swift build --disable-sandbox`；`swift build --product EmberstoneSelfTest --disable-sandbox`；`script -q /dev/null .build/debug/EmberstoneSelfTest` 必须 73 组 / 4605 条断言通过（旧功能不回归）。
+- 新增/改 tab：`swift build --disable-sandbox`；`swift build --product EmberstoneSelfTest --disable-sandbox`；`script -q /dev/null .build/debug/EmberstoneSelfTest` 必须 73 组 / 4606 条断言通过（旧功能不回归）。
 - `--snapshot <dir>` 必须生成所有 `dashboard_constructed_*` / `dashboard_arena_*` / `dashboard_battlegrounds|history|tools` 预览；检查无裁切、无重叠、空态文案短。
 - 每次发布写：版本、实现条目、尚未做好（对应上面 checkbox）、测试数、zip SHA-256。
 - 任何数据驱动 UI 必须能回答“数据从哪里来”；没有数据则 `[!]` 空态，不展示编造数字。

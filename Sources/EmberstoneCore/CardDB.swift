@@ -246,6 +246,7 @@ public final class CardDB: @unchecked Sendable {
         let standardSets: Set<String>
         let wildSets: Set<String>
         let arenaSets: Set<String>
+        var poolCache: [String: [CardInfo]] = [:]
     }
 
     private let lock = NSLock()
@@ -416,7 +417,10 @@ public final class CardDB: @unchecked Sendable {
     /// 用另一份数据库整体替换当前内容；持有 `CardDB.shared` 的所有调用方立即看到新数据。
     public func replace(with other: CardDB) {
         let incoming = other.lock.withLock { other.storage }
-        lock.withLock { storage = incoming }
+        lock.withLock {
+            storage = incoming
+            storage.poolCache.removeAll()
+        }
     }
 
     /// 重新读取覆盖目录（`cards_zhCN.json` 不存在或损坏时回到随包内置库），并重新合并 `card_relations.json`。
@@ -453,7 +457,9 @@ public final class CardDB: @unchecked Sendable {
             let cards = Array(storage.byID.values)
             let sets = standardOnly ? storage.standardSets : storage.wildSets
             let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            return cards.filter { card in
+            let cacheKey = "\(heroClass.rawValue)|\(standardOnly)|\(wildOnly)|\(needle)"
+            if let cached = storage.poolCache[cacheKey] { return cached }
+            let filtered = cards.filter { card in
                 guard card.collectible == true else { return false }
                 let type = (card.type ?? "").uppercased()
                 guard ["MINION", "SPELL", "WEAPON", "LOCATION"].contains(type) else { return false }
@@ -467,19 +473,23 @@ public final class CardDB: @unchecked Sendable {
                    !card.name.localizedCaseInsensitiveContains(needle),
                    !card.plainText.localizedCaseInsensitiveContains(needle) { return false }
                 return true
-            }
-            .sorted {
+            }.sorted {
                 let ac = $0.cost ?? 99
                 let bc = $1.cost ?? 99
                 if ac != bc { return ac < bc }
                 return $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
-            .reduce(into: [CardInfo]()) { result, card in
-                // 同名复刻（如 CORE 与扩展各一份）在组牌器只展示一次，避免同一张卡
-                // 被当成两种卡分别加到 4 张；实际卡牌身份仍用选中的那一份。
-                guard !result.contains(where: { CardDB.normalizeName($0.name) == CardDB.normalizeName(card.name) }) else { return }
-                result.append(card)
+            // 同名复刻（如 CORE 与扩展各一份）在组牌器只展示一次，避免同一张卡
+            // 被当成两种卡分别加到 4 张；实际卡牌身份仍用选中的那一份。
+            // 用 Set 做 O(n) 去重（之前逐项 contains 在每次切页都会 O(n²) 卡主线程）。
+            var seen = Set<String>()
+            seen.reserveCapacity(filtered.count)
+            let result = filtered.filter {
+                seen.insert(CardDB.normalizeName($0.name)).inserted
             }
+            if storage.poolCache.count >= 48 { storage.poolCache.removeAll(keepingCapacity: true) }
+            storage.poolCache[cacheKey] = result
+            return result
         }
     }
 
