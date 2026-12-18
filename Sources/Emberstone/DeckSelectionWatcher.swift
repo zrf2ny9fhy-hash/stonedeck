@@ -103,7 +103,7 @@ final class DeckSelectionWatcher {
             try VNImageRequestHandler(cgImage: topCropped, options: [:]).perform([topRequest])
             let topLines = (topRequest.results ?? []).compactMap { $0.topCandidates(1).first?.string }
             let normalizedRight = lines.map { DeckSelectionMatch.normalize($0).lowercased() }
-            let normalizedTop = topLines.map { DeckSelectionMatch.normalize($0).lowercased() }
+            var normalizedTop = topLines.map { DeckSelectionMatch.normalize($0).lowercased() }
             var lobbyArenaMode = normalizedTop.contains(where: { $0.contains("竞技场") || $0.contains("arena") })
                 || normalizedRight.contains(where: { $0.contains("通票") || $0.contains("最佳奖励") || $0.contains("查看套牌") })
                 || normalizedTop.contains(where: { $0.contains("draft") || $0.contains("选牌") || $0.contains("新卡牌") })
@@ -113,6 +113,12 @@ final class DeckSelectionWatcher {
                 $0.contains("酒馆战棋") || $0.contains("战棋") || $0.contains("battleground")
             })
             let lobbyHasStart = normalizedRight.contains(where: { $0.contains("开始") })
+            if lobbyHasStart, !lobbyArenaMode, !lobbyBattlegroundsMode,
+               !RankedLadder.allCases.contains(where: { ladder in normalizedTop.contains { $0.contains(ladder.title) } }),
+               let title = image.cropping(to: CGRect(x: W * 0.30, y: H * 0.03, width: W * 0.15, height: H * 0.06)),
+               (try? VNImageRequestHandler(cgImage: title, options: [:]).perform([topRequest])) != nil {
+                normalizedTop += (topRequest.results ?? []).compactMap { $0.topCandidates(1).first?.string }.map { DeckSelectionMatch.normalize($0) }
+            }
             var page = LobbyPage.resolve(titles: normalizedTop, arena: lobbyArenaMode, battlegrounds: lobbyBattlegroundsMode)
             var ratingObserved = false
             // 中部 OCR：竞技场「你的等级 996」以及天梯选牌页的段位数字（星数锚点）。
@@ -179,7 +185,13 @@ final class DeckSelectionWatcher {
                 // 用较窄的 OCR 裁剪区单独读数字，避开中间大量文字导致 Vision 漏掉单个数字。
                 // 0.70H 的中央大裁剪用于读竞技场等级，太大会让段位数字 OCR 漏识别。
                 let rankRect = CGRect(x: W * 0.35, y: H * 0.02, width: W * 0.50, height: H * 0.48)
-                if let rankImage = image.cropping(to: rankRect) {
+                if let badge = RankMedalRecognizer.recognizeLobby(image: image),
+                   badge.digitConfidence >= 0.60, badge.leagueConfidence >= 0.60, let stars = badge.stars {
+                    model.submitScreenRankObservation(
+                        ladder: lobbyLadder, position: RankPosition(league: badge.league, tier: badge.number),
+                        stars: stars, source: .lobby, confidence: min(badge.digitConfidence, badge.leagueConfidence)
+                    )
+                } else if let rankImage = image.cropping(to: rankRect) {
                     let rankRequest = VNRecognizeTextRequest()
                     rankRequest.recognitionLevel = .accurate
                     rankRequest.usesLanguageCorrection = true

@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import CoreText
+import ImageIO
 
 /// 一次屏幕段位识别的结果。
 public struct RankMedalGuess: Equatable, Sendable {
@@ -31,6 +32,7 @@ public enum RankMedalRecognizer {
         public let number: Int
         public let digitConfidence: Double
         public let leagueConfidence: Double
+        public let stars: Int?
     }
 
     private struct Comp: Equatable {
@@ -42,6 +44,11 @@ public enum RankMedalRecognizer {
     }
 
     // MARK: - Public
+
+    public static func recognizeLobby(image: CGImage) -> Result? {
+        guard let (buf, w, h) = RankStarRecognizer.rgba(from: image) else { return nil }
+        return recognize(rgba: buf, width: w, height: h, lobby: true)
+    }
 
     public static func recognize(image: CGImage) -> RankMedalGuess? {
         let w = image.width, h = image.height
@@ -113,14 +120,14 @@ public enum RankMedalRecognizer {
     }
 
     /// 输入 RGBA8（第一行是图片顶部），返回识别到的段位。
-    public static func recognize(rgba: [UInt8], width: Int, height: Int) -> Result? {
+    public static func recognize(rgba: [UInt8], width: Int, height: Int, lobby: Bool = false) -> Result? {
         guard width > 120, height > 120, rgba.count >= width * height * 4 else { return nil }
         let W = width, H = height
         // 1) 搜索区域：左下角（对局中的段位徽章固定在英雄头像右下角）
-        let rx0 = max(0, Int(Double(W) * 0.004))
-        let rx1 = min(W - 1, Int(Double(W) * 0.075))
-        let ry0 = max(0, Int(Double(H) * 0.82))
-        let ry1 = min(H - 1, Int(Double(H) * 0.95))
+        let rx0 = max(0, Int(Double(W) * (lobby ? 0.60 : 0.004)))
+        let rx1 = min(W - 1, Int(Double(W) * (lobby ? 0.78 : 0.075)))
+        let ry0 = max(0, Int(Double(H) * (lobby ? 0.18 : 0.82)))
+        let ry1 = min(H - 1, Int(Double(H) * (lobby ? 0.30 : 0.95)))
         guard rx1 > rx0 + 4, ry1 > ry0 + 4 else { return nil }
         let rw = rx1 - rx0 + 1, rh = ry1 - ry0 + 1
 
@@ -130,7 +137,7 @@ public enum RankMedalRecognizer {
                 let i = ((ry0 + y) * W + (rx0 + x)) * 4
                 let r = Int(rgba[i]), g = Int(rgba[i + 1]), b = Int(rgba[i + 2])
                 let lum = (r * 299 + g * 587 + b * 114) / 1000
-                if lum >= 212 && min(r, g, b) >= 175 {
+                if lum >= (lobby ? 226 : 180) && min(r, g, b) >= (lobby ? 215 : 163) {
                     white[y * rw + x] = true
                 }
             }
@@ -167,8 +174,8 @@ public enum RankMedalRecognizer {
         guard !comps.isEmpty else { return nil }
 
         // 3) 过滤出数字字形（字高约为窗口高度的 1.2%–2.8%）
-        let minH = Double(H) * 0.0115
-        let maxH = Double(H) * 0.0300
+        let minH = Double(H) * (lobby ? 0.019 : 0.0115)
+        let maxH = Double(H) * (lobby ? 0.034 : 0.0300)
         var glyphComps: [Comp] = []
         for c in comps {
             let bw = c.maxX - c.minX + 1, bh = c.maxY - c.minY + 1
@@ -190,8 +197,9 @@ public enum RankMedalRecognizer {
             var bbox: Comp
         }
         var candidates: [Candidate] = []
-        for c in glyphComps {
-            if let r = classifyComponent(c, white: white, rw: rw) {
+        for c in glyphComps.prefix(12) {
+            if let r = matchArtwork(c, rgba: rgba, width: W, height: H, x: rx0, y: ry0)
+                ?? classifyComponent(c, white: white, rw: rw) {
                 if r.digit >= 1 && r.digit <= 9 {
                     candidates.append(Candidate(comps: [c], number: r.digit, score: r.score, margin: r.margin, bbox: c))
                 }
@@ -278,13 +286,83 @@ public enum RankMedalRecognizer {
         let hue = median(hues), sat = median(sats), val = median(vals)
         let (league, leagueConf) = classifyLeague(hue: hue, sat: sat, val: val)
         guard league != .legend else { return nil }
-        return Result(league: league, number: best.number, digitConfidence: best.score, leagueConfidence: leagueConf)
+        var stars: Int?
+        if lobby {
+            let box = CGRect(x: Double(rx0 + best.bbox.minX) / Double(W),
+                             y: 1 - Double(ry0 + best.bbox.maxY + 1) / Double(H),
+                             width: Double(best.bbox.maxX - best.bbox.minX + 1) / Double(W),
+                             height: Double(lh) / Double(H))
+            stars = RankStarRecognizer.countFilledStars(rgba: rgba, width: W, height: H, digitBox: box)
+        }
+        return Result(league: league, number: best.number, digitConfidence: best.score, leagueConfidence: leagueConf, stars: stars)
     }
 
     /// 调试用：把识别过程的中间量拼成可读字符串（--rank-probe 使用）。
     public static func describe(rgba: [UInt8], width: Int, height: Int) -> String {
         guard let r = recognize(rgba: rgba, width: width, height: height) else { return "未识别到段位徽章" }
         return "\(r.league.rawValue):\(r.number) digitConf=\(String(format: "%.3f", r.digitConfidence)) leagueConf=\(String(format: "%.2f", r.leagueConfidence))"
+    }
+
+    // 从内置无星徽章提取带描边的数字。保留灰度以区分字体相近的 2、3、8、9。
+    private static let artwork: [[Double]] = (1...9).compactMap { tier in
+        guard let url = RankEmblemArtwork.starlessURL(for: RankPosition(league: .platinum, tier: tier)),
+              let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        var pixels = [UInt8](repeating: 0, count: 96 * 96)
+        return pixels.withUnsafeMutableBytes { raw -> [Double]? in
+            guard let ctx = CGContext(data: raw.baseAddress, width: 96, height: 96, bitsPerComponent: 8,
+                                      bytesPerRow: 96, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0) else { return nil }
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: 96, height: 96))
+            var samples = [Double]()
+            for y in 62...79 {
+                for x in 38...52 { samples.append(Double(raw[y * 96 + x])) }
+            }
+            return standardized(samples)
+        }
+    }
+
+    private static func standardized(_ samples: [Double]) -> [Double]? {
+        let mean = samples.reduce(0, +) / Double(samples.count)
+        let centered = samples.map { $0 - mean }
+        let norm = sqrt(centered.reduce(0) { $0 + $1 * $1 })
+        guard norm > 1 else { return nil }
+        return centered.map { $0 / norm }
+    }
+
+    private static func matchArtwork(_ c: Comp, rgba: [UInt8], width: Int, height: Int, x: Int, y: Int) -> DigitScore? {
+        guard artwork.count == 9 else { return nil }
+        let cx = Double(x) + Double(c.minX + c.maxX) / 2
+        let cy = Double(y) + Double(c.minY + c.maxY) / 2
+        let h = Double(c.maxY - c.minY + 1)
+        guard cx > h, cx < Double(width) - h, cy > h, cy < Double(height) - h else { return nil }
+        var scores = [Double](repeating: 0, count: 9)
+        for ref in [13.0, 14.0, 15.0] {
+            let scale = h / ref
+            for dx in -1...1 {
+                for dy in -1...1 {
+                    var samples = [Double]()
+                    for j in -9...8 {
+                        let row = Int((cy + (Double(j + dy) + 0.5) * scale).rounded())
+                        for i in -7...7 {
+                            let col = Int((cx + Double(i + dx) * scale).rounded())
+                            let k = (row * width + col) * 4
+                            samples.append(Double(rgba[k + 1]))
+                        }
+                    }
+                    guard let patch = standardized(samples) else { continue }
+                    for d in scores.indices {
+                        var score = 0.0
+                        let template = artwork[d]
+                        for i in patch.indices { score += patch[i] * template[i] }
+                        scores[d] = max(scores[d], score)
+                    }
+                }
+            }
+        }
+        let order = scores.indices.sorted { scores[$0] > scores[$1] }
+        let top = order[0], gap = scores[top] - scores[order[1]]
+        guard scores[top] >= 0.68, gap >= 0.075 else { return nil }
+        return DigitScore(digit: top + 1, score: scores[top], margin: gap)
     }
 
     // MARK: - Digit classification

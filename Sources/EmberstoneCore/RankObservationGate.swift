@@ -52,6 +52,8 @@ public struct RankObservationGate: Sendable {
 public enum LobbyPage: Equatable, Sendable {
     case unknown, conflict, arena, battlegrounds, ranked(RankedLadder)
     public static func resolve(titles: [String], arena: Bool, battlegrounds: Bool) -> LobbyPage {
+        // Vision 在金色标题背景下会把“标准对战”读为“标淮对战”。仅对完整标题纠错。
+        let titles = titles.map { $0 == "标淮对战" ? "标准对战" : $0 }
         let ladders = RankedLadder.allCases.filter { ladder in titles.contains { $0.contains(ladder.title) } }
         let count = ladders.count + (arena ? 1 : 0) + (battlegrounds ? 1 : 0)
         if count > 1 { return .conflict }

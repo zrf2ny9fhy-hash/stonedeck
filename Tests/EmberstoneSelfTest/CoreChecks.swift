@@ -340,6 +340,28 @@ enum CoreChecks {
         expect(ArenaRatingTextParser.extract(from: ["等级 966/1000"]) == nil)
         expect(ArenaRatingTextParser.extract(from: ["等级 12 34"]) == nil)
         expect(ArenaRatingTextParser.extract(from: ["评分：６，１２３"]) == 6123)
+        // 用随包无星徽章合成缩放后的窗口，验证整条检测路径。
+        for tier in 1...9 {
+            let position = RankPosition(league: .platinum, tier: tier)
+            guard let url = RankEmblemArtwork.starlessURL(for: position),
+                  let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let badge = CGImageSourceCreateImageAtIndex(src, 0, nil),
+                  let ctx = CGContext(data: nil, width: 2400, height: 1500, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+                fail("内置徽章加载失败"); return
+            }
+            ctx.draw(badge, in: CGRect(x: 0, y: 110, width: 160, height: 160))
+            let read = ctx.makeImage().flatMap { RankMedalRecognizer.recognize(image: $0) }
+            expect(read?.position == position, "徽章 \(tier) 实际 \(String(describing: read))")
+        }
+        if let path = ProcessInfo.processInfo.environment["STONEDECK_LOBBY_IMAGE"] {
+            guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+                  let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { fail("大厅样本不可读"); return }
+            let r = RankMedalRecognizer.recognizeLobby(image: image)
+            print("Lobby sample", String(describing: r))
+            expect(r?.league == .platinum && r?.number == 3 && r?.stars == 1)
+        }
         if let path = ProcessInfo.processInfo.environment["STONEDECK_RANK_IMAGE"] {
             guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
                   let image = CGImageSourceCreateImageAtIndex(src, 0, nil),

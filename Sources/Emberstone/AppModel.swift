@@ -315,7 +315,7 @@ final class AppModel: ObservableObject {
     }
     /// 识别候选需要连续出现两帧才写入，避免单帧 OCR 误判。
     private var rankObservationGate = RankObservationGate()
-    private var lobbyPage: LobbyPage = .unknown
+    @Published private var lobbyPage: LobbyPage = .unknown
     private(set) var pageRevision = 0
     func updateLobbyPage(_ page: LobbyPage) {
         guard page != lobbyPage else { return }
@@ -409,6 +409,18 @@ final class AppModel: ObservableObject {
     /// 本局开始时段位簿里保存的实时星数；悬浮窗显示用。
     @Published private(set) var currentGameRankStars: Int?
     private var gameRankBracketToken: String?
+    @Published private var recentLobbyRank: (ladder: RankedLadder, position: RankPosition, stars: Int?, at: Date)?
+    var previewRankText: String? {
+        guard case let .ranked(ladder) = lobbyPage, let reading = recentLobbyRank,
+              ladder == reading.ladder, Date().timeIntervalSince(reading.at) < 60 else { return nil }
+        return "\(ladder.title) · \(reading.position.title)" + (reading.stars.map { " · \($0)★" } ?? "")
+    }
+    var awaitingGameRank: Bool {
+        guard let snap = snapshot, snap.phase != .ended, !isDemoRunning,
+              gameRankBracketToken == snap.gameCreatedToken,
+              RankedLadder(mode: snap.mode) == activeRankLadder else { return false }
+        return currentGameRankBracket != nil && currentGameRankPosition == nil
+    }
     /// 当前对局正用于补全牌库的自动学习卡组（若用了的话）
     @Published private(set) var usingLearnedDeckID: UUID?
     /// 从炉石 `Decks.log` 自动读取的收藏卡组（无需手动导入卡组代码）
@@ -807,7 +819,9 @@ final class AppModel: ObservableObject {
         values["竞技场预览"] = arenaDraftDeck?.cards.map { $0.cardID + "*" + String($0.count) }.sorted().joined(separator: ",")
         values["竞技场分数"] = arenaRating.map(String.init)
         values["战棋分数"] = battlegroundsRating.map(String.init)
-        values["段位"] = currentRankPosition?.title
+        values["段位"] = awaitingGameRank ? "待确认" : currentRankPosition?.title
+        values["本局徽章"] = currentGameRankPosition?.title
+        values["段位识别状态"] = rankDetectionStatus
         return values
     }
 
@@ -1788,7 +1802,7 @@ final class AppModel: ObservableObject {
     /// `ladder` 明确来自对局模式时只更新该模式；手动选择时默认当前控制台所选的天梯。
     func selectRankPosition(_ position: RankPosition, source: RankPositionSource, ladder: RankedLadder? = nil) {
         let target = ladder ?? activeRankLadder
-        if source == .manual { rankObservationGate.reset() }
+        if source == .manual { rankObservationGate.reset(); recentLobbyRank = nil }
         if rankPositionsByLadder[target.rawValue] != position {
             rankStarsByLadder.removeValue(forKey: target.rawValue)
         }
@@ -1810,7 +1824,7 @@ final class AppModel: ObservableObject {
            RankedLadder(mode: snap.mode) == target {
             currentGameRankPosition = position
             currentGameRankBracket = position.bracket
-            currentGameRankStars = rankStarsByLadder[target.rawValue]
+            currentGameRankStars = nil
         }
     }
 
@@ -1840,18 +1854,25 @@ final class AppModel: ObservableObject {
         guard acceptsRankCapture(ladder) else { return false }
         let currentPosition = rankPositionsByLadder[ladder.rawValue]
         let currentStars = rankStarsByLadder[ladder.rawValue]
-        let changed = (source == .lobby && ladder != activeRankLadder) || currentPosition != position || (stars != nil && currentStars != stars)
-        if !changed {
+        if source == .inGame, isManualRankLockedForCurrentGame() { return false }
+        if source == .lobby, !showingDeckPreview, let snap = snapshot, snap.phase != .ended, !snap.gameCreatedToken.isEmpty { return false }
+        let changed = (source == .inGame && currentGameRankPosition != position) || (source == .lobby && ladder != activeRankLadder) || currentPosition != position || (stars != nil && currentStars != stars)
+        if !changed && source != .lobby {
             rankObservationGate.reset()
             return true
         }
         let key = "\(source.rawValue)|\(ladder.rawValue)|\(position.encoded)|\(stars.map(String.init) ?? "-")"
         guard rankObservationGate.observe(key, confidence: confidence) else {
+            if !changed { return false }
             rankDetectionStatus = "正在确认屏幕识别结果（\(ladder.title) \(position.title)"
                 + (stars.map { " · \($0)星" } ?? "") + "）…"
             return false
         }
-        if source == .lobby, ladder != activeRankLadder { selectRankLadder(ladder) }
+        if source == .lobby {
+            recentLobbyRank = (ladder, position, stars, Date())
+            if !changed { return true }
+            if ladder != activeRankLadder { selectRankLadder(ladder) }
+        }
         selectRankPosition(position, source: .screen, ladder: ladder)
         if let stars { applyScreenDetectedRankStars(stars, ladder: ladder) }
         return true
@@ -2572,15 +2593,17 @@ final class AppModel: ObservableObject {
             if ranked, let ladder, activeRankLadder != ladder {
                 activateRankLadder(ladder)
             }
-            let pos = ranked
-                ? (ladder.flatMap { rankPositionsByLadder[$0.rawValue] } ?? (ladder == nil ? currentRankPosition : nil))
-                : nil
+            rankObservationGate.reset()
+            let fresh = recentLobbyRank.flatMap { reading in
+                ranked && reading.ladder == ladder && Date().timeIntervalSince(reading.at) < 60 ? reading : nil
+            }
+            recentLobbyRank = nil
+            let pos = fresh?.position
+            if ranked { rankDetectionStatus = pos == nil ? "正在识别本局段位…" : "本局段位已由大厅确认" }
             let bracket = ladder.flatMap { rankBracketsByLadder[$0.rawValue] } ?? (ladder == nil ? currentRankBracket : .belowDiamond5)
             currentGameRankPosition = pos
             currentGameRankBracket = ranked ? (pos?.bracket ?? bracket) : nil
-            currentGameRankStars = ranked
-                ? (ladder.flatMap { rankStarsByLadder[$0.rawValue] } ?? (ladder == nil ? currentRankStars : nil))
-                : nil
+            currentGameRankStars = fresh?.stars
         }
     }
 
@@ -2602,7 +2625,7 @@ final class AppModel: ObservableObject {
     private func rankPositionForRecord(_ snap: GameSnapshot) -> RankPosition? {
         guard RankBracket.isRankedLadder(gameTypeRaw: snap.gameTypeRaw, mode: snap.mode) else { return nil }
         let token = snap.gameCreatedToken
-        if !token.isEmpty, gameRankBracketToken == token, let locked = currentGameRankPosition { return locked }
+        if !token.isEmpty, gameRankBracketToken == token { return currentGameRankPosition }
         if let ladder = RankedLadder(mode: snap.mode) {
             return rankPositionsByLadder[ladder.rawValue]
         }

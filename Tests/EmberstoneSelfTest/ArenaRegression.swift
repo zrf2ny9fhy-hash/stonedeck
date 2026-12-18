@@ -130,6 +130,8 @@ extension CoreChecks {
     }
 
     static func lobbyPagesAndDuration() {
+        expect(LobbyPage.resolve(titles: ["标淮对战", "选择套牌"], arena: false, battlegrounds: false) == .ranked(.standard))
+        expect(LobbyPage.resolve(titles: ["标淮对战", "狂野"], arena: false, battlegrounds: false) == .conflict)
         expect(LobbyPage.resolve(titles: ["标准模式"], arena: false, battlegrounds: false) == .ranked(.standard))
         expect(LobbyPage.resolve(titles: ["狂野"], arena: false, battlegrounds: false) == .ranked(.wild))
         expect(LobbyPage.resolve(titles: ["标准","狂野"], arena: false, battlegrounds: false) == .conflict)

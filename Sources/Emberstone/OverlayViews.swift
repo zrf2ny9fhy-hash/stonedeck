@@ -241,7 +241,7 @@ struct TrackerDeckPreviewContent: View {
                 TrackerNotice(
                     icon: "checkmark.circle.fill",
                     tint: Palette.green,
-                    text: "已从炉石读取整套卡组 · 开局后牌库实时更新"
+                    text: model.previewRankText.map { $0 + " · 已读取套牌" } ?? "已从炉石读取整套卡组 · 开局后牌库实时更新"
                 )
             }
             ScrollView(.vertical, showsIndicators: false) {
@@ -663,8 +663,8 @@ struct TrackerHeroHeader: View {
                                 .fixedSize()
                                 .padding(.leading, 6)
                                 .help(helpText)
-                            } else if let bracket = model.currentGameRankBracket {
-                                Text(bracket.tinyTitle)
+                            } else if model.currentGameRankBracket != nil {
+                                Text("段位待确认")
                                     .font(.system(size: 8.5, weight: .bold, design: .rounded))
                                     .foregroundStyle(Palette.gold)
                                     .padding(.horizontal, 4)
@@ -673,7 +673,7 @@ struct TrackerHeroHeader: View {
                                     .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.gold.opacity(0.32), lineWidth: 0.7))
                                     .fixedSize()
                                     .padding(.leading, 6)
-                                    .help(helpText)
+                                    .help(model.rankDetectionStatus ?? helpText)
                             }
                         }
                         if side == .opponent, let progress = snapshot.opponentPlanProgress {

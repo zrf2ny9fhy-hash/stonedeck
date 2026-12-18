@@ -1148,8 +1148,9 @@ struct RankBracketCard: View {
     private var unrankedCount: Int { model.unrankedRecordCount() }
 
     private var rankHeaderText: String {
+        if model.awaitingGameRank { return "\(model.activeRankLadder.title) · 本局段位待确认" }
         if let pos = model.currentRankPosition {
-            if let stars = model.currentRankStars, pos.league != .legend {
+            if let stars = model.currentGameRankPosition == pos ? model.currentGameRankStars : model.currentRankStars, pos.league != .legend {
                 return "\(model.activeRankLadder.title) · \(pos.title) · \(stars)★"
             }
             return "\(model.activeRankLadder.title) · \(pos.title)"
@@ -1412,14 +1413,14 @@ struct RankBracketCard: View {
                     }
                 } label: {
                     HStack(spacing: 5) {
-                        if let pos = model.currentRankPosition {
+                        if !model.awaitingGameRank, let pos = model.currentRankPosition {
                             RankEmblemView(position: pos, size: 18, showsStars: false)
                         } else {
                             Image(systemName: "medal.fill")
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundStyle(Palette.gold)
                         }
-                        Text(model.currentRankPosition?.title ?? "未设置（仅按 \(bracket.title) 分组）")
+                        Text(model.awaitingGameRank ? "本局段位待确认" : model.currentRankPosition?.title ?? "未设置（仅按 \(bracket.title) 分组）")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(Palette.textPrimary)
                             .lineLimit(1)
