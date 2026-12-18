@@ -1047,6 +1047,273 @@ final class GlobalEffectsPanelController {
     }
 }
 
+/// T08 战斗统计独立小部件：独立计时 + 双方计数器并列 + 对手奥秘候选。
+/// 复用全局效果面板的窗口模式（可拖动、可最小化、可单独开关、跟随前台状态显示/隐藏）。
+@MainActor
+final class CombatStatsPanelController {
+    private let model: AppModel
+    private let panel: TrackerPanel
+    private let host: NSHostingView<CombatStatsPanelView>
+    private var cancellables = Set<AnyCancellable>()
+    private var observers: [NSObjectProtocol] = []
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private let resizeHandle: PanelResizeHandleView
+    private var isShown = false
+    private var visibilityTimer: Timer?
+    /// 展开状态下的面板高度；最小化只改窗口高度，不丢失用户拖出来的尺寸。
+    private var expandedHeight: CGFloat = 0
+    private var isMinimized = false
+
+    init(model: AppModel) {
+        self.model = model
+        let initialSize = Self.initialPanelSize()
+        self.expandedHeight = initialSize.height
+        let host = NSHostingView(rootView: CombatStatsPanelView(model: model))
+        host.frame = NSRect(origin: .zero, size: initialSize)
+        self.host = host
+        let handle = PanelResizeHandleView()
+        handle.reservedTopLeft = false
+        handle.reservedTopRight = true
+        handle.reservedTopRightWidth = 60
+        self.resizeHandle = handle
+
+        let p = TrackerPanel(
+            contentRect: NSRect(origin: .zero, size: initialSize),
+            styleMask: [.borderless, .resizable, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        p.isFloatingPanel = true
+        p.level = .statusBar
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        p.backgroundColor = .clear
+        p.isOpaque = false
+        p.hasShadow = true
+        p.hidesOnDeactivate = false
+        p.isMovableByWindowBackground = true
+        p.becomesKeyOnlyIfNeeded = true
+        p.animationBehavior = .utilityWindow
+        p.isReleasedWhenClosed = false
+        p.isRestorable = false
+        p.ignoresMouseEvents = false
+        p.minSize = NSSize(width: 200, height: 240)
+        let container = PanelContentView(hostingView: host, resizeHandle: handle)
+        container.frame = NSRect(origin: .zero, size: initialSize)
+        p.contentView = container
+        p.title = "stonedeck 战斗统计"
+        self.panel = p
+        handle.onUserResizeEnd = { [weak self] in
+            guard let self else { return }
+            self.ensureOnScreen()
+            self.saveGeometry()
+        }
+        panel.setFrameOrigin(initialOrigin())
+        saveGeometry()
+        if model.combatStatsPanelMinimized {
+            applyMinimizedState(animated: false)
+        }
+
+        model.$overlayShouldShow
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refreshVisibility() }
+            .store(in: &cancellables)
+        model.$streamMode
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refreshVisibility() }
+            .store(in: &cancellables)
+        model.$showCombatStatsPanel
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refreshVisibility() }
+            .store(in: &cancellables)
+        model.$combatStatsPanelMinimized
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.applyMinimizedState(animated: true) }
+            .store(in: &cancellables)
+        model.$snapshot
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refreshVisibility() }
+            .store(in: &cancellables)
+        model.$showingDeckPreview
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refreshVisibility() }
+            .store(in: &cancellables)
+
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSWindow.didMoveNotification, object: panel, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.saveGeometry() }
+        })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.ensureOnScreen() }
+        })
+
+        let workspaceEvents: [Notification.Name] = [
+            NSWorkspace.didActivateApplicationNotification,
+            NSWorkspace.didLaunchApplicationNotification,
+            NSWorkspace.didTerminateApplicationNotification,
+            NSWorkspace.activeSpaceDidChangeNotification,
+        ]
+        for name in workspaceEvents {
+            workspaceObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
+                forName: name, object: nil, queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.refreshVisibility() }
+            })
+        }
+
+        let visibilityTimer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshVisibility() }
+        }
+        RunLoop.main.add(visibilityTimer, forMode: .common)
+        self.visibilityTimer = visibilityTimer
+
+        refreshVisibility()
+    }
+
+    deinit {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        workspaceObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
+        visibilityTimer?.invalidate()
+    }
+
+    private var shouldBeVisible: Bool {
+        guard model.overlayShouldShow, model.showCombatStatsPanel else { return false }
+        guard model.snapshot != nil, !model.isShowingDeckPreview else { return false }
+        if model.isDemoRunning { return true }
+        if model.streamMode { return true }
+        let front = NSWorkspace.shared.frontmostApplication
+        let ourOwnFront = NSApp.isActive || front?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+        if model.manualOverlayVisible { return ourOwnFront || HearthstoneApp.isFrontmost }
+        guard HearthstoneApp.isRunning else { return false }
+        return HearthstoneApp.isFrontmost || ourOwnFront
+    }
+
+    private func applyMinimizedState(animated: Bool) {
+        let wantMinimized = model.combatStatsPanelMinimized
+        guard wantMinimized != isMinimized else { return }
+
+        let top = panel.frame.maxY
+        let width = panel.frame.width
+        if wantMinimized {
+            if panel.frame.height > CombatStatsPanelMetrics.collapsedHeight + 1 {
+                expandedHeight = panel.frame.height
+            }
+            isMinimized = true
+            panel.minSize = NSSize(width: 200, height: CombatStatsPanelMetrics.collapsedHeight)
+            resizeHandle.isHidden = true
+            var frame = panel.frame
+            frame.origin.y = top - CombatStatsPanelMetrics.collapsedHeight
+            frame.size = NSSize(width: width, height: CombatStatsPanelMetrics.collapsedHeight)
+            panel.setFrame(frame, display: true, animate: animated)
+        } else {
+            isMinimized = false
+            panel.minSize = NSSize(width: 200, height: 240)
+            resizeHandle.isHidden = false
+            let height = max(240, expandedHeight)
+            var frame = panel.frame
+            frame.origin.y = top - height
+            frame.size = NSSize(width: width, height: height)
+            panel.setFrame(frame, display: true, animate: animated)
+        }
+        ensureOnScreen()
+        saveGeometry()
+    }
+
+    private func refreshVisibility() {
+        if shouldBeVisible {
+            show()
+        } else {
+            hide()
+        }
+    }
+
+    private func show() {
+        ensureOnScreen()
+        if !panel.isVisible || !isShown {
+            panel.orderFrontRegardless()
+        }
+        isShown = true
+    }
+
+    private func hide() {
+        if panel.isVisible { panel.orderOut(nil) }
+        isShown = false
+    }
+
+    // MARK: - Position
+
+    private static func initialPanelSize() -> NSSize {
+        let defaults = UserDefaults.standard
+        var w = defaults.double(forKey: "combatStatsPanelWidth")
+        var h = defaults.double(forKey: "combatStatsPanelHeight")
+        if w <= 0 { w = CombatStatsPanelMetrics.width }
+        if h <= 0 { h = CombatStatsPanelMetrics.height }
+        let vf = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        w = min(max(w, 200), vf.width)
+        h = min(max(h, 240), vf.height)
+        return NSSize(width: w, height: h)
+    }
+
+    private var visibleFrame: NSRect {
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        return screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+    }
+
+    private func initialOrigin() -> NSPoint {
+        let size = panel.frame.size
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: "combatStatsPanelX") != nil,
+           defaults.object(forKey: "combatStatsPanelY") != nil {
+            let p = NSPoint(x: defaults.double(forKey: "combatStatsPanelX"), y: defaults.double(forKey: "combatStatsPanelY"))
+            let frame = NSRect(origin: p, size: size)
+            if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) {
+                return p
+            }
+        }
+        let vf = visibleFrame
+        return NSPoint(x: vf.midX - size.width / 2, y: vf.maxY - size.height - 70)
+    }
+
+    private func ensureOnScreen() {
+        let vf = visibleFrame
+        var frame = panel.frame
+        frame.size.width = max(200, min(frame.size.width, vf.width))
+        let minHeight = isMinimized ? CombatStatsPanelMetrics.collapsedHeight : 240
+        frame.size.height = max(minHeight, min(frame.size.height, vf.height))
+        let anyVisible = NSScreen.screens.contains { $0.visibleFrame.intersects(frame) }
+        if !anyVisible {
+            frame.origin = NSPoint(x: vf.midX - frame.width / 2, y: vf.maxY - frame.height - 70)
+        } else {
+            if frame.origin.x < vf.minX { frame.origin.x = vf.minX }
+            if frame.maxX > vf.maxX { frame.origin.x = vf.maxX - frame.width }
+            if frame.origin.y < vf.minY { frame.origin.y = vf.minY }
+            if frame.maxY > vf.maxY { frame.origin.y = vf.maxY - frame.height }
+        }
+        if panel.frame != frame {
+            panel.setFrame(frame, display: false)
+            saveGeometry()
+        }
+    }
+
+    private func saveGeometry() {
+        let frame = panel.frame
+        let defaults = UserDefaults.standard
+        defaults.set(frame.origin.x, forKey: "combatStatsPanelX")
+        defaults.set(frame.size.width, forKey: "combatStatsPanelWidth")
+        if isMinimized {
+            defaults.set(frame.maxY - expandedHeight, forKey: "combatStatsPanelY")
+            defaults.set(expandedHeight, forKey: "combatStatsPanelHeight")
+        } else {
+            defaults.set(frame.origin.y, forKey: "combatStatsPanelY")
+            expandedHeight = frame.size.height
+            defaults.set(frame.size.height, forKey: "combatStatsPanelHeight")
+        }
+    }
+}
+
 extension Notification.Name {
     static let trackerContentChanged = Notification.Name("stonedeck.trackerContentChanged")
     /// 记牌器顶部控制栏的齿轮按钮：打开主界面「工具」并定位记牌器悬浮窗设置（对应 Firestone control-settings）。

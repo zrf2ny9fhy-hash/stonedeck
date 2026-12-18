@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var overlayController: OverlayWindowController?
     private var effectsController: GlobalEffectsPanelController?
+    private var combatStatsController: CombatStatsPanelController?
     private var boardHandOverlayController: BoardHandOverlayController?
     private var deckSelectionWatcher: DeckSelectionWatcher?
     private var cardHoverWatcher: CardHoverWatcher?
@@ -24,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         terminateOtherInstances()
         overlayController = OverlayWindowController(model: model)
         effectsController = GlobalEffectsPanelController(model: model)
+        combatStatsController = CombatStatsPanelController(model: model)
         boardHandOverlayController = BoardHandOverlayController(model: model)
         dashboardController = DashboardWindowController(model: model)
         setupStatusItem()
@@ -239,6 +241,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         toggleEffects.target = self
         menu.addItem(toggleEffects)
 
+        let toggleCombatStats = NSMenuItem(
+            title: model.showCombatStatsPanel ? "隐藏战斗统计" : "显示战斗统计（计时/计数器/奥秘）",
+            action: #selector(toggleCombatStatsPanel),
+            keyEquivalent: ""
+        )
+        toggleCombatStats.target = self
+        menu.addItem(toggleCombatStats)
+
         // 记录段位快捷切换：只影响之后开始的天梯对局，非天梯对局不记段位。
         let rankTitle = model.currentRankPosition?.titledWithBracket ?? model.currentRankBracket?.title ?? "未设置"
         let rankRoot = NSMenuItem(title: "记录段位：\(rankTitle)", action: nil, keyEquivalent: "")
@@ -306,6 +316,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleEffectsPanel() {
         model.showGlobalEffectsPanel.toggle()
+    }
+
+    @objc private func toggleCombatStatsPanel() {
+        model.showCombatStatsPanel.toggle()
     }
 
     @objc private func selectRankBracket(_ sender: NSMenuItem) {

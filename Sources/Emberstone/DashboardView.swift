@@ -1093,6 +1093,18 @@ struct OverlayControlCard: View {
                 }
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
+                        Text("战斗统计面板")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Palette.textPrimary)
+                        Text("独立计时、双方计数器并列、对手奥秘候选")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Palette.textSecondary)
+                    }
+                    Spacer(minLength: 4)
+                    AccentSwitch(isOn: $model.showCombatStatsPanel)
+                }
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text("对手手牌入手回合标记")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(Palette.textPrimary)

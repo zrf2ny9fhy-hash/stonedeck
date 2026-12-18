@@ -235,6 +235,20 @@ final class AppModel: ObservableObject {
             if !isPreview { UserDefaults.standard.set(showCounters, forKey: "showCounters") }
         }
     }
+    /// T08 战斗统计独立小部件（独立计时 + 双方计数器并列 + 奥秘候选）。默认关闭（与紧凑计数器条二选一）。
+    @Published var showCombatStatsPanel: Bool = (UserDefaults.standard.object(forKey: "showCombatStatsPanel") as? Bool) ?? false {
+        didSet {
+            guard oldValue != showCombatStatsPanel else { return }
+            if !isPreview { UserDefaults.standard.set(showCombatStatsPanel, forKey: "showCombatStatsPanel") }
+        }
+    }
+    /// 战斗统计小部件是否折叠到标题栏（最小化）。
+    @Published var combatStatsPanelMinimized: Bool = (UserDefaults.standard.object(forKey: "combatStatsPanelMinimized") as? Bool) ?? false {
+        didSet {
+            guard oldValue != combatStatsPanelMinimized else { return }
+            if !isPreview { UserDefaults.standard.set(combatStatsPanelMinimized, forKey: "combatStatsPanelMinimized") }
+        }
+    }
     /// T06：对手手牌入手回合标记（叠加到炉石窗口上方，显示 M/回合号）。默认开启。
     @Published var showOpponentHandOverlay: Bool = (UserDefaults.standard.object(forKey: "showOpponentHandOverlay") as? Bool) ?? true {
         didSet {

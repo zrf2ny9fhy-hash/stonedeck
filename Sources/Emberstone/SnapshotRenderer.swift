@@ -459,6 +459,27 @@ enum SnapshotRenderer {
             )
         }
 
+        // 战斗统计小面板预览：独立计时 + 双方计数器并列 + 对手奥秘候选
+        if let statsSnap = makeCombatStatsPreviewSnapshot() {
+            let statsModel = AppModel(preview: true)
+            statsModel.setPreviewState(
+                snapshot: statsSnap,
+                deckTitle: "自定义 法师",
+                decks: [],
+                history: [],
+                logStatus: .tracking,
+                logConfigEnabled: true,
+                isDemo: false
+            )
+            render(
+                CombatStatsPanelView(model: statsModel)
+                    .frame(width: CombatStatsPanelMetrics.width, height: CombatStatsPanelMetrics.height),
+                size: CGSize(width: CombatStatsPanelMetrics.width, height: CombatStatsPanelMetrics.height),
+                name: "combat_stats",
+                dir: dir
+            )
+        }
+
         // 控制台：首次使用（日志未开启）
         let setupModel = AppModel(preview: true)
         setupModel.setPreviewState(
@@ -629,6 +650,47 @@ enum SnapshotRenderer {
             line("    tag=COST value=0"),
             line("TAG_CHANGE Entity=110 tag=ZONE value=DECK"),
             line("BLOCK_END"),
+        ])
+        return parser.snapshot()
+    }
+
+    /// 战斗统计预览：双方疲劳 + 尸体/法强计数器 + 对手一个未揭晓的奥秘（猎人，候选人列表）。
+    private static func makeCombatStatsPreviewSnapshot() -> GameSnapshot? {
+        func line(_ payload: String) -> String {
+            "D 12:00:00.000 GameState.DebugPrintPower() - \(payload)"
+        }
+        let parser = PowerLogParser()
+        parser.setPreferredLocalAccount(hi: 1, lo: 20)
+        parser.feed([
+            line("CREATE_GAME"),
+            line("    GameEntity EntityID=1"),
+            line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=20]"),
+            line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=10]"),
+            line("GameType=GT_RANKED"),
+            line("FormatType=FT_STANDARD"),
+            line("FULL_ENTITY - Creating ID=4 CardID=HERO_08"),
+            line("    tag=ZONE value=PLAY"),
+            line("    tag=CONTROLLER value=1"),
+            line("    tag=CARDTYPE value=HERO"),
+            line("    tag=HEALTH value=30"),
+            line("    tag=SPELLPOWER value=2"),
+            line("FULL_ENTITY - Creating ID=5 CardID=HERO_05"),
+            line("    tag=ZONE value=PLAY"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=HERO"),
+            line("    tag=HEALTH value=30"),
+            // 双方疲劳 + 尸体
+            line("TAG_CHANGE Entity=2 tag=FATIGUE value=2"),
+            line("TAG_CHANGE Entity=3 tag=FATIGUE value=1"),
+            line("TAG_CHANGE Entity=2 tag=CORPSES value=4"),
+            // 对手一个尚未揭晓的奥秘（CardID 为空 + ZONE=SECRET）
+            line("FULL_ENTITY - Creating ID=200 CardID="),
+            line("    tag=ZONE value=SECRET"),
+            line("    tag=CONTROLLER value=2"),
+            line("    tag=CARDTYPE value=SPELL"),
+            line("    tag=COST value=2"),
+            line("TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY"),
+            line("TAG_CHANGE Entity=GameEntity tag=TURN value=8"),
         ])
         return parser.snapshot()
     }
