@@ -3,10 +3,14 @@
 > 本版并入：《stonedeck「学习我的打法」开发文档（v0.4，经审阅修订）》全文，见篇末「附篇：打法学习 / D5–D6」。附篇保留原 §0–§14 编号，文内 § 引用均指附篇。
 > 适用基线：stonedeck **v2.0.38**（2026-12-18 自测 **73 组 / 4606 条断言通过**）
 > 代码范围：`Sources/EmberstoneCore`（解析与快照）+ `Sources/Emberstone`（App/UI）+ `Tests/EmberstoneSelfTest` + `scripts/` + `docs/`
-> 当前版本 v2.2.1。新工作按 [2.2 开发与验收计划](stonedeck-v2.2.md) 跟踪。
+> 当前版本 v2.2.2。新工作按 [2.2 开发与验收计划](stonedeck-v2.2.md) 跟踪。
 > 定位：面向 Firestone 功能对齐的可执行开发文档；已实现项在 §0.0、§0.3、§1.2 和各节标题中标注，未标注的 P1 及之后项目默认尚未实现。
 
 ## 当前开发计划（v2.0.38 之后）
+
+### v2.2.2 · 修正控制栏 bug / 齿轮映射
+
+对照 `control-bug.component.ts`（打开设置窗口的 `general-bug` 问题反馈页）与 `control-settings.component.ts`（`showSettingsWindow`，传入 decktracker 设置节）：bug 改为打开主界面 › 工具 › 开发者诊断卡（不再直接触发标记错误），齿轮改为打开主界面 › 工具 › 记牌器悬浮窗设置卡。`AppModel.requestDashboardTool` + `DashboardView.consumeToolRequest` 负责切换与定位，通知名改为 `.openTrackerDiagnostics` / `.openTrackerSettings`。记录见 [2.2 计划 §8.4](stonedeck-v2.2.md#84-v222控制栏-bug--齿轮映射修正)。
 
 ### v2.2.1 · 记牌器 UI 按 Firestone 源码逐项对齐
 

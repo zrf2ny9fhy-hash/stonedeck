@@ -185,6 +185,19 @@ final class DemoRunner {
     }
 }
 
+/// 主界面「工具」页里可被记牌器控制栏直接定位的卡片。
+enum DashboardToolFocus: String {
+    /// 齿轮：记牌器悬浮窗设置（OverlayControlCard）
+    case overlaySettings
+    /// 报告按钮：开发者诊断 / 问题反馈（DiagnosticsCard）
+    case diagnostics
+}
+
+struct DashboardToolRequest: Equatable {
+    let id: Int
+    let focus: DashboardToolFocus
+}
+
 @MainActor
 final class AppModel: ObservableObject {
 
@@ -389,6 +402,14 @@ final class AppModel: ObservableObject {
         }
     }
     @Published var deckTitle: String = "等待对局"
+    /// 主界面「工具」页的定位请求（记牌器控制栏齿轮 → 记牌器悬浮窗设置卡；bug → 开发者诊断卡）。
+    @Published var dashboardToolRequest: DashboardToolRequest?
+    private var dashboardToolRequestSeq = 0
+
+    func requestDashboardTool(_ focus: DashboardToolFocus) {
+        dashboardToolRequestSeq += 1
+        dashboardToolRequest = DashboardToolRequest(id: dashboardToolRequestSeq, focus: focus)
+    }
     @Published var logsDirectory: URL?
     /// 本局自动检测到的卡组（按日志里已揭示的牌逐步匹配）
     @Published var autoDetectedDeckID: UUID?

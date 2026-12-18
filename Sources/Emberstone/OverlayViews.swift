@@ -391,7 +391,6 @@ struct TrackerTitleBar: View {
     @State private var clockOpen = false
     @State private var hoveredControl: String?
     @State private var copiedDeck = false
-    @State private var markedDiagnostic = false
 
     private var compact: Bool { model.compactPanels.contains(side.key) }
 
@@ -455,13 +454,6 @@ struct TrackerTitleBar: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { copiedDeck = false }
     }
 
-    /// 报告按钮：对应 Firestone control-bug，落到本机已有的「标记当前错误」。
-    private func markDiagnostic() {
-        Diagnostics.shared.mark()
-        markedDiagnostic = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { markedDiagnostic = false }
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             controlBar
@@ -489,9 +481,12 @@ struct TrackerTitleBar: View {
             .padding(.leading, 10)
             .help("\(AppVersion.title) \(AppVersion.short)")
             Spacer(minLength: 2)
-            controlButton(id: "bug", icon: markedDiagnostic ? "checkmark" : "ladybug", help: "标记当前错误并记录诊断") { markDiagnostic() }
-            controlButton(id: "settings", icon: "gearshape.fill", help: "打开主界面（设置 / 诊断）") {
-                NotificationCenter.default.post(name: .openTrackerDashboard, object: nil)
+            // 与 Firestone control-bug / control-settings 同映射：bug 打开设置里的问题反馈/诊断页；齿轮打开设置窗口（记牌器悬浮窗设置）。
+            controlButton(id: "bug", icon: "ladybug", help: "问题反馈与诊断（打开主界面 › 工具 › 开发者诊断）") {
+                NotificationCenter.default.post(name: .openTrackerDiagnostics, object: nil)
+            }
+            controlButton(id: "settings", icon: "gearshape.fill", help: "记牌器设置（打开主界面 › 工具 › 记牌器悬浮窗）") {
+                NotificationCenter.default.post(name: .openTrackerSettings, object: nil)
             }
             if model.snapshot != nil && !model.isShowingDeckPreview {
                 controlButton(id: "minimize", icon: "minus", help: compact ? "恢复完整面板" : "最小化（精简此侧面板）", active: compact) {

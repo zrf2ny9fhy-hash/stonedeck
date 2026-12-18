@@ -1001,6 +1001,8 @@ final class GlobalEffectsPanelController {
 
 extension Notification.Name {
     static let trackerContentChanged = Notification.Name("stonedeck.trackerContentChanged")
-    /// 记牌器顶部控制栏的齿轮按钮：请求打开主控制台（设置 / 诊断）。
-    static let openTrackerDashboard = Notification.Name("stonedeck.openTrackerDashboard")
+    /// 记牌器顶部控制栏的齿轮按钮：打开主界面「工具」并定位记牌器悬浮窗设置（对应 Firestone control-settings）。
+    static let openTrackerSettings = Notification.Name("stonedeck.openTrackerSettings")
+    /// 记牌器顶部控制栏的报告按钮：打开主界面「工具」并定位开发者诊断（对应 Firestone control-bug → 问题反馈页）。
+    static let openTrackerDiagnostics = Notification.Name("stonedeck.openTrackerDiagnostics")
 }

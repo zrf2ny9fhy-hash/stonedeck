@@ -130,7 +130,7 @@ Power.log / Decks.log / Arena.log → 解析器 → GameSnapshot → 牌表补�
 
 | 部位 | Firestone 依据 | 本地实现 |
 | --- | --- | --- |
-| 顶部控制栏 | `decktracker-control-bar.component.scss`：30px、`background:#07081f`；`.logo` margin-left 10、图标 `var(--color-1)`；controls 靠右，按钮 30×30，图标 #9fb6d7，hover 背景 #303352；关闭键 hover 反色（#9fb6d7 底 + #101530 图标） | `TrackerTitleBar.controlBar`：30pt；火焰 + 衬线应用名；ladybug（标记当前错误）/ 齿轮（打开主界面）/ —（精简·恢复，激活金色）/ ×（关闭，hover 反色），全部 30×30 |
+| 顶部控制栏 | `decktracker-control-bar.component.scss`：30px、`background:#07081f`；`.logo` margin-left 10、图标 `var(--color-1)`；controls 靠右，按钮 30×30，图标 #9fb6d7，hover 背景 #303352；关闭键 hover 反色（#9fb6d7 底 + #101530 图标） | `TrackerTitleBar.controlBar`：30pt；火焰 + 衬线应用名；ladybug（打开主界面 › 工具 › 开发者诊断）/ 齿轮（打开主界面 › 工具 › 记牌器悬浮窗设置）/ —（精简·恢复，激活金色）/ ×（关闭，hover 反色），全部 30×30 |
 | 牌组名格 | `decktracker-deck-name.component.scss`：height 30、`border:1px solid #9fb6d7`、`background:#07081f`、padding-left 3 / right 10、Sumana 14 #9fb6d7、省略号、复制图标 margin-left 7 | `deckNameCell`：30pt、1px #9fb6d7 边框、#07081f 底、衬线 14 #9fb6d7、右端复制卡组代码；我方显示卡组名，对手侧显示对手名（无名为职业） |
 | 手牌 / 牌库计数 | `decktracker-cards-recap.component.scss`：`.cards-recap` 120px；`.recap` 60×30、1px #9fb6d7、#1f2142 底、padding 2；`.icon` 30px 居中；`.count` 24×24、#07081f 底、#9fb6d7、Sumana bold 13 | `recapCell`：60×30、#1f2142 底、1px 边框、30pt 图标区 + 24×24 #07081f 数字格（衬线粗体 13） |
 | 信息行（本地扩展） | `decktracker-winrate-recap.component.scss`：`.recap` 60×30、1px #9fb6d7 | `infoRow`：阵营格 + 计时格（点击展开双方累计，保留 v2.1.6）+ 模式/回合文本；精简模式下隐藏 |
@@ -146,3 +146,14 @@ Power.log / Decks.log / Arena.log → 解析器 → GameSnapshot → 牌表补�
 - `swift build --disable-sandbox` 通过；`.build/debug/EmberstoneSelfTest` 80/80 组、4,814 条断言通过（未改解析/统计逻辑）。
 - `--snapshot` 重新导出双侧完整 / 精简 / 窄窗 200pt / 换牌 / 结算 / 搜索 / 概率 / 卡组详情，抽查顶部按钮、标题格对齐、费用块稀有度配色、徽章双框与窄窗截断。
 - 宽 256pt 与 Firestone 一致；200pt 窄窗仍完整显示四按钮，信息行在窄窗自动收紧（不含被截断的「行动中」文案，行动方由控制栏底部金线 + 金色回合文案表示）。
+
+### 8.4 v2.2.2：控制栏 bug / 齿轮映射修正
+
+用户指出 v2.2.1 的 bug 与齿轮两处映射不对。复核 Firestone 源码：
+
+| 按钮 | Firestone 实际行为 | v2.2.1 误映射 | v2.2.2 修正 |
+| --- | --- | --- | --- |
+| `control-bug` | `showBugForm()`：`settingsController.selectNodeFromOutside('general-bug')` + 恢复并置前设置窗口 → 打开设置里的**问题反馈表单页** | 直接执行本机「标记当前错误」（`Diagnostics.shared.mark()`） | 打开主界面 › 工具 › 开发者诊断卡（`DiagnosticsCard`，标记/回归/导出诊断包都在其中；不再误触标记） |
+| `control-settings` | `showSettings()`：`showSettingsWindow()`；记牌器控制栏传入 `settingsApp='decktracker'`、`settingsSection='your-deck' / 'opponent-deck'` → 打开**设置窗口** | 仅打开主界面，停在默认的「构筑模式」页 | 打开主界面并自动切到「工具」页，滚动定位「记牌器悬浮窗」设置卡（`OverlayControlCard`） |
+
+实现：`AppModel.requestDashboardTool(_:)`（`DashboardToolRequest { id, focus }`）+ `DashboardView.consumeToolRequest`（切 `.tools`、插入 `visitedSections`、延迟 0.08s `scrollTo` 卡片 id `tools-diagnostics` / `tools-overlay`）；通知拆为 `.openTrackerDiagnostics` / `.openTrackerSettings`，`AppDelegate` 监听后先登记请求再 `dashboardController.show()`。自测 80/80 组、4,814 条断言通过。

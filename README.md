@@ -1,13 +1,20 @@
-# stonedeck v2.2.1
+# stonedeck v2.2.2
 
 > macOS 端的炉石传说记牌器，仿照 Firestone 的「局内悬浮记牌器」体验，用原生 Swift / SwiftUI 独立实现。
 > 默认只读取炉石自己写出的 `Power.log`、`Decks.log` 与 `Arena.log`，不读写游戏内存、不注入、不模拟任何操作；可选屏幕识别用于选牌、牌表、段位及分数等。诊断截图默认关闭。
+
+## v2.2.2 修正记牌器顶部两个按钮的映射
+
+对照 Firestone `control-bug.component.ts` 与 `control-settings.component.ts` 源码修正：
+
+- **报告（ladybug）**：Firestone 是打开设置窗口里的**问题反馈页**（`selectNodeFromOutside('general-bug')`），不是「标记当前错误」。现在点击打开主界面并自动切到 **工具 › 开发者诊断**（标记错误、回归、导出诊断包都在该卡内）。
+- **齿轮**：Firestone 是打开**设置窗口**（记牌器控件传入 `settingsApp: 'decktracker'`、`settingsSection: 'your-deck' / 'opponent-deck'`），不是停在主界面默认页。现在点击打开主界面并自动切到 **工具 › 记牌器悬浮窗** 设置卡。
 
 ## v2.2.1 记牌器界面按 Firestone 对齐
 
 对照 Firestone 公开源码（固定提交 0a30f06：`decktracker-theme.scss`、`decktracker-control-bar`、`decktracker-title-bar`、`decktracker-deck-name`、`decktracker-cards-recap`、`deck-zone`、`deck-card`）与实际运行截图，逐项审查并重做局内记牌器外观：
 
-- 顶部控制栏 30pt：左侧火焰标志 + 衬线应用名；右侧 30×30 四个图标按钮，顺序与悬停一致：报告（ladybug → 标记当前错误）、设置（齿轮 → 打开主界面）、最小化（— → 精简 / 恢复本侧）、关闭（×，悬停反色）。
+- 顶部控制栏 30pt：左侧火焰标志 + 衬线应用名；右侧 30×30 四个图标按钮，顺序与悬停一致：报告（ladybug → 打开主界面 › 工具 › 开发者诊断）、设置（齿轮 → 打开主界面 › 工具 › 记牌器悬浮窗）、最小化（— → 精简 / 恢复本侧）、关闭（×，悬停反色）。
 - 标题行 30pt：牌组名格（1px #9fb6d7 边框、#07081f 底、衬线 14pt、右端复制卡组代码）+ 两个 60×30 计数格（#1f2142 底、手牌 / 牌库数，24×24 深色数字格）。
 - 信息行 30pt：阵营 / 回合计时（点击展开双方累计）/ 模式与回合，沿用同款 60×30 信息格。
 - 分区标题：30pt 高、#07081f 底、居中衬线 15pt「名称 (数量)」与右侧折叠箭头；行间 2pt 间隙、无分隔线。

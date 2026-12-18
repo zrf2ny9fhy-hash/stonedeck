@@ -40,9 +40,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         Diagnostics.shared.start(model)
 
-        // 记牌器顶部控制栏「设置」齿轮：打开主控制台（设置 / 诊断）。
-        NotificationCenter.default.addObserver(forName: .openTrackerDashboard, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.dashboardController?.show() }
+        // 记牌器顶部控制栏（映射对齐 Firestone control-bug / control-settings）：
+        // bug → 主界面 › 工具 › 开发者诊断；齿轮 → 主界面 › 工具 › 记牌器悬浮窗设置。
+        NotificationCenter.default.addObserver(forName: .openTrackerDiagnostics, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.model.requestDashboardTool(.diagnostics)
+                self?.dashboardController?.show()
+            }
+        }
+        NotificationCenter.default.addObserver(forName: .openTrackerSettings, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.model.requestDashboardTool(.overlaySettings)
+                self?.dashboardController?.show()
+            }
         }
 
         let args = CommandLine.arguments

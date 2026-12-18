@@ -9,6 +9,7 @@ struct DashboardView: View {
     @State private var importText: String = ""
     @State private var importName: String = ""
     @State private var feedback: ImportFeedback?
+    @State private var handledToolRequestID: Int = 0
     @State private var activeSection: DashboardSection = .constructed
     @State private var constructedTab: ConstructedTab = .myDecks
     @State private var arenaTab: ArenaTab = .runs
@@ -77,6 +78,12 @@ struct DashboardView: View {
                         .onChange(of: arenaTab) { _, _ in
                             proxy.scrollTo("dashboardTop", anchor: .top)
                         }
+                        .onChange(of: model.dashboardToolRequest) { _, request in
+                            consumeToolRequest(request, proxy: proxy)
+                        }
+                        .onAppear {
+                            consumeToolRequest(model.dashboardToolRequest, proxy: proxy)
+                        }
                     }
                 }
                 .padding(.top, 18)
@@ -85,6 +92,21 @@ struct DashboardView: View {
         .frame(minWidth: 860, minHeight: 620)
         .environment(\.colorScheme, .dark)
         .preferredColorScheme(.dark)
+    }
+
+    /// 记牌器控制栏请求：切到「工具」页并把对应卡片滚到顶部（Firestone：bug → 设置里的问题反馈页；齿轮 → 设置窗口）。
+    private func consumeToolRequest(_ request: DashboardToolRequest?, proxy: ScrollViewProxy) {
+        guard let request, request.id != handledToolRequestID else { return }
+        handledToolRequestID = request.id
+        activeSection = .tools
+        visitedSections.insert(.tools)
+        let target = request.focus == .diagnostics ? "tools-diagnostics" : "tools-overlay"
+        // 等工具页完成一次布局后再滚动；窗口刚显示时再多等一拍。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            withAnimation(.easeOut(duration: 0.2)) {
+                proxy.scrollTo(target, anchor: .top)
+            }
+        }
     }
 
     @ViewBuilder
@@ -162,13 +184,14 @@ struct DashboardView: View {
         case .tools:
             HStack(alignment: .top, spacing: 14) {
                 VStack(spacing: 14) {
-                    DiagnosticsCard()
+                    DiagnosticsCard().id("tools-diagnostics")
                     LogCard(model: model)
                     OpponentPlanCard(model: model)
                     CardDatabaseCard(model: model)
                 }
                 .frame(maxWidth: .infinity)
                 OverlayControlCard(model: model)
+                    .id("tools-overlay")
                     .frame(maxWidth: .infinity)
             }
         }
