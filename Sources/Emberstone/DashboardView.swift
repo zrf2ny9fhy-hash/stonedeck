@@ -162,6 +162,7 @@ struct DashboardView: View {
         case .tools:
             HStack(alignment: .top, spacing: 14) {
                 VStack(spacing: 14) {
+                    DiagnosticsCard()
                     LogCard(model: model)
                     OpponentPlanCard(model: model)
                     CardDatabaseCard(model: model)

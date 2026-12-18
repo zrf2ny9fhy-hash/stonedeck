@@ -608,6 +608,7 @@ final class AppModel: ObservableObject {
 
     private func setupMonitor() {
         monitor.onReset = { [weak self] in
+            self?.trace(TraceEvent(.power, reset: true))
             self?.resetSession()
         }
         monitor.onLines = { [weak self] lines in
@@ -626,6 +627,7 @@ final class AppModel: ObservableObject {
 
     private func setupDecksMonitor() {
         decksMonitor.onReset = { [weak self] in
+            self?.trace(TraceEvent(.decks, reset: true))
             self?.handleDecksLogReset()
         }
         decksMonitor.onLines = { [weak self] lines in
@@ -636,6 +638,7 @@ final class AppModel: ObservableObject {
 
     private func setupArenaMonitor() {
         arenaMonitor.onReset = { [weak self] in
+            self?.trace(TraceEvent(.arena, reset: true))
             self?.arenaLogParser.reset()
             self?.lastArenaDraftSnapshot = ArenaDraftSnapshot()
             self?.arenaDraftDeck = nil
@@ -645,6 +648,9 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             self.arenaLogParser.feed(lines)
             let snapshot = self.arenaLogParser.finishBatch(at: ProcessInfo.processInfo.systemUptime)
+            var event = TraceEvent(.arena, lines: lines)
+            event.expected = TraceEvent.summary(snapshot)
+            defer { self.trace(event) }
             guard snapshot != self.lastArenaDraftSnapshot else { return }
             self.lastArenaDraftSnapshot = snapshot
             self.applyArenaDraftSnapshot(snapshot)
@@ -769,10 +775,34 @@ final class AppModel: ObservableObject {
         recomputeOverlayVisibility()
     }
 
+    func diagnosticState() -> [String:String] {
+        var values = snapshot.map(TraceEvent.summary) ?? [:]
+        values["浮窗"] = String(overlayShouldShow)
+        values["竞技场预览"] = arenaDraftDeck?.cards.map { $0.cardID + "*" + String($0.count) }.sorted().joined(separator: ",")
+        values["竞技场分数"] = arenaRating.map(String.init)
+        values["战棋分数"] = battlegroundsRating.map(String.init)
+        values["段位"] = currentRankPosition?.title
+        return values
+    }
+
+    private func trace(_ input: TraceEvent) {
+        guard !isPreview, !isDemoRunning else { return }
+        let diag = Diagnostics.shared
+        guard diag.logs || diag.states else { return }
+        var event = input
+        if diag.states && !input.reset { event.display = diagnosticState() }
+        diag.record(event)
+    }
+
     private func process(lines: [String]) {
+        var event = TraceEvent(.power, lines: lines)
+        event.accountHi = localAccountHi
+        event.accountLo = localAccountLo
+        defer { trace(event) }
         parser.feed(lines)
         learnLocalAccountIfReliable()
         guard let raw = parser.snapshot() else { return }
+        event.expected = TraceEvent.summary(raw)
         rawSnapshot = raw
         applyDisplaySnapshot()
     }
@@ -809,6 +839,9 @@ final class AppModel: ObservableObject {
 
     private func processDecksLines(_ lines: [String]) {
         let update = decksParser.feed(lines)
+        var event = TraceEvent(.decks, lines: lines)
+        event.expected = TraceEvent.summary(update)
+        defer { trace(event) }
         if let edited = update.finishedEditingDeck {
             adoptFinishedArenaDeckIfNeeded(edited)
         }

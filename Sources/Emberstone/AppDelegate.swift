@@ -27,6 +27,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setupStatusItem()
         setupMainMenu()
         installQuitKeyMonitor()
+        Diagnostics.shared.onMarked = { [weak self] in
+            guard let button = self?.statusItem?.button else { return }
+            let icon = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: "已标记")
+            icon?.isTemplate = true
+            button.image = icon
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                guard button.image === icon else { return }
+                button.image = NSImage(systemSymbolName: "flame.fill", accessibilityDescription: "stonedeck")
+                button.image?.isTemplate = true
+            }
+        }
+        Diagnostics.shared.start(model)
 
         let args = CommandLine.arguments
         let env = ProcessInfo.processInfo.environment
@@ -176,6 +188,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    @objc private func markDiagnostic() { Diagnostics.shared.mark() }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
 
@@ -241,6 +255,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let demo = NSMenuItem(title: demoTitle, action: #selector(toggleDemo), keyEquivalent: "d")
         demo.target = self
         menu.addItem(demo)
+        let mark = NSMenuItem(title: "标记当前错误 · " + Diagnostics.shared.shortcut,
+                              action: #selector(markDiagnostic), keyEquivalent: "")
+        mark.target = self
+        menu.addItem(mark)
 
         menu.addItem(.separator())
 
