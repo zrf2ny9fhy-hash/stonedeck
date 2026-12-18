@@ -136,13 +136,16 @@ struct DashboardView: View {
         case .metaArchetypes:
             MetaArchetypesPage(openDeckDetail: { openDeckDetail($0) })
         case .stats:
-            HStack(alignment: .top, spacing: 14) {
-                RankBracketCard(model: model, openDeckDetail: { target in
-                    openDeckDetail(target, statsLadder: model.activeRankLadder)
-                })
-                .frame(maxWidth: .infinity)
-                PlaystyleProfileCard(model: model)
+            VStack(spacing: 14) {
+                ConstructedStatsPage(model: model)
+                HStack(alignment: .top, spacing: 14) {
+                    RankBracketCard(model: model, openDeckDetail: { target in
+                        openDeckDetail(target, statsLadder: model.activeRankLadder)
+                    })
                     .frame(maxWidth: .infinity)
+                    PlaystyleProfileCard(model: model)
+                        .frame(maxWidth: .infinity)
+                }
             }
         case .ranking:
             RankingHistoryCard(model: model)
@@ -170,15 +173,9 @@ struct DashboardView: View {
             ArenaStatsOverviewCard(model: model)
                 .frame(maxWidth: 620)
         case .classTier:
-            DashboardPlaceholderCard(
-                title: "职业强度", symbol: "shield.lefthalf.filled",
-                detail: "竞技场环境职业强度尚未接入数据。"
-            )
+            ArenaClassTierPage()
         case .cardStats:
-            DashboardPlaceholderCard(
-                title: "卡牌统计", symbol: "square.grid.2x2.fill",
-                detail: "竞技场卡牌统计尚未接入数据。"
-            )
+            ArenaCardStatsPage()
         case .highWins:
             ArenaHighWinsCard(model: model, openDeckDetail: { openDeckDetail($0) })
         }
