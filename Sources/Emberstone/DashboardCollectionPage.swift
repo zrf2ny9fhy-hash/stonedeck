@@ -10,6 +10,7 @@ struct CollectionPage: View {
     @State private var typeFilter = "全部类型"
     @State private var cards: [CardInfo] = []
     @State private var loading = true
+    @State private var detailCardID: String?
 
     private var filterKey: String {
         "\(format)|\(heroClassRaw)|\(typeFilter)|\(query)"
@@ -92,7 +93,7 @@ struct CollectionPage: View {
                 Image(systemName: "info.circle")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Palette.textTertiary)
-                Text("卡牌库已接入；收藏拥有数量与金色/异画状态尚未接入，先展示标准/狂野卡池。")
+                Text("卡牌库已接入；点击卡牌可看详情。收藏拥有数量与金色/异画状态尚未接入。")
                     .font(.system(size: 10))
                     .foregroundStyle(Palette.textTertiary)
                 Spacer()
@@ -114,38 +115,97 @@ struct CollectionPage: View {
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Palette.card))
         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Palette.cardStroke, lineWidth: 1))
         .task(id: filterKey) { await loadCards() }
+        .sheet(isPresented: Binding(
+            get: { detailCardID != nil },
+            set: { if !$0 { detailCardID = nil } }
+        )) {
+            if let id = detailCardID,
+               let content = CardTooltipContent.build(cardID: id, mode: format == "狂野" ? .wild : .standard) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Text(content.card.name)
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(Palette.gold)
+                            .lineLimit(1)
+                        Spacer()
+                        Button("关闭") { detailCardID = nil }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Palette.textSecondary)
+                            .keyboardShortcut(.cancelAction)
+                    }
+                    ScrollView(.vertical, showsIndicators: true) {
+                        CardTooltipBody(content: content, interactiveRelated: false)
+                    }
+                }
+                .padding(14)
+                .frame(width: 360, height: 620)
+                .background(Palette.bgBottom)
+            } else {
+                VStack(spacing: 12) {
+                    Text("暂时无法加载这张卡牌的详情")
+                    Button("关闭") { detailCardID = nil }
+                }
+                .padding(24)
+                .frame(width: 320, height: 160)
+                .background(Palette.bgBottom)
+            }
+        }
     }
 
     private func cardTile(_ card: CardInfo) -> some View {
-        HStack(spacing: 9) {
-            Text("\(card.cost ?? 0)")
-                .font(.system(size: 15, weight: .heavy, design: .rounded))
-                .foregroundStyle(Palette.textPrimary)
-                .frame(width: 25, height: 27)
-                .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x3B2443)))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(card.name)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(Palette.textPrimary)
-                    .lineLimit(1)
-                Text("\(typeLabel(card.type)) · \(rarityLabel(card.rarity))")
-                    .font(.system(size: 9))
-                    .foregroundStyle(Palette.textTertiary)
-                    .lineLimit(1)
-                if let text = card.text, !text.isEmpty {
-                    Text(CardText.stripMarkup(text))
-                        .font(.system(size: 9))
-                        .foregroundStyle(Palette.textTertiary)
-                        .lineLimit(1)
+        Button {
+            detailCardID = card.id
+        } label: {
+            ZStack(alignment: .trailing) {
+                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x1A0F1E))
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    CardArtThumb(cardID: card.id)
+                        .frame(width: 118, height: 54)
+                        .mask(LinearGradient(
+                            stops: [
+                                .init(color: .white.opacity(0), location: 0),
+                                .init(color: .white.opacity(0.55), location: 0.32),
+                                .init(color: .white, location: 0.68),
+                            ],
+                            startPoint: .leading, endPoint: .trailing
+                        ))
+                        .opacity(0.82)
+                        .allowsHitTesting(false)
                 }
+                HStack(spacing: 9) {
+                    Text("\(card.cost ?? 0)")
+                        .font(.system(size: 15, weight: .heavy, design: .rounded))
+                        .foregroundStyle(Palette.textPrimary)
+                        .frame(width: 25, height: 27)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x3B2443)))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(card.name)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(Palette.textPrimary)
+                            .lineLimit(1)
+                        Text("\(typeLabel(card.type)) · \(rarityLabel(card.rarity))")
+                            .font(.system(size: 9))
+                            .foregroundStyle(Palette.textTertiary)
+                            .lineLimit(1)
+                        if let text = card.text, !text.isEmpty {
+                            Text(CardText.stripMarkup(text))
+                                .font(.system(size: 9))
+                                .foregroundStyle(Palette.textTertiary)
+                                .lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 8)
             }
-            Spacer(minLength: 0)
+            .frame(height: 54)
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Palette.cardStroke.opacity(0.65), lineWidth: 1))
+            .contentShape(Rectangle())
+            .help(card.plainText + "\n点击查看详情")
         }
-        .padding(.horizontal, 8)
-        .frame(height: 54)
-        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0x1A0F1E)))
-        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Palette.cardStroke.opacity(0.65), lineWidth: 1))
-        .help(card.plainText)
+        .buttonStyle(.plain)
     }
 
     private func filterLabel(_ text: String) -> some View {

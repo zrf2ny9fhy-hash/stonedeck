@@ -279,10 +279,9 @@ enum SnapshotRenderer {
         ])
         // Deckbuilder first screen uses the default Standard Mage pool; preload its tile art
         // so the off-screen screenshot can verify the thumbnails rather than just missing images.
-        CardArtStore.shared.prefetchAndWait(
-            Array(CardDB.shared.collectibleCards(heroClass: .mage, standardOnly: true).prefix(28).map(\.id)),
-            timeout: 8
-        )
+        let builderArtIDs = CardDB.shared.collectibleCards(heroClass: .mage, standardOnly: true).prefix(28).map(\.id)
+        let collectionArtIDs = CardDB.shared.collectibleCards(heroClass: .neutral, standardOnly: true).prefix(16).map(\.id)
+        CardArtStore.shared.prefetchAndWait(Array(builderArtIDs + collectionArtIDs), timeout: 8)
         render(DashboardView(model: dashModel), size: CGSize(width: 960, height: 700), name: "dashboard_main", dir: dir)
         // Firestone-style navigation: every top-level page and tab gets a reproducible preview
         // so the interaction shell can be reviewed without operating the live window.
