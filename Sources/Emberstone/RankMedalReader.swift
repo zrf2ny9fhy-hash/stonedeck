@@ -157,7 +157,9 @@ final class RankMedalWatcher {
                     )
                 }
             }
-            return
+            // 遮挡或开场动画结束后仍可恢复，两次一组，避免整局高频捕获。
+            guard let lastAttemptAt, Date().timeIntervalSince(lastAttemptAt) >= 20 else { return }
+            attempts = 6
         }
         if let last = lastAttemptAt, Date().timeIntervalSince(last) < 1.1 { return }
         guard !busy else { return }
@@ -183,15 +185,11 @@ final class RankMedalWatcher {
             guard guess.digitConfidence >= 0.60, guess.leagueConfidence >= 0.60 else { return }
             // 等待截图期间可能已经换局或用户手动设置了段位
             guard revision == model.pageRevision, model.snapshot?.gameCreatedToken == token, model.snapshot?.phase != .ended, token == self.currentToken, !model.isManualRankLockedForCurrentGame() else { return }
-            // 天梯选牌页能同时读出「联赛+级数+星数」，是更强的信号；对局内徽章更小、受背景光影响，
-            // 已有选牌页识别结果时不要用这里的低置信颜色分类把它覆盖（实测铂金5曾被误判成青铜5）。
-            if let ladder = RankedLadder(mode: snap.mode),
-               model.rankStarsByLadder[ladder.rawValue] != nil,
-               model.rankPositionsByLadder[ladder.rawValue] != nil {
-                finishedToken = token
-                return
-            }
             guard let ladder = RankedLadder(mode: snap.mode) else { return }
+            // 同联赛的级数变化可由两次徽章读数确认。跨联赛仍需大厅确认，防止背景色污染。
+            if let saved = model.rankPositionsByLadder[ladder.rawValue],
+               model.rankStarsByLadder[ladder.rawValue] != nil,
+               saved.league != guess.position.league { return }
             let confidence = min(guess.digitConfidence, guess.leagueConfidence)
             if model.submitScreenRankObservation(
                 ladder: ladder, position: guess.position, stars: nil,

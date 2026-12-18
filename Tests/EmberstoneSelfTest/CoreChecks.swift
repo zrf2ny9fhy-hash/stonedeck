@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import ImageIO
 import CoreText
 @testable import EmberstoneCore
 
@@ -329,6 +330,25 @@ enum CoreChecks {
 
     /// 竞技场「你的等级 996」与天梯选牌页的亮星计数。
     static func arenaRatingAndRankStarsOCR() {
+        typealias Line = ArenaRatingTextParser.Line
+        let label = Line(text: "你的等级", box: CGRect(x: 0.4, y: 0.6, width: 0.12, height: 0.03))
+        let near = Line(text: "1,250", box: CGRect(x: 0.42, y: 0.54, width: 0.08, height: 0.04))
+        let far = Line(text: "888", box: CGRect(x: 0.8, y: 0.54, width: 0.08, height: 0.04))
+        expect(ArenaRatingTextParser.extractNearby([label, far]) == nil)
+        expect(ArenaRatingTextParser.extractNearby([near, far, label]) == 1250)
+        expect(ArenaRatingTextParser.extractNearby([near, label, Line(text: "评分 6000", box: far.box)]) == nil)
+        expect(ArenaRatingTextParser.extract(from: ["等级 966/1000"]) == nil)
+        expect(ArenaRatingTextParser.extract(from: ["等级 12 34"]) == nil)
+        expect(ArenaRatingTextParser.extract(from: ["评分：６，１２３"]) == 6123)
+        if let path = ProcessInfo.processInfo.environment["STONEDECK_RANK_IMAGE"] {
+            guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+                  let image = CGImageSourceCreateImageAtIndex(src, 0, nil),
+                  let result = RankMedalRecognizer.recognize(image: image) else {
+                fail("本地徽章样本未识别"); return
+            }
+            expect(result.position == RankPosition(league: .platinum, tier: 2))
+            expect(min(result.digitConfidence, result.leagueConfidence) >= 0.60)
+        }
         expect(ArenaRatingTextParser.extract(from: ["你的等级", "996"]) == 996)
         expect(ArenaRatingTextParser.extract(from: ["你的等级 1,250"]) == 1250)
         expect(ArenaRatingTextParser.extract(from: ["你的等級：９９６"]) == 996)

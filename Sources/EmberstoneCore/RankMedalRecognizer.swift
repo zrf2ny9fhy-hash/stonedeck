@@ -197,9 +197,10 @@ public enum RankMedalRecognizer {
                 }
             }
         }
+        var paired = [Comp]()
         if glyphComps.count >= 2 {
             for i in 0..<glyphComps.count {
-                for j in 0..<glyphComps.count where i != j {
+                for j in glyphComps.indices where i < j {
                     let a = glyphComps[i], b = glyphComps[j]
                     let left = a.minX <= b.minX ? a : b
                     let right = a.minX <= b.minX ? b : a
@@ -214,6 +215,7 @@ public enum RankMedalRecognizer {
                     let lcy = (left.minY + left.maxY) / 2
                     let rcy = (right.minY + right.maxY) / 2
                     guard abs(lcy - rcy) <= Int(hRef * 0.18) else { continue }
+                    paired += [left, right]
                     guard let rl = classifyComponent(left, white: white, rw: rw),
                           let rr = classifyComponent(right, white: white, rw: rw) else { continue }
                     let n = rl.digit * 10 + rr.digit
@@ -230,6 +232,8 @@ public enum RankMedalRecognizer {
                 }
             }
         }
+        // 相邻同高数字必须整体读取，不能从好友数等多位数中单独截取一位。
+        candidates.removeAll { $0.comps.count == 1 && paired.contains($0.bbox) }
         // 候选排序：分数优先；同分时双位数字 10 与面积更大的候选优先。
         candidates.sort { a, b in
             let sa = a.score + (a.number == 10 ? 0.025 : 0)
@@ -240,15 +244,14 @@ public enum RankMedalRecognizer {
         guard let best = candidates.first else { return nil }
         guard best.score >= 0.60, best.margin >= 0.03 else { return nil }
 
-        // 5) 联赛颜色：取数字框左右/下方翼片主色（避开上方英雄原画）
+        // 5) 联赛颜色：取数字框左右翼片主色（避开上方英雄原画）
         let lh = best.bbox.maxY - best.bbox.minY + 1
-        let padX = Int(Double(lh) * 1.15)
-        let padY = Int(Double(lh) * 0.25)
+        let padX = Int(Double(lh) * 0.95)
         let inner = Int(Double(lh) * 0.20)
         let sx0 = max(0, best.bbox.minX - padX)
         let sx1 = min(rw - 1, best.bbox.maxX + padX)
-        let sy0 = max(0, best.bbox.minY - padY)
-        let sy1 = min(rh - 1, best.bbox.maxY + Int(Double(lh) * 1.15))
+        let sy0 = max(0, best.bbox.minY)
+        let sy1 = min(rh - 1, best.bbox.maxY)
         var hues: [Double] = [], sats: [Double] = [], vals: [Double] = []
         for y in sy0...sy1 {
             for x in sx0...sx1 {
@@ -395,6 +398,9 @@ public enum RankMedalRecognizer {
     }
 
     /// 模板：系统字体渲染 0–9（多种粗体字体取平均，抵消字体差异）。
+    private static let serifTemplates = (0...9).map {
+        renderDigit($0, font: CTFontCreateWithName("Cochin-Bold" as CFString, 132, nil), size: 160)
+    }
     private static let templates: [[Bool]] = buildTemplates()
 
     private static func buildTemplates() -> [[Bool]] {
@@ -450,7 +456,19 @@ public enum RankMedalRecognizer {
             let dilated = iou(norm, templates[d])
             scored.append((d, raw * 0.7 + dilated * 0.3))
         }
+        // 小徽章为衬线字。常规模板模糊时，要求独立字库给出明显领先的结果。
         scored.sort { $0.1 > $1.1 }
+        if scored[0].1 < 0.60 || scored[0].1 - scored[1].1 < 0.03 {
+            var alt: [(Int, Double)] = []
+            for (d, mask) in serifTemplates.enumerated() {
+                guard let mask else { continue }
+                alt.append((d, rawIoU(norm, mask) * 0.7 + iou(norm, mask) * 0.3))
+            }
+            alt.sort { $0.1 > $1.1 }
+            if alt.count == 10, alt[0].1 >= 0.60, alt[0].1 - alt[1].1 >= 0.08 {
+                scored = alt
+            }
+        }
         guard scored.count >= 2 else { return nil }
         return DigitScore(digit: scored[0].0, score: scored[0].1, margin: scored[0].1 - scored[1].1)
     }

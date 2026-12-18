@@ -141,7 +141,10 @@ final class DeckSelectionWatcher {
                     // 酒馆战棋不能写进竞技场等级，竞技场也不能丢进酒馆战棋字段。
                     page = LobbyPage.resolve(titles: normalizedTop, arena: lobbyArenaMode, battlegrounds: lobbyBattlegroundsMode)
                     ratingObserved = true
-                    let rating = ArenaRatingTextParser.extract(from: lobbyLines)
+                    let rating = ArenaRatingTextParser.extractNearby(observations.compactMap { observation in
+                        guard let text = observation.topCandidates(1).first else { return nil }
+                        return .init(text: text.string, box: observation.boundingBox)
+                    })
                     let mode = ratingGate.observe(arena: page == .arena, battlegrounds: page == .battlegrounds,
                                                   rating: rating, at: ProcessInfo.processInfo.systemUptime)
                     if let mode, let rating {
@@ -202,7 +205,7 @@ final class DeckSelectionWatcher {
                             let colorConfidence = color?.confidence ?? 0
                             let league = colorConfidence >= 0.55
                                 ? color?.league
-                                : model.currentRankPosition?.league
+                                : model.rankPositionsByLadder[lobbyLadder.rawValue]?.league
                             guard let league, league != .legend else { continue }
                             let ladder = lobbyLadder
                             let ocrConfidence = Double(observation.topCandidates(1).first?.confidence ?? 0)
