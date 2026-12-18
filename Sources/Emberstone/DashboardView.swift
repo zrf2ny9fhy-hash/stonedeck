@@ -1093,6 +1093,30 @@ struct OverlayControlCard: View {
                 }
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
+                        Text("对手手牌入手回合标记")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Palette.textPrimary)
+                        Text("在对手卡背上叠加起手/回合号（叠加于炉石窗口）")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Palette.textSecondary)
+                    }
+                    Spacer(minLength: 4)
+                    AccentSwitch(isOn: $model.showOpponentHandOverlay)
+                }
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("棋盘随从入场顺序")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Palette.textPrimary)
+                        Text("在随从上方叠加第几个入场（叠加于炉石窗口）")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Palette.textSecondary)
+                    }
+                    Spacer(minLength: 4)
+                    AccentSwitch(isOn: $model.showBoardOrderOverlay)
+                }
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text("自动跟随炉石选牌 / 组牌")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(Palette.textPrimary)

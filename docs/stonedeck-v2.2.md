@@ -246,3 +246,13 @@ Power.log / Decks.log / Arena.log → 解析器 → GameSnapshot → 牌表补�
 | 标题格复制按钮复制的是卡组代码 | 按钮固定调用 `copyDeckstring()` | 新增 `titleCopyText` / `copyTitleIdentity()`：我方复制 `player?.trackerIdentity ?? storedLocalIdentity`，对手复制 `player?.trackerIdentity`；提示与对勾状态改为「复制我方 ID / 复制对手 ID」（未识别时不写入） |
 
 验证：`swift build` 通过；自测 80/80 组、4,830 条断言通过（合成铂金 1–10 全覆盖、新增钻石 5/10 青蓝分类回归）；真实对局窗口截图复测 `platinum:1`（0.636/0.78）、`platinum:2`（0.752/0.78），真实钻石 10 徽章像素复测 `diamond:10`（0.662/0.80），大厅搜索区合成图 `diamond:10`。私人截图不入库。
+
+### 8.11 v2.2.8：竞技场牌库补全修复 + 对手手牌/棋盘覆盖层
+
+| 问题 | 原因 | 修正 |
+| --- | --- | --- |
+| 竞技场对局牌库全显示「未知卡牌」（交易牌/洗入牌进牌库后不识别） | 竞技场选牌得到的 30 张牌表（`arenaDraftDeck` / `lastArenaDeck`）没有接入牌库补全链路 `completionDeck`，而竞技场不点收藏卡组、`DeckDetector` 又检测不到竞技场牌表，导致 `importedDeck == nil`，未抽到的牌全走 `unknownDeckCount` | `completionDeck` 在 `raw.mode == .arena` 时优先返回 `arenaDraftDeck ?? lastArenaDeck`（经 `isCompatible` 校验职业/张数），再走 `completingUnknownDeck` 用牌表补全；天梯卡组检测链路不变 |
+| T06 对手手牌入手回合未叠加到游戏画面 | 数据（`opponentSlots` 的 ZONE_POSITION / 入手回合）只在侧栏 `OpponentHandStrip` 里显示，没有 Firestone 式的「覆盖在对手卡背上方」定位 | 新增透明覆盖层窗口 `BoardHandOverlayController`（`ignoresMouseEvents`、`CGWindowList` 跟踪炉石窗口 frame、非炉石前台自动隐藏）+ `BoardHandOverlayView`，按 Firestone `buildHandAdjustment` 1–12 张手写偏移表（positionLeft/Top，单位 0.2 vw）把入手回合号（起手 M / 回合数字）排成弧形；已知牌金色、本回合抽到绿色 |
+| T07 随从入场顺序未叠加到随从上方 | `MinionInfo.playOrder` 只在侧栏行内序号徽章显示，未叠加到棋盘 | 同一覆盖层里，我方随从（下半区 ~0.80H）与对手随从（上半区 ~0.34H）按 `zonePosition` 排序后用排序 index 均分在中央区域，显示 `playOrder` 序号；无入场记录不显示 |
+
+验证：`swift build` 通过；自测 80/80 组、4,830 条断言通过；快照 `overlay_board_hand.png`（1600×900）显示 4 个对手手牌圆形标记（M/3/4/6）+ 3 个随从方形序号（5/6/7，白银之手新兵无入场记录故不显示）。设置页「记牌器悬浮窗」新增「对手手牌入手回合标记」「棋盘随从入场顺序」两个开关。竞技场补全依赖诊断复现（`模式: arena`、`剩余牌` 为空、`竞技场预览` 有 30 张牌表）。

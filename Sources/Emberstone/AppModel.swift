@@ -235,6 +235,20 @@ final class AppModel: ObservableObject {
             if !isPreview { UserDefaults.standard.set(showCounters, forKey: "showCounters") }
         }
     }
+    /// T06：对手手牌入手回合标记（叠加到炉石窗口上方，显示 M/回合号）。默认开启。
+    @Published var showOpponentHandOverlay: Bool = (UserDefaults.standard.object(forKey: "showOpponentHandOverlay") as? Bool) ?? true {
+        didSet {
+            guard oldValue != showOpponentHandOverlay else { return }
+            if !isPreview { UserDefaults.standard.set(showOpponentHandOverlay, forKey: "showOpponentHandOverlay") }
+        }
+    }
+    /// T07：棋盘随从入场顺序标记（叠加到炉石窗口上方，显示第几个入场）。默认开启。
+    @Published var showBoardOrderOverlay: Bool = (UserDefaults.standard.object(forKey: "showBoardOrderOverlay") as? Bool) ?? true {
+        didSet {
+            guard oldValue != showBoardOrderOverlay else { return }
+            if !isPreview { UserDefaults.standard.set(showBoardOrderOverlay, forKey: "showBoardOrderOverlay") }
+        }
+    }
     /// 奥秘候选的手动排除集合（仅本局 UI；新一局清空）。
     @Published var manuallyExcludedSecretCardIDs: Set<String> = []
     /// 全局效果小面板是否折叠到标题栏（最小化）；位置不变，再次点击按钮恢复展开高度。
@@ -1347,10 +1361,17 @@ final class AppModel: ObservableObject {
     }
 
     /// 选哪套卡组来补全牌库：
-    /// 1) 刚刚点击「开始」时炉石日志里写出的那套牌（精确、开局就能补满）；
-    /// 2) 已经自动检测到的卡组；
-    /// 3) 还没有任何可用的牌作证据时，若只有一套职业/张数都吻合的卡组（优先当前选中的），直接采用。
+    /// 1) 竞技场对局：用竞技场选到的 30 张牌表（`arenaDraftDeck` / `lastArenaDeck`），
+    ///    否则交易牌/洗入牌会因牌库卡牌 ID 重新未知而无法补全；
+    /// 2) 刚刚点击「开始」时炉石日志里写出的那套牌（精确、开局就能补满）；
+    /// 3) 已经自动检测到的卡组；
+    /// 4) 还没有任何可用的牌作证据时，若只有一套职业/张数都吻合的卡组（优先当前选中的），直接采用。
     private func completionDeck(for raw: GameSnapshot, detection: DeckDetection) -> Deck? {
+        if raw.mode == .arena {
+            if let deck = arenaDraftDeck ?? lastArenaDeck, isCompatible(deck, with: raw) {
+                return deck
+            }
+        }
         if let queued = selectedCollectionDeck?.asDeck(), isCompatible(queued, with: raw) {
             return queued
         }

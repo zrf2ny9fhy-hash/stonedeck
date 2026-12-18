@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var overlayController: OverlayWindowController?
     private var effectsController: GlobalEffectsPanelController?
+    private var boardHandOverlayController: BoardHandOverlayController?
     private var deckSelectionWatcher: DeckSelectionWatcher?
     private var cardHoverWatcher: CardHoverWatcher?
     private var rankMedalWatcher: RankMedalWatcher?
@@ -23,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         terminateOtherInstances()
         overlayController = OverlayWindowController(model: model)
         effectsController = GlobalEffectsPanelController(model: model)
+        boardHandOverlayController = BoardHandOverlayController(model: model)
         dashboardController = DashboardWindowController(model: model)
         setupStatusItem()
         setupMainMenu()

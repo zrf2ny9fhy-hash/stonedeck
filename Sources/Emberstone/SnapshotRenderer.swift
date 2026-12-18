@@ -108,6 +108,8 @@ enum SnapshotRenderer {
         if let snap = snaps[14] {
             show(snap, title: previewTitle)
             renderPanels("overlay_turn13")
+            // T06/T07 覆盖层预览：对手手牌入手回合 + 双方随从入场顺序（叠加到炉石窗口画面的透明层）。
+            render(BoardHandOverlayView(model: overlayModel), size: CGSize(width: 1600, height: 900), name: "overlay_board_hand", dir: dir)
             overlayModel.compactPanels = ["opponent", "local"]
             renderPanels("compact")
             let preview = TrackerPanelView(model: overlayModel, side: .local, focus: .deck, draws: 3)

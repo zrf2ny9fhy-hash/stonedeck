@@ -3,10 +3,17 @@
 > 本版并入：《stonedeck「学习我的打法」开发文档（v0.4，经审阅修订）》全文，见篇末「附篇：打法学习 / D5–D6」。附篇保留原 §0–§14 编号，文内 § 引用均指附篇。
 > 适用基线：stonedeck **v2.0.38**（2026-12-18 自测 **73 组 / 4606 条断言通过**）
 > 代码范围：`Sources/EmberstoneCore`（解析与快照）+ `Sources/Emberstone`（App/UI）+ `Tests/EmberstoneSelfTest` + `scripts/` + `docs/`
-> 当前版本 v2.2.7。新工作按 [2.2 开发与验收计划](stonedeck-v2.2.md) 跟踪。
+> 当前版本 v2.2.8。新工作按 [2.2 开发与验收计划](stonedeck-v2.2.md) 跟踪。
 > 定位：面向 Firestone 功能对齐的可执行开发文档；已实现项在 §0.0、§0.3、§1.2 和各节标题中标注，未标注的 P1 及之后项目默认尚未实现。
 
 ## 当前开发计划（v2.0.38 之后）
+
+### v2.2.8 · 竞技场牌库补全修复 + 对手手牌/棋盘覆盖层
+
+- **竞技场牌库补全**：`completionDeck` 在竞技场模式（`raw.mode == .arena`）优先用 `arenaDraftDeck ?? lastArenaDeck` 补全牌库，修复竞技场对局未抽到的牌全显示「未知卡牌」（交易牌/洗入牌回牌库后同样生效）；天梯卡组检测链路不变。
+- **T06 对手手牌入手回合覆盖层**：新增 `BoardHandOverlayController` + `BoardHandOverlayView`，透明 `ignoresMouseEvents` 窗口铺满炉石窗口，按 Firestone `buildHandAdjustment` 手写偏移表（1–12 张的 positionLeft/Top）把对手手牌入手回合号（起手 M / 回合数字）排成弧形。
+- **T07 棋盘入场顺序覆盖层**：双方随从上方叠加 `playOrder` 序号，我方下半区、对手上半区，按 `zonePosition` 排序后均分；无入场记录（召唤/衍生）不显示。
+- 两块覆盖层前台非炉石（或本应用）时自动隐藏；「记牌器悬浮窗」设置新增两个开关。记录见 [2.2 计划 §8.11](stonedeck-v2.2.md#811-v228竞技场牌库补全修复--对手手牌棋盘覆盖层)。
 
 ### v2.2.7 · 段位识别修复与标题格复制 ID
 
