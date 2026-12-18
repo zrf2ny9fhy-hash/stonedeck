@@ -292,3 +292,11 @@ Power.log / Decks.log / Arena.log → 解析器 → GameSnapshot → 牌表补�
 | 对手手牌回合号对位不准（反复校准仍偏） | v2.2.10 为「跨分辨率」删掉了 Firestone 手写 `buildHandAdjustment` 扇形偏移表，改用水平均分+弧线近似，且把垂直单位误当成 vw（窗口宽）；Firestone 源码明确 `cardPositionTop` 用 **vh**（窗口高），因游戏区域高度不随窗口缩放 | 恢复 `FirestoneHandAdjustment` 1–12 张表；水平 `0.2×positionLeft×vw + 中心 50%`、垂直 `0.2×positionTop×vh`（相对窗口顶部） |
 
 验证：`swift build` 通过；自测 81/81 组、4,837 断言通过；快照 overlay_board_hand.png 中 4 个对手手牌标记在 31%–58% 宽、2%–5.8% 高（positionTop ×0.2 vh），贴合真实炉石对手手牌卡背扇形（30%–60% 宽、顶部）。Firestone 表 positionLeft 间距不等（-95/-52/-7/39），精确匹配卡背扇形而非均分。
+
+### 8.16 v2.2.13：交易牌/洗入牌导致牌库补全整体失效的修复
+
+| 问题 | 原因 | 修正 |
+| --- | --- | --- |
+| 竞技场牌库又显示「未知卡牌」（牌库 10 张全未知，`剩余` 字段空） | 交易牌（灶头厨师 VAC_337 可交易）回牌库时炉石 `HIDE_ENTITY` 旧 entity 并重建新 entity（entity ID 10→12→82），加上开局重连快照重建，导致牌库已揭示卡牌 CardID 丢失、`remainingDeck` 骤降为空；`completingUnknownDeck` 完整卡组要求 `sumExpected == unknownDeckCount`，交易/洗入/重连导致 ±几张偏差时整体放弃 | `DeckInference.completingUnknownDeck`：偏差 ≤3 张（符合交易/洗入特征）时降级填充 `fillTotal = min(sumExpected, unknownDeckCount)`，剩余卡位保持未知；偏差 >3 张仍严格拒绝（保留「错配卡组不硬套」保护，测试 `deckCompletionFillsHiddenDeckCards` 的火球术错配卡组偏差 4 仍拒绝） |
+
+验证：`swift build` 通过；自测 81/81 组、4,837 条断言通过（`deckCompletionFillsHiddenDeckCards` 的错配卡组/40张卡组保护断言保留）。诊断复现：当前会话竞技场战士（HERO_01e，牌表 9613875906 就绪 30 张）牌库 10 张全未知，`剩余` 空，交易牌灶头厨师反复交易（entity ID 10→12→82）。

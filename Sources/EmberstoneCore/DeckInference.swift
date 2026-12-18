@@ -62,15 +62,26 @@ extension GameSnapshot {
             }
         }
         guard sumExpected > 0 else { return self }
-        if !isPartial {
-            guard sumExpected == unknownDeckCount else { return self }
+        // 完整卡组原则上要求数量正好对上，避免伪精确。但「交易牌/洗入牌」回牌库会让炉石重建 entity，
+        // 使 unknownDeckCount 与 sumExpected 出现 ±几张的偏差（那些牌其实还在牌库，只是 CardID 暂时丢失）。
+        // 只有偏差较小（≤3 张，符合交易/洗入的特征）才降级填充；偏差大说明卡组根本不匹配，保持严格拒绝。
+        let fillTotal: Int
+        if isPartial {
+            fillTotal = min(unknownDeckCount, sumExpected)
+        } else {
+            let diff = abs(sumExpected - unknownDeckCount)
+            if diff == 0 {
+                fillTotal = sumExpected
+            } else if diff <= 3 {
+                fillTotal = min(sumExpected, unknownDeckCount)
+            } else {
+                return self   // 卡组不匹配，不硬套
+            }
         }
-
-        // 部分卡组：最多填满现有未知卡位；剩余未知卡位继续保留
-        var remainingToFill = min(unknownDeckCount, sumExpected)
-        let fillTotal = remainingToFill
+        guard fillTotal > 0 else { return self }
 
         // 合并进 remainingDeck
+        var remainingToFill = fillTotal
         var merged = remainingDeck
         for item in expected {
             guard remainingToFill > 0 else { break }

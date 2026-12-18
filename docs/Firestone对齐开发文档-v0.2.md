@@ -3,10 +3,16 @@
 > 本版并入：《stonedeck「学习我的打法」开发文档（v0.4，经审阅修订）》全文，见篇末「附篇：打法学习 / D5–D6」。附篇保留原 §0–§14 编号，文内 § 引用均指附篇。
 > 适用基线：stonedeck **v2.0.38**（2026-12-18 自测 **73 组 / 4606 条断言通过**）
 > 代码范围：`Sources/EmberstoneCore`（解析与快照）+ `Sources/Emberstone`（App/UI）+ `Tests/EmberstoneSelfTest` + `scripts/` + `docs/`
-> 当前版本 v2.2.12。新工作按 [2.2 开发与验收计划](stonedeck-v2.2.md) 跟踪。
+> 当前版本 v2.2.13。新工作按 [2.2 开发与验收计划](stonedeck-v2.2.md) 跟踪。
 > 定位：面向 Firestone 功能对齐的可执行开发文档；已实现项在 §0.0、§0.3、§1.2 和各节标题中标注，未标注的 P1 及之后项目默认尚未实现。
 
 ## 当前开发计划（v2.0.38 之后）
+
+### v2.2.13 · 交易牌/洗入牌导致牌库补全整体失效的修复
+
+- 用户反馈竞技场牌库又显示「未知卡牌」。定位：交易牌（灶头厨师 VAC_337，可交易关键词）回牌库时炉石 `HIDE_ENTITY` 旧 entity 并重建新 entity，加上开局重连快照重建，导致牌库已揭示卡牌的 CardID 丢失、`remainingDeck` 变空。
+- 根因：`DeckInference.completingUnknownDeck` 完整卡组要求 `sumExpected == unknownDeckCount`，交易/洗入/重连导致两者出现 ±几张偏差时整体放弃补全。
+- 修复：偏差 ≤3 张时降级填充（`fillTotal = min(sumExpected, unknownDeckCount)`，剩余卡位保持未知）；偏差 >3 张（卡组根本不匹配）仍严格拒绝，保留「错配卡组不硬套」保护。记录见 [2.2 计划 §8.16](stonedeck-v2.2.md#816-v2213交易牌洗入牌导致牌库补全整体失效的修复)。
 
 ### v2.2.12 · 对手手牌标记恢复 Firestone 偏移表 + 修正垂直单位
 
