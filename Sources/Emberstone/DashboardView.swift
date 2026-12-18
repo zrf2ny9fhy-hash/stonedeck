@@ -12,6 +12,9 @@ struct DashboardView: View {
     @State private var activeSection: DashboardSection = .constructed
     @State private var constructedTab: ConstructedTab = .myDecks
     @State private var arenaTab: ArenaTab = .runs
+    @State private var visitedSections: Set<DashboardSection> = [.constructed]
+    @State private var visitedConstructedTabs: Set<ConstructedTab> = [.myDecks]
+    @State private var visitedArenaTabs: Set<ArenaTab> = [.runs]
 
     init(
         model: AppModel,
@@ -23,6 +26,9 @@ struct DashboardView: View {
         _activeSection = State(initialValue: initialSection)
         _constructedTab = State(initialValue: initialConstructedTab)
         _arenaTab = State(initialValue: initialArenaTab)
+        _visitedSections = State(initialValue: [initialSection])
+        _visitedConstructedTabs = State(initialValue: [initialConstructedTab])
+        _visitedArenaTabs = State(initialValue: [initialArenaTab])
     }
 
     var body: some View {
@@ -34,6 +40,7 @@ struct DashboardView: View {
                     onSelect: { raw in
                         guard let section = DashboardSection(rawValue: raw) else { return }
                         activeSection = section
+                        visitedSections.insert(section)
                     }
                 )
                 Rectangle()
@@ -46,15 +53,27 @@ struct DashboardView: View {
                         .fill(Palette.cardStroke)
                         .frame(height: 1)
                         .padding(.horizontal, 18)
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            sectionTabs
-                            sectionContent
+                    ScrollViewReader { proxy in
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                sectionTabs
+                                sectionContent
+                            }
+                            .id("dashboardTop")
+                            .frame(maxWidth: 980)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.horizontal, 18)
+                            .padding(.bottom, 14)
                         }
-                        .frame(maxWidth: 980)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.horizontal, 18)
-                        .padding(.bottom, 14)
+                        .onChange(of: activeSection) { _, _ in
+                            proxy.scrollTo("dashboardTop", anchor: .top)
+                        }
+                        .onChange(of: constructedTab) { _, _ in
+                            proxy.scrollTo("dashboardTop", anchor: .top)
+                        }
+                        .onChange(of: arenaTab) { _, _ in
+                            proxy.scrollTo("dashboardTop", anchor: .top)
+                        }
                     }
                 }
                 .padding(.top, 18)
@@ -75,7 +94,10 @@ struct DashboardView: View {
                 },
                 selectedID: constructedTab.rawValue,
                 onSelect: { raw in
-                    if let tab = ConstructedTab(rawValue: raw) { constructedTab = tab }
+                    if let tab = ConstructedTab(rawValue: raw) {
+                        constructedTab = tab
+                        visitedConstructedTabs.insert(tab)
+                    }
                 }
             )
         case .arena:
@@ -85,7 +107,10 @@ struct DashboardView: View {
                 },
                 selectedID: arenaTab.rawValue,
                 onSelect: { raw in
-                    if let tab = ArenaTab(rawValue: raw) { arenaTab = tab }
+                    if let tab = ArenaTab(rawValue: raw) {
+                        arenaTab = tab
+                        visitedArenaTabs.insert(tab)
+                    }
                 }
             )
         case .battlegrounds, .collection, .history, .tools:
@@ -95,7 +120,26 @@ struct DashboardView: View {
 
     @ViewBuilder
     private var sectionContent: some View {
-        switch activeSection {
+        // Keep visited pages in the tree: switching back restores search text, deck draft,
+        // filters and card selections (Firestone tabs behave this way). Inactive pages are
+        // zero-height/clipped rather than removed, so SwiftUI preserves their @State.
+        ZStack(alignment: .topLeading) {
+            ForEach(DashboardSection.allCases.filter { visitedSections.contains($0) }) { section in
+                let active = section == activeSection
+                sectionPage(section)
+                    .frame(height: active ? nil : 0, alignment: .topLeading)
+                    .clipped()
+                    .opacity(active ? 1 : 0)
+                    .allowsHitTesting(active)
+                    .accessibilityHidden(!active)
+                    .zIndex(active ? 1 : 0)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sectionPage(_ section: DashboardSection) -> some View {
+        switch section {
         case .constructed:
             constructedContent
         case .arena:
@@ -128,7 +172,23 @@ struct DashboardView: View {
 
     @ViewBuilder
     private var constructedContent: some View {
-        switch constructedTab {
+        ZStack(alignment: .topLeading) {
+            ForEach(ConstructedTab.allCases.filter { visitedConstructedTabs.contains($0) }) { tab in
+                let active = tab == constructedTab
+                constructedPage(tab)
+                    .frame(height: active ? nil : 0, alignment: .topLeading)
+                    .clipped()
+                    .opacity(active ? 1 : 0)
+                    .allowsHitTesting(active)
+                    .accessibilityHidden(!active)
+                    .zIndex(active ? 1 : 0)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func constructedPage(_ tab: ConstructedTab) -> some View {
+        switch tab {
         case .myDecks:
             VStack(spacing: 14) {
                 MyDecksPage(model: model, openDeckDetail: { openDeckDetail(.collection($0)) })
@@ -169,7 +229,23 @@ struct DashboardView: View {
 
     @ViewBuilder
     private var arenaContent: some View {
-        switch arenaTab {
+        ZStack(alignment: .topLeading) {
+            ForEach(ArenaTab.allCases.filter { visitedArenaTabs.contains($0) }) { tab in
+                let active = tab == arenaTab
+                arenaPage(tab)
+                    .frame(height: active ? nil : 0, alignment: .topLeading)
+                    .clipped()
+                    .opacity(active ? 1 : 0)
+                    .allowsHitTesting(active)
+                    .accessibilityHidden(!active)
+                    .zIndex(active ? 1 : 0)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func arenaPage(_ tab: ArenaTab) -> some View {
+        switch tab {
         case .runs:
             ArenaRunsCard(model: model, openDeckDetail: { openDeckDetail($0) })
         case .stats:
