@@ -15,12 +15,14 @@ struct DashboardView: View {
     @State private var visitedSections: Set<DashboardSection> = [.constructed]
     @State private var visitedConstructedTabs: Set<ConstructedTab> = [.myDecks]
     @State private var visitedArenaTabs: Set<ArenaTab> = [.runs]
+    private let initialBattlegroundsTab: BattlegroundsTab
 
     init(
         model: AppModel,
         initialSection: DashboardSection = .constructed,
         initialConstructedTab: ConstructedTab = .myDecks,
-        initialArenaTab: ArenaTab = .runs
+        initialArenaTab: ArenaTab = .runs,
+        initialBattlegroundsTab: BattlegroundsTab = .overview
     ) {
         _model = ObservedObject(wrappedValue: model)
         _activeSection = State(initialValue: initialSection)
@@ -29,6 +31,7 @@ struct DashboardView: View {
         _visitedSections = State(initialValue: [initialSection])
         _visitedConstructedTabs = State(initialValue: [initialConstructedTab])
         _visitedArenaTabs = State(initialValue: [initialArenaTab])
+        self.initialBattlegroundsTab = initialBattlegroundsTab
     }
 
     var body: some View {
@@ -145,8 +148,7 @@ struct DashboardView: View {
         case .arena:
             arenaContent
         case .battlegrounds:
-            BattlegroundsScoreCard(model: model)
-                .frame(maxWidth: 440)
+            BattlegroundsPage(model: model, initialTab: initialBattlegroundsTab)
         case .collection:
             CollectionPage()
         case .history:
