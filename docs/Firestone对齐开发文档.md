@@ -273,10 +273,8 @@ Cron 每小时  ──读新对象──► 按 deck_hash×mode×rank×time_wind
 > 共同前提：每个模块都要新增自己的 `GameSnapshot` 子类型或独立解析器，不要污染传统对战的 `PowerLogParser`。
 
 ### C18 · 酒馆战棋
-- 新解析器 `BattlegroundsLogParser`：战棋日志有独立的英雄、酒馆等级、随从、战斗结果标签（`GameType=GT_BATTLEGROUNDS` 已能识别模式）。
-- MVP 范围：英雄选择时的个人胜率、对局中对手最后阵容、回合计数、战斗结果；**暂不做模拟器**。
-- 数据：`raw` 上传增加 `bgs` 分支，聚合出英雄/任务/奖励的全局统计（Firestone 用静态 gzip JSON 发布）。
-- 验收：用一局真实战棋 Power.log 跑通解析，快照截图入库 `docs/screenshots/`。
+
+本节由[酒馆战棋开发与验收计划](battlegrounds.md)接续。先按 Firestone 完成三个界面的操作流程，再接入单排战前阵容、历史与评分。模拟器单独验收。原始日志、真实截图和录像仅留本机，公开回归使用合成数据。
 
 ### C19 · 竞技场选牌助手
 - 复用 `handleChoiceLine` 的 `ChoiceRecord`（A10 新增），在选牌页 overlay 显示三选一的卡牌统计。

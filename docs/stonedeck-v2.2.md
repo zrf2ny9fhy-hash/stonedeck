@@ -4,6 +4,8 @@
 
 基线为 [v2.1.6](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/tag/v2.1.6)。本文管理 2.2 起的任务，已有战绩、日志解析、权限和版本演进见[历史开发文档](Firestone对齐开发文档-v0.2.md)。版本安排表示实现顺序。验收记录单列，未验证的能力不能标为完成。
 
+战棋 T11、T12 已细分为[酒馆战棋开发计划](battlegrounds.md)。按 Firestone 的主客户端、局内浮层和独立战棋窗口先做交互验收，阶段号不占用客户端版本号。
+
 ## 1. 对照方法与边界
 
 参考用户提供的 Firestone 图库（编号沿用文件名前三位）及 [Firestone 公开仓库快照](https://github.com/Zero-to-Heroes/firestone/tree/0a30f066eb77a417637d95cec86444456f607ba1)。本次检索全仓目录，重点审阅 12 个 TypeScript 组件与 10 份样式文件的结构、输入和交互。客户端、竞技场、战棋仅做入口盘点，后续分模块复核。没有解包二进制。依据[参考产品条款](https://github.com/Zero-to-Heroes/firestone/blob/0a30f066eb77a417637d95cec86444456f607ba1/tos.md)，独立实现行为，不复制其代码、品牌、原图或私有服务。图库与真实玩家样本均不进仓库。
