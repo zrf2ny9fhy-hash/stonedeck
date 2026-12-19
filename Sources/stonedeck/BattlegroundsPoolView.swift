@@ -7,15 +7,16 @@ struct BattlegroundsPoolView: View {
     @State private var cards: [CardInfo] = []
     @State private var filter = BattlegroundsFilter()
     @State private var selected: String?
+    @State private var detailCardID: String?
     @State private var loaded = false
     @AppStorage("bgPinnedIDs") private var pinnedRaw = ""
     private var pinned: Set<String> { Set(pinnedRaw.split(separator: ",").map(String.init)) }
-    private static let mechanics = ["BATTLECRY":"战吼", "DEATHRATTLE":"亡语", "DIVINE_SHIELD":"圣盾",
+    static let mechanics = ["BATTLECRY":"战吼", "DEATHRATTLE":"亡语", "DIVINE_SHIELD":"圣盾",
                                     "TAUNT":"嘲讽", "REBORN":"复生", "WINDFURY":"风怒", "MAGNETIC":"磁力",
                                     "BACON_RALLY":"进击", "AVENGE":"复仇", "VENOMOUS":"烈毒",
                                     "STEALTH":"潜行", "CHOOSE_ONE":"抉择", "END_OF_TURN_TRIGGER":"回合结束",
                                     "START_OF_COMBAT":"战斗开始"]
-    private static let tribes = ["ABERRATION":"畸变怪", "BEAST":"野兽", "DEMON":"恶魔", "DRAGON":"龙", "ELEMENTAL":"元素", "MECHANICAL":"机械", "MURLOC":"鱼人", "NAGA":"纳迦", "PIRATE":"海盗", "QUILBOAR":"野猪人", "UNDEAD":"亡灵", "ALL":"全部种族随从"]
+    static let tribes = ["ABERRATION":"畸变怪", "BEAST":"野兽", "DEMON":"恶魔", "DRAGON":"龙", "ELEMENTAL":"元素", "MECHANICAL":"机械", "MURLOC":"鱼人", "NAGA":"纳迦", "PIRATE":"海盗", "QUILBOAR":"野猪人", "UNDEAD":"亡灵", "ALL":"全部种族随从"]
     private let rose = Color(red: 0.91, green: 0.58, blue: 0.77)
 
     private struct Group: Identifiable {
@@ -31,9 +32,29 @@ struct BattlegroundsPoolView: View {
     }
 
     var body: some View {
+        SwiftUI.Group {
+            if let detailCardID {
+                BattlegroundsCardDetailView(cardID: detailCardID, onBack: { self.detailCardID = nil })
+            } else {
+                listBody
+            }
+        }
+        .font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
+        .buttonStyle(.plain).environment(\.colorScheme, .dark)
+        .background(Color(red: 0.13, green: 0.06, blue: 0.14))
+        .overlay(Rectangle().strokeBorder(rose.opacity(0.35)))
+        .task(id: revision) {
+            let next = await Task.detached(priority: .utility) { CardDB.shared.battlegroundsPool() }.value
+            guard !Task.isCancelled else { return }
+            cards = next
+            loaded = true
+        }
+    }
+
+    private var listBody: some View {
         let marks = pinned
         let results = filter.apply(to: cards, pinned: marks)
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             HStack {
                 Image(systemName: "rectangle.stack.fill").foregroundStyle(Palette.gold)
                 Text("战棋卡池").bold()
@@ -83,16 +104,6 @@ struct BattlegroundsPoolView: View {
                 Button("重置筛选") { filter = BattlegroundsFilter(); selected = nil }
                     .foregroundStyle(Palette.gold)
             }.padding(10).background(.black.opacity(0.24))
-        }
-        .font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
-        .buttonStyle(.plain).environment(\.colorScheme, .dark)
-        .background(Color(red: 0.13, green: 0.06, blue: 0.14))
-        .overlay(Rectangle().strokeBorder(rose.opacity(0.35)))
-        .task(id: revision) {
-            let next = await Task.detached(priority: .utility) { CardDB.shared.battlegroundsPool() }.value
-            guard !Task.isCancelled else { return }
-            cards = next
-            loaded = true
         }
     }
 
@@ -154,10 +165,9 @@ struct BattlegroundsPoolView: View {
     }
 
     private func row(_ card: CardInfo, marked: Bool) -> some View {
-        let expanded = selected == card.id
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
-                Button { selected = expanded ? nil : card.id } label: {
+                Button { detailCardID = card.id } label: {
                     HStack(spacing: 6) {
                         Text("\(card.techLevel ?? 0)★").foregroundStyle(Palette.gold).frame(width: 28)
                         Text(card.name).bold().lineLimit(1)
@@ -177,7 +187,9 @@ struct BattlegroundsPoolView: View {
                             .mask(LinearGradient(colors: [.clear, .white, .white.opacity(0.35)], startPoint: .leading, endPoint: .trailing))
                             .opacity(0.66).allowsHitTesting(false)
                     }.contentShape(Rectangle())
-                }.help(card.name + "\n" + card.plainText)
+                }
+                .background(CardHoverArea(cardID: card.id, mode: .battlegrounds))
+                .help(card.name + " · 点击查看完整详情")
                 Button {
                     var ids = pinned
                     if ids.remove(card.id) == nil { ids.insert(card.id) }
@@ -187,20 +199,7 @@ struct BattlegroundsPoolView: View {
                     Image(systemName: marked ? "pin.fill" : "pin").frame(width: 31, height: 31)
                         .foregroundStyle(marked ? Palette.gold : rose.opacity(0.7)).contentShape(Rectangle())
                 }.help(marked ? "取消标记" : "标记卡牌")
-            }.background(expanded ? rose.opacity(0.2) : .white.opacity(0.07))
-            if expanded {
-                VStack(alignment: .leading, spacing: 4) {
-                    let races = card.races ?? card.race.map { [$0] } ?? []
-                    Text(([card.name] + races.compactMap { Self.tribes[$0] }).joined(separator: " · ")).bold()
-                    if !card.plainText.isEmpty { Text(card.plainText) }
-                    if let id = card.battlegroundsPremiumDbfId, let gold = CardDB.shared.card(dbfId: id) {
-                        Divider()
-                        let stats = [gold.attack, gold.health].compactMap { $0 }.map(String.init).joined(separator: "/")
-                        Text("金色  " + stats).foregroundStyle(Palette.gold)
-                        Text(gold.plainText)
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
-            }
+            }.background(.white.opacity(0.07))
         }
     }
 }

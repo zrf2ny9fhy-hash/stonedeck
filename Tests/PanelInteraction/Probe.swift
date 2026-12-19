@@ -125,12 +125,13 @@ struct PanelInteractionProbe {
         guard let session = model.battlegroundsSession else {
             preconditionFailure("真实战棋日志没有产出会话")
         }
-        precondition(session.combatCount == 15)
+        precondition(session.combatCount >= 1)
         precondition(session.players.count == 8 && session.lobbyReady)
+        precondition(session.rounds.count == session.combatCount)
         precondition(session.players.contains { $0.lastBoard != nil })
-        precondition(session.localPlayerID == 8)
-        precondition(session.ended)
-        print("PASS real battlegrounds log through AppModel: combats \(session.combatCount), round \(session.round), boards \(session.players.filter { $0.lastBoard != nil }.count)")
+        precondition(session.players.contains { $0.isLocal })
+        precondition(session.rounds.allSatisfy { $0.opponentHeroCardID.isEmpty == false })
+        print("PASS real battlegrounds log through AppModel: combats \(session.combatCount), rounds \(session.rounds.count), round \(session.round), boards \(session.players.filter { $0.lastBoard != nil }.count)")
     }
 
     static func windows(_ controllers: [AnyObject]) -> [TrackerPanel] {

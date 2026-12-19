@@ -91,6 +91,7 @@ struct BattlegroundsPage: View {
             }
         case .overview:
             VStack(alignment: .leading, spacing: 10) {
+                BGLiveMatchCard(model: model)
                 BattlegroundsScoreCard(model: model)
                     .frame(maxWidth: 440)
                 BGPendingNotice(

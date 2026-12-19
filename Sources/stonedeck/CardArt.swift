@@ -185,8 +185,20 @@ final class CardArtStore: ObservableObject {
             renderInFlight.remove(cardID)
             pumpRender()
         }
+        // 酒馆战棋卡牌不在 `v1/render/latest` 的卡池里（404），HearthstoneJSON 另有
+        // `v1/bgs/latest` 的战棋卡面（普通/金色随从与酒馆法术都有）。
+        var urls: [URL] = []
         for candidate in Self.candidateIDs(for: cardID) {
-            guard let url = URL(string: "https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/\(candidate).png") else { continue }
+            if let url = URL(string: "https://art.hearthstonejson.com/v1/render/latest/zhCN/512x/\(candidate).png") {
+                urls.append(url)
+            }
+        }
+        for candidate in Self.candidateIDs(for: cardID) {
+            if let url = URL(string: "https://art.hearthstonejson.com/v1/bgs/latest/zhCN/512x/\(candidate).png") {
+                urls.append(url)
+            }
+        }
+        for url in urls {
             do {
                 let (data, response) = try await session.data(from: url)
                 guard let http = response as? HTTPURLResponse, http.statusCode == 200, !data.isEmpty,

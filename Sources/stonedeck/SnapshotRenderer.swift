@@ -537,6 +537,17 @@ enum SnapshotRenderer {
         render(BattlegroundsOpponentTooltipView(model: bgHoverModel),
                size: CGSize(width: 664, height: 112), name: "bg_hover_tooltip", dir: dir)
 
+        let bgLiveModel = AppModel(preview: true)
+        bgLiveModel.setBattlegroundsPreview(bgHoverState, hoverPlace: nil)
+        let bgLiveCard = BGLiveMatchCard(model: bgLiveModel)
+        let bgLiveHeight = max(240, fittingHeight(bgLiveCard, width: 820))
+        render(bgLiveCard, size: CGSize(width: 820, height: bgLiveHeight), name: "bg_live_match", dir: dir)
+
+        // 战棋卡池的完整卡牌详情（复用构筑模式的 CardTooltipBody）
+        CardArtStore.shared.prefetchRendersAndWait(["BG37_238"])
+        render(BattlegroundsCardDetailView(cardID: "BG37_238", onBack: {}),
+               size: CGSize(width: 310, height: 575), name: "bg_card_detail", dir: dir)
+
         print("渲染完成：\(dir.path)")
     }
 
@@ -551,7 +562,7 @@ enum SnapshotRenderer {
             BGUnit(entityID: 9006, cardID: "BG20_100", attack: 5, health: 5, tier: 2, reborn: true)
         ]
         let heroes = ["BG34_HERO_002", "BG31_HERO_006", "BG24_HERO_100", "BG22_HERO_201",
-                      "TB_BaconShop_HERO_16", "BG26_HERO_102", "BG28_HERO_400_SKIN_B", "BG34_HERO_002"]
+                      "TB_BaconShop_HERO_16", "BG26_HERO_102", "BG28_HERO_400_SKIN_B", "TB_BaconShop_HERO_72"]
         var players: [BGLobbyPlayer] = []
         for i in 0..<8 {
             let place = i + 1
@@ -574,9 +585,17 @@ enum SnapshotRenderer {
             }
             players.append(player)
         }
+        let rounds = [
+            BGRoundRecord(round: 6, opponentSeat: 5, opponentHeroCardID: heroes[4],
+                          localUnits: Array(units.prefix(2)), opponentUnits: Array(units.suffix(3))),
+            BGRoundRecord(round: 8, opponentSeat: 1, opponentHeroCardID: heroes[0],
+                          localUnits: Array(units.prefix(4)), opponentUnits: Array(units.dropFirst().prefix(4))),
+            BGRoundRecord(round: 9, opponentSeat: 3, opponentHeroCardID: heroes[2],
+                          localUnits: Array(units.prefix(3)), opponentUnits: units)
+        ]
         return BGSessionState(token: "preview-bg-hover", round: 10, inCombat: false, ended: false,
                               localPlayerID: 8, nextOpponentID: 3, lastOpponentID: 3,
-                              players: players, localBoard: nil, combatCount: 9)
+                              players: players, localBoard: nil, combatCount: 9, rounds: rounds)
     }
 
     // MARK: - Layout / render helpers

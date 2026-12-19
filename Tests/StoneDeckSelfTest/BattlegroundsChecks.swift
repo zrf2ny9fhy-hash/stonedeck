@@ -103,9 +103,18 @@ enum BattlegroundsChecks {
         expect(state.localBoard?.round == 2)
         expect(state.localBoard?.units.first?.cardID == "BG37_238")
         expect(state.player(seat: 8)?.latestUpgradeRound == 2)
+        // 每轮交手时间轴
+        expect(state.rounds.count == 2)
+        expect(state.rounds[0].round == 1 && state.rounds[0].opponentSeat == 4)
+        expect(state.rounds[0].opponentHeroCardID == "HERO_4")
+        expect(state.rounds[0].localUnits.map(\.cardID) == ["BG37_238"])
+        expect(state.rounds[0].opponentUnits.map(\.cardID) == ["BG26_800", "BG26_146"])
+        expect(state.rounds[1].round == 2 && state.rounds[1].opponentSeat == 2)
+        expect(state.rounds[1].opponentUnits.isEmpty)
         // 再次喂入同一批（模拟日志重读）不会叠加计数
         _ = tracker.feed(lines)
         expect(tracker.state?.combatCount == 2)
+        expect(tracker.state?.rounds.count == 2)
         expect(tracker.state?.localBoard?.units.count == 1)
         // 新局清理
         _ = tracker.feed([line("10:10:00.0000000", "CREATE_GAME")])
@@ -145,6 +154,7 @@ enum BattlegroundsChecks {
         }
         guard let state else { fail("真实战棋日志没产出状态"); return }
         expect(state.combatCount >= 1)
+        expect(state.rounds.count == state.combatCount)
         expect(state.players.count == 8)
         expect(state.players.allSatisfy { (1...8).contains($0.place) })
         expect(state.players.filter { $0.lastBoard != nil }.count >= 1)

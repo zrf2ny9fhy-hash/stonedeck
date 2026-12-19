@@ -600,13 +600,23 @@ struct CardTooltipBody: View {
         if !type.isEmpty { parts.append(type) }
         if let label = rarityText { parts.append(label) }
         if let set = card.set, !set.isEmpty { parts.append(CardText.setDisplayName(set)) }
-        let cls = card.classNames.compactMap { HeroClass(rawValue: $0) }.filter { $0 != .neutral }
-        if let first = cls.first { parts.append(first.displayName) }
+        if content.mode != .battlegrounds {
+            let cls = card.classNames.compactMap { HeroClass(rawValue: $0) }.filter { $0 != .neutral }
+            if let first = cls.first { parts.append(first.displayName) }
+        }
         return parts.joined(separator: " · ")
     }
 
     private var statLine: String? {
         var parts: [String] = []
+        if content.mode == .battlegrounds {
+            // 战棋牌的法费力来自卡库 0（酒馆费用是动态的）；改显示星级，别写成「费用 0」。
+            if let tier = card.techLevel, tier > 0 { parts.append("\(tier) 星") }
+            if let atk = card.attack, let hp = card.health { parts.append("\(atk) 攻 / \(hp) 血") }
+            if let dur = card.durability { parts.append("耐久 \(dur)") }
+            if let armor = card.armor, armor > 0 { parts.append("护甲 \(armor)") }
+            return parts.isEmpty ? nil : parts.joined(separator: "   ")
+        }
         if let cost = card.cost { parts.append("费用 \(cost)") }
         if let atk = card.attack, let hp = card.health { parts.append("\(atk) 攻 / \(hp) 血") }
         if let dur = card.durability { parts.append("耐久 \(dur)") }

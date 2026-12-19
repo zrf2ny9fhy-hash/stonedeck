@@ -390,3 +390,20 @@ v2.2.17 接入本地卡库的随从与法术池。v2.2.18 增加可独立打开�
 - 根因：`RankStarRecognizer.countFilledStars` 的星搜索窗（数字上方 1.4–5.2 个数字高）顶部被裁断的金色边框碎片（40×22，数字高 52）通过了星形尺寸过滤；随后它又因离数字中心 2.8 个数字高超出 `near` 的 2.2 限制而不构成候选 → 整个函数返回 nil。0 星无法提交，旧的 1★ 就一直留着。
 - 修复（`Sources/StoneDeckCore/RankStarRecognizer.swift`）：① 亮星候选必须完整位于搜索窗内，贴边被裁的块直接丢弃；② 没有亮星候选时，在星行里找暗色空星槽位（max(r,g,b)<110 且饱和度<0.72，大小/长宽比沿用亮星同一套阈值，居中且在数字上方）→ 确认 0 星。只有金饰/噪点时仍返回 nil，不覆盖旧值；0 星同样走两帧确认门。
 - 回归：合成用例（贴边金块→nil；加空星槽→0；另一侧空星→0；空星+亮星→1）。用户截图在 Vision 数字框下：修复后 `countFilledStars` 返回 0。89 组 / 4,988 条断言（加截图样本 4,990）。
+
+### 8.23 v2.2.21 · 本局战棋卡片与每轮交手时间轴
+
+- Core：`BGSessionState.rounds: [BGRoundRecord]`（round / opponentSeat / opponentHeroCardID / localUnits / opponentUnits）。`BattlegroundsLogTracker` 在开战冻结时同时写入 `rounds`（同一轮覆盖），对手英雄由座位 `PLAYER_ID` + `PLAYER_LEADERBOARD_PLACE` 的英雄实体反查；`reset()` 清空。
+- UI：新增 `BattlegroundsLiveMatchCard`，挂在「酒馆战棋 → 总览」顶部。头部显示轮次、招募中/战斗中/已结束与本地英雄；8 人头像（血量/名次/护甲/酒馆等级 tooltip）；「交手时间轴」按轮次按钮切换，展示该轮对手与双方战前阵容（复用 048 的 `BGTooltipUnitChip`），空场有独立空态。
+- 快照：`SnapshotRenderer` 新增 `bg_live_match.png`，复用 048 预览大厅并补 3 轮 `BGRoundRecord`。
+- 回归：89 组 / 4,996 条断言（含 `STONEDECK_BG_REAL_LOG` 时为 5,001）。真实 15 轮日志 `rounds.count == combatCount == 15`。
+- 边界：不显示胜负/伤害（未解析）；本局数据不落盘（BG-3）；双打按轮次键尚未拆分。
+
+### 8.24 v2.2.22 · 战棋卡牌详情补齐（046/047 UI/UX）
+
+- 现象：战棋卡池点击后只有一行纯文本（名称 / 种族 / 卡面文字 / 金色文字），不能像卡牌对战模式那样浏览完整卡牌详情；大卡图从 `v1/render/latest` 取，战棋牌 404 一直「正在载入卡图…」。
+- 新增 `BattlegroundsCardDetailView`：点击卡池行进入（`detailCardID`），上栏返回按钮 + 金色切换；顶部战棋元信息（星级、随从/法术、种族、全部机制、双打专属、基础身材）；下方 `CardTooltipBody(content:, interactiveRelated: false)` 复用构筑详情（卡图/属性/文本/衍生牌/相关卡牌/生成来源）。
+- 卡池行 `.background(CardHoverArea(cardID:mode:.battlegrounds))`：悬停即触发构筑同款 `CardTooltipController` 详情浮窗；点击进入完整详情（原来的行内 `selected` 展开被替换）。
+- `CardArtStore.loadRender` 在 `v1/render/latest/zhCN/512x/<id>.png` 404 时回退 `v1/bgs/latest/zhCN/512x/<id>.png`（战棋专用卡面，普通随从与酒馆法术验证 200；金色 `_G` 没有 bgs 渲染 → 金色视图用普通卡面 + 金色数据）。
+- `CardTooltipBody` 在 `.battlegrounds`：隐藏「费用 0」与职业，改显示「N 星 · X 攻 / Y 血」。
+- 快照 `bg_card_detail.png`：`BG37_238` 详情，已验证战棋卡面能加载（之前是加载占位）。构建通过；自检 89 组未受影响。

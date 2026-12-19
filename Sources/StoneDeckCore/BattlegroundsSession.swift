@@ -47,6 +47,27 @@ public struct BGBoardSnapshot: Equatable, Sendable, Codable {
     }
 }
 
+/// 一轮交手的完整记录：开战前冻结的双方阵容 + 对手身份。
+/// 同一局按显示轮次保存；双打同一轮多段战斗目前仍共用轮次键（双打尚未验收）。
+public struct BGRoundRecord: Equatable, Sendable, Codable, Identifiable {
+    public let round: Int
+    public let opponentSeat: Int
+    public let opponentHeroCardID: String
+    public let localUnits: [BGUnit]
+    public let opponentUnits: [BGUnit]
+
+    public var id: Int { round }
+
+    public init(round: Int, opponentSeat: Int, opponentHeroCardID: String,
+                localUnits: [BGUnit], opponentUnits: [BGUnit]) {
+        self.round = round
+        self.opponentSeat = opponentSeat
+        self.opponentHeroCardID = opponentHeroCardID
+        self.localUnits = localUnits
+        self.opponentUnits = opponentUnits
+    }
+}
+
 public struct BGLobbyPlayer: Equatable, Sendable, Identifiable {
     /// 局内 PLAYER_ID（英雄实体上的 1…8），不是排行榜名次。
     public let playerID: Int
@@ -92,10 +113,12 @@ public struct BGSessionState: Equatable, Sendable {
     public var players: [BGLobbyPlayer]
     public var localBoard: BGBoardSnapshot?
     public var combatCount: Int
+    /// 按轮次顺序的每场交手记录（开战时冻结）。
+    public var rounds: [BGRoundRecord]
 
     public init(token: String, round: Int, inCombat: Bool, ended: Bool, localPlayerID: Int?,
                 nextOpponentID: Int?, lastOpponentID: Int?, players: [BGLobbyPlayer],
-                localBoard: BGBoardSnapshot?, combatCount: Int) {
+                localBoard: BGBoardSnapshot?, combatCount: Int, rounds: [BGRoundRecord] = []) {
         self.token = token
         self.round = round
         self.inCombat = inCombat
@@ -106,6 +129,7 @@ public struct BGSessionState: Equatable, Sendable {
         self.players = players
         self.localBoard = localBoard
         self.combatCount = combatCount
+        self.rounds = rounds
     }
 
     /// 选将未结束时候选英雄的 PLACE 全是 1，不能当成大厅：必须正好 8 个不同名次。
@@ -192,6 +216,7 @@ public final class BattlegroundsLogTracker {
     private var localBoard: BGBoardSnapshot?
     private var lastOpponentSeat: Int?
     private var combatCount = 0
+    private var roundRecords: [BGRoundRecord] = []
     private var tierBySeat: [Int: Int] = [:]
     private var upgradeRoundBySeat: [Int: Int] = [:]
     private var cachedState: BGSessionState?
@@ -219,6 +244,7 @@ public final class BattlegroundsLogTracker {
         localBoard = nil
         lastOpponentSeat = nil
         combatCount = 0
+        roundRecords.removeAll()
         tierBySeat.removeAll()
         upgradeRoundBySeat.removeAll()
         cachedState = nil
@@ -450,9 +476,27 @@ public final class BattlegroundsLogTracker {
             lastBoards[seat] = BGBoardSnapshot(playerID: seat, round: round, units: opponentUnits)
             localBoard = BGBoardSnapshot(playerID: localController, round: round, units: localUnits)
             lastOpponentSeat = seat
+            let record = BGRoundRecord(round: round, opponentSeat: seat,
+                                       opponentHeroCardID: heroCardID(forSeat: seat),
+                                       localUnits: localUnits, opponentUnits: opponentUnits)
+            if let i = roundRecords.firstIndex(where: { $0.round == round }) {
+                roundRecords[i] = record
+            } else {
+                roundRecords.append(record)
+            }
         } else if let localController {
             localBoard = BGBoardSnapshot(playerID: localController, round: round, units: localUnits)
         }
+    }
+
+    private func heroCardID(forSeat seat: Int) -> String {
+        var best: Record?
+        for rec in entities.values {
+            guard rec.tags["PLAYER_ID"] == String(seat),
+                  rec.tags["PLAYER_LEADERBOARD_PLACE"] != nil else { continue }
+            if best == nil || rec.seq > best!.seq { best = rec }
+        }
+        return best?.cardID ?? ""
     }
 
     private func unit(_ id: Int, _ rec: Record) -> BGUnit {
@@ -509,7 +553,8 @@ public final class BattlegroundsLogTracker {
                                      ended: gameTags["STATE"] == "COMPLETE",
                                      localPlayerID: localPlayerID, nextOpponentID: nextOpponentSeat,
                                      lastOpponentID: lastOpponentSeat, players: players,
-                                     localBoard: localBoard, combatCount: combatCount)
+                                     localBoard: localBoard, combatCount: combatCount,
+                                     rounds: roundRecords)
     }
 
     // MARK: - 文本小工具
