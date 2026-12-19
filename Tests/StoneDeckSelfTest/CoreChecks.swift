@@ -2,6 +2,7 @@ import Foundation
 import CoreGraphics
 import ImageIO
 import CoreText
+import Vision
 @testable import StoneDeckCore
 
 enum CoreChecks {
@@ -434,6 +435,25 @@ enum CoreChecks {
             let read = ctx.makeImage().flatMap { RankMedalRecognizer.recognize(image: $0) }
             expect(read?.position == position, "钻石徽章 \(tier) 实际 \(String(describing: read))")
         }
+        if let path = ProcessInfo.processInfo.environment["STONEDECK_BG_STAR_IMAGE"] {
+            guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+                  let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { fail("空星样本不可读"); return }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLanguages = ["zh-Hans", "en-US"]
+            request.recognitionLevel = .accurate
+            try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+            var checked = false
+            for observation in request.results ?? [] {
+                guard let text = observation.topCandidates(1).first?.string,
+                      text.trimmingCharacters(in: .whitespacesAndNewlines) == "4" else { continue }
+                let stars = RankStarRecognizer.countFilledStars(image: image, digitBox: observation.boundingBox)
+                print("BG STAR sample: stars=\(String(describing: stars)) box=\(observation.boundingBox)")
+                expect(stars == 0, "钻石 4 的空星应读成 0 星，实际 \(String(describing: stars))")
+                checked = true
+                break
+            }
+            expect(checked, "没有找到段位数字 4")
+        }
         if let path = ProcessInfo.processInfo.environment["STONEDECK_LOBBY_IMAGE"] {
             guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
                   let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { fail("大厅样本不可读"); return }
@@ -514,6 +534,37 @@ enum CoreChecks {
         expect(!gate.observe("diamond1|3", confidence: 0.9, now: t.addingTimeInterval(6)))
         expect(!gate.observe("diamond1|3", confidence: 0.9, now: t.addingTimeInterval(12)))
         expect(gate.observe("diamond1|3", confidence: 0.9, now: t.addingTimeInterval(13)))
+    }
+
+    /// 钻四 0 星的真实截图回归（去掉用户截图后的合成版）：
+    /// 搜索窗顶部被裁断的金色边框不能当星；三个暗色空星槽位可确认 0 星。
+    static func rankStarEmptySlotRegression() {
+        let w = 200, h = 200
+        let box = CGRect(x: 0.45, y: 0.65, width: 0.05, height: 0.05) // digitH = 10
+        func paint(_ pixels: inout [UInt8], _ x0: Int, _ y0: Int, _ bw: Int, _ bh: Int,
+                   _ r: UInt8, _ g: UInt8, _ b: UInt8) {
+            for y in y0..<(y0 + bh) {
+                for x in x0..<(x0 + bw) {
+                    let i = (y * w + x) * 4
+                    pixels[i] = r; pixels[i + 1] = g; pixels[i + 2] = b
+                }
+            }
+        }
+        // 贴着搜索窗上边缘（y0 = 8）的金色碎片：旧逻辑会把它当 1 颗亮星。
+        var px = [UInt8](repeating: 255, count: w * h * 4)
+        paint(&px, 100, 7, 8, 8, 245, 205, 65)
+        expect(RankStarRecognizer.countFilledStars(rgba: px, width: w, height: h, digitBox: box) == nil)
+
+        // 加回 0 星的暗色空星：应确认 0 星，而不是沿用旧的 1 星。
+        paint(&px, 78, 22, 6, 9, 70, 50, 40)
+        expect(RankStarRecognizer.countFilledStars(rgba: px, width: w, height: h, digitBox: box) == 0)
+        // 0 星的另一侧槽位也应能被看到。
+        var px2 = [UInt8](repeating: 255, count: w * h * 4)
+        paint(&px2, 104, 22, 6, 9, 70, 50, 40)
+        expect(RankStarRecognizer.countFilledStars(rgba: px2, width: w, height: h, digitBox: box) == 0)
+        // 空星 + 亮星混合时仍按亮星数计数（1 颗）。
+        paint(&px, 105, 20, 6, 9, 245, 205, 65)
+        expect(RankStarRecognizer.countFilledStars(rgba: px, width: w, height: h, digitBox: box) == 1)
     }
 
     /// CHANGE_ENTITY 后，TAG_CHANGE 的括号仍可能显示旧 cardId；不能把实体新身份覆盖回旧牌。

@@ -92,6 +92,9 @@ public enum RankStarRecognizer {
         let h2 = dH * dH
         var stars: [Star] = []
         for b in blobs {
+            // 贴着搜索窗口边缘的亮块被裁断（常见于顶部金色边框），尺寸/形状不可信。
+            // 真实截图里它会被当作 1 颗星，所以必须先排除。
+            guard b.minX > 0, b.minY > 0, b.maxX < rw - 1, b.maxY < rh - 1 else { continue }
             let bw = Double(b.maxX - b.minX + 1), bh = Double(b.maxY - b.minY + 1)
             let aspect = bw / max(1, bh)
             guard Double(b.area) >= h2 * 0.045, Double(b.area) <= h2 * 0.65,
@@ -104,8 +107,13 @@ public enum RankStarRecognizer {
             guard cy <= topY - dH * 1.1 else { continue }
             stars.append(Star(cx: cx, cy: cy, area: b.area))
         }
-        // 有金色块但没有任何星形候选（大块金色边框、小噪点等）：无法判断，不写 0 星。
-        guard !stars.isEmpty else { return nil }
+        // 没有亮星候选时，只有还能看到暗色的空星槽位才确认是 0 星；
+        // 只有金色装饰、噪音（大块边框、小噪点）时仍然返回 nil，不覆盖旧值。
+        if stars.isEmpty {
+            return hasEmptyStarSlots(rgba: rgba, width: width, height: height,
+                                     x0: x0, y0: y0, rw: rw, rh: rh,
+                                     digitH: dH, centerX: centerX, topY: topY) ? 0 : nil
+        }
 
         // 同一水平行的星归为一簇（允许 0.38 个数字高度的基线抖动）。
         var groups: [[Star]] = []
@@ -167,6 +175,64 @@ public enum RankStarRecognizer {
         }
         guard let best else { return nil }
         return best.count
+    }
+
+    /// 0 星时三个槽位是暗色空星（深褐/灰，饱和度低于红色底板）。
+    /// 在星行里找「星形大小的暗色连通域」，找不到就返回 false（交给调用方保留旧值）。
+    private static func hasEmptyStarSlots(
+        rgba: [UInt8], width: Int, height: Int,
+        x0: Int, y0: Int, rw: Int, rh: Int,
+        digitH dH: Double, centerX: Double, topY: Double
+    ) -> Bool {
+        var dark = [Bool](repeating: false, count: rw * rh)
+        for y in 0..<rh {
+            for x in 0..<rw {
+                let i = ((y0 + y) * width + (x0 + x)) * 4
+                let r = Int(rgba[i]), g = Int(rgba[i + 1]), b = Int(rgba[i + 2])
+                let mx = max(r, g, b), mn = min(r, g, b)
+                let sat = mx > 0 ? Double(mx - mn) / Double(mx) : 0
+                // 空星比红色底板更暗、更灰。阈值刻意保守，宁可漏判也不误写 0。
+                if mx < 110, sat < 0.72 { dark[y * rw + x] = true }
+            }
+        }
+        var visited = [Bool](repeating: false, count: rw * rh)
+        var stack: [Int] = []
+        let h2 = dH * dH
+        for start in 0..<(rw * rh) where dark[start] && !visited[start] {
+            stack.removeAll(keepingCapacity: true)
+            stack.append(start)
+            visited[start] = true
+            var area = 0
+            var minX = rw, minY = rh, maxX = 0, maxY = 0
+            while let idx = stack.popLast() {
+                let y = idx / rw, x = idx % rw
+                area += 1
+                minX = min(minX, x); maxX = max(maxX, x)
+                minY = min(minY, y); maxY = max(maxY, y)
+                for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let nx = x + dx, ny = y + dy
+                    guard nx >= 0, nx < rw, ny >= 0, ny < rh else { continue }
+                    let ni = ny * rw + nx
+                    if dark[ni], !visited[ni] {
+                        visited[ni] = true
+                        stack.append(ni)
+                    }
+                }
+            }
+            // 被窗口边缘裁断的暗块不可信。
+            guard minX > 0, minY > 0, maxX < rw - 1, maxY < rh - 1 else { continue }
+            let bw = Double(maxX - minX + 1), bh = Double(maxY - minY + 1)
+            let aspect = bw / max(1, bh)
+            guard Double(area) >= h2 * 0.045, Double(area) <= h2 * 0.65,
+                  bh >= dH * 0.42, bh <= dH * 1.25,
+                  bw >= dH * 0.30, bw <= dH * 1.25,
+                  aspect >= 0.4, aspect <= 1.9 else { continue }
+            let cx = Double(x0) + Double(minX + maxX) / 2
+            let cy = Double(y0) + Double(minY + maxY) / 2
+            guard abs(cx - centerX) <= dH * 2.2, cy <= topY - dH * 1.1 else { continue }
+            return true
+        }
+        return false
     }
 
     static func rgba(from image: CGImage) -> ([UInt8], Int, Int)? {

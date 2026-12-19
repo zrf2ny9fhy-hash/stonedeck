@@ -381,5 +381,12 @@ v2.2.17 接入本地卡库的随从与法术池。v2.2.18 增加可独立打开�
 - AppModel 在 `routeBattlegrounds()` 为真时把同一批 lines 交给追踪器，暴露 `battlegroundsSession`、`battlegroundsHoverPlace`、`showBGHoverTooltip`（偏好 `showBGHoverTooltip`，酒馆战棋 → 卡池页可关）。战斗中/结算清理悬停名次，离开战棋 reset。
 - 新 `BattlegroundsHoverController`：50ms 定时器，`CGWindowList` 取炉石窗口，`BattlegroundsLeaderboardHitTest` 把左侧 20% 宽、纵向 13%–92% 的 8 等分映射成名次 1…8；上方 `BattlegroundsOpponentTooltipView`（664×112，顶部居中，`ignoresMouseEvents`）。空态：从未交手 / 交手时空场；三连与任务奖励显示「—」。选将阶段（候选 PLACE 都是 1）用 `lobbyReady` 挡住。
 - `SnapshotRenderer` 新增 `bg_hover_tooltip.png` 合成预览（第 3 名，7 轮时见过的 6 个随从，10 轮时 3 轮前）；只验证界面，不是实战验收。
-- 回归：88 组自检 / 4984 条断言（无真实日志；加上 `STONEDECK_BG_REAL_LOG` 为 4988 条）；`check_panel_interaction.sh` 新增战棋接线检查，并在 `STONEDECK_BG_REAL_LOG` 下用 15 场真实日志走一遍 AppModel：15 次交手、8 人大厅、7 名对手阵容、STATE=COMPLETE 结束。
+- 回归：88 组自检 / 4984 条断言（无真实日志；加上 `STONEDECK_BG_REAL_LOG` 为 4988 条；v2.2.20 新增星数回归后为 89 组 / 4988 / 4990）；`check_panel_interaction.sh` 新增战棋接线检查，并在 `STONEDECK_BG_REAL_LOG` 下用 15 场真实日志走一遍 AppModel：15 次交手、8 人大厅、7 名对手阵容、STATE=COMPLETE 结束。
 - 已知缺口：排行榜热区比例来自 Firestone 局内覆盖层近似，没有逐像素校准（窗口标题栏、黑边、非 16:9 都可能偏移）；三连/任务奖励尚无日志来源；英雄名依赖本地卡库。
+
+### 8.22 v2.2.20 · 段位 0 星识别修复
+
+- 现象：大厅选牌页标题「标准 · 钻石 4 · 1★」，游戏内徽章上方三颗星全是空的（0 星）。
+- 根因：`RankStarRecognizer.countFilledStars` 的星搜索窗（数字上方 1.4–5.2 个数字高）顶部被裁断的金色边框碎片（40×22，数字高 52）通过了星形尺寸过滤；随后它又因离数字中心 2.8 个数字高超出 `near` 的 2.2 限制而不构成候选 → 整个函数返回 nil。0 星无法提交，旧的 1★ 就一直留着。
+- 修复（`Sources/StoneDeckCore/RankStarRecognizer.swift`）：① 亮星候选必须完整位于搜索窗内，贴边被裁的块直接丢弃；② 没有亮星候选时，在星行里找暗色空星槽位（max(r,g,b)<110 且饱和度<0.72，大小/长宽比沿用亮星同一套阈值，居中且在数字上方）→ 确认 0 星。只有金饰/噪点时仍返回 nil，不覆盖旧值；0 星同样走两帧确认门。
+- 回归：合成用例（贴边金块→nil；加空星槽→0；另一侧空星→0；空星+亮星→1）。用户截图在 Vision 数字框下：修复后 `countFilledStars` 返回 0。89 组 / 4,988 条断言（加截图样本 4,990）。
