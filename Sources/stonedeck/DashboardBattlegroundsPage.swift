@@ -86,11 +86,21 @@ struct BattlegroundsPage: View {
                     Spacer()
                     Button(model.poolPanelOpen ? "收起悬浮卡池" : "打开悬浮卡池") { model.poolPanelOpen.toggle() }
                 }
+                HStack(spacing: 8) {
+                    Toggle("手动拔线（仅就绪判定）", isOn: $model.manualDisconnectEnabled)
+                    if model.manualDisconnectEnabled {
+                        Text("可能重连失败或错过招募回合；实际断网尚未启用")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Palette.textTertiary)
+                    }
+                    Spacer()
+                }
                 BattlegroundsPoolView(revision: model.cardDBInfo.updatedAt)
                     .frame(height: 500)
             }
         case .overview:
             VStack(alignment: .leading, spacing: 10) {
+                BGSessionReviewCard(model: model)
                 BGLiveMatchCard(model: model)
                 BattlegroundsScoreCard(model: model)
                     .frame(maxWidth: 440)

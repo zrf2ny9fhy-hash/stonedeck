@@ -544,9 +544,11 @@ enum SnapshotRenderer {
         render(bgLiveCard, size: CGSize(width: 820, height: bgLiveHeight), name: "bg_live_match", dir: dir)
 
         // 战棋卡池的完整卡牌详情（复用构筑模式的 CardTooltipBody）
-        CardArtStore.shared.prefetchRendersAndWait(["BG37_238"])
+        CardArtStore.shared.prefetchRendersAndWait(["BG37_238", "BG36_110"])
         render(BattlegroundsCardDetailView(cardID: "BG37_238", onBack: {}),
                size: CGSize(width: 310, height: 575), name: "bg_card_detail", dir: dir)
+        render(BattlegroundsCardDetailView(cardID: "BG36_110", onBack: {}, initialGolden: true),
+               size: CGSize(width: 310, height: 575), name: "bg_card_detail_golden", dir: dir)
 
         print("渲染完成：\(dir.path)")
     }
@@ -556,10 +558,10 @@ enum SnapshotRenderer {
         let units = [
             BGUnit(entityID: 9001, cardID: "BG37_238", attack: 12, health: 14, tier: 3, taunt: true),
             BGUnit(entityID: 9002, cardID: "BGS_119", attack: 21, health: 9, tier: 4, divineShield: true, windfury: true),
-            BGUnit(entityID: 9003, cardID: "BG29_611", attack: 8, health: 6, tier: 2, divineShield: true),
-            BGUnit(entityID: 9004, cardID: "BG26_800", attack: 9, health: 7, tier: 2, golden: true),
-            BGUnit(entityID: 9005, cardID: "BG26_146", attack: 6, health: 11, tier: 3, taunt: true),
-            BGUnit(entityID: 9006, cardID: "BG20_100", attack: 5, health: 5, tier: 2, reborn: true)
+            BGUnit(entityID: 9003, cardID: "BG25_001", attack: 8, health: 6, tier: 2, taunt: true, reborn: true),
+            BGUnit(entityID: 9004, cardID: "BG37_238", attack: 9, health: 7, tier: 2, golden: true, taunt: true),
+            BGUnit(entityID: 9005, cardID: "BGS_119", attack: 6, health: 11, tier: 3, divineShield: true, windfury: true),
+            BGUnit(entityID: 9006, cardID: "BG25_001", attack: 5, health: 5, tier: 2, taunt: true, reborn: true)
         ]
         let heroes = ["BG34_HERO_002", "BG31_HERO_006", "BG24_HERO_100", "BG22_HERO_201",
                       "TB_BaconShop_HERO_16", "BG26_HERO_102", "BG28_HERO_400_SKIN_B", "TB_BaconShop_HERO_72"]
@@ -591,7 +593,7 @@ enum SnapshotRenderer {
             BGRoundRecord(round: 8, opponentSeat: 1, opponentHeroCardID: heroes[0],
                           localUnits: Array(units.prefix(4)), opponentUnits: Array(units.dropFirst().prefix(4))),
             BGRoundRecord(round: 9, opponentSeat: 3, opponentHeroCardID: heroes[2],
-                          localUnits: Array(units.prefix(3)), opponentUnits: units)
+                          localUnits: Array(units.prefix(3)), opponentUnits: Array(units.prefix(4)))
         ]
         return BGSessionState(token: "preview-bg-hover", round: 10, inCombat: false, ended: false,
                               localPlayerID: 8, nextOpponentID: 3, lastOpponentID: 3,

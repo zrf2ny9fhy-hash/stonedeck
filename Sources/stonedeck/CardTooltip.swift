@@ -729,7 +729,8 @@ struct CardTooltipBody: View {
                 .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill((content.mode.filtersDerivedByStandard ? Color(hex: 0x3A86FF) : Color(hex: 0xF7C55A)).opacity(0.16)))
                 .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder((content.mode.filtersDerivedByStandard ? Color(hex: 0x3A86FF) : Color(hex: 0xF7C55A)).opacity(0.35), lineWidth: 0.8))
             }
-            Text(content.standardOnly || content.arenaOnly || content.wildOnly ? "当前卡池" : "全部卡牌")
+            Text(content.standardOnly || content.arenaOnly || content.wildOnly ? "当前卡池"
+                 : (content.mode == .battlegrounds ? "战棋卡池" : "全部卡牌"))
                 .font(.system(size: 8.5, weight: .semibold))
                 .foregroundStyle(TooltipTheme.faint)
                 .lineLimit(1)

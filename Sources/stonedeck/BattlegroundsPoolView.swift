@@ -8,6 +8,7 @@ struct BattlegroundsPoolView: View {
     @State private var filter = BattlegroundsFilter()
     @State private var selected: String?
     @State private var detailCardID: String?
+    @State private var restoreCardID: String?
     @State private var loaded = false
     @AppStorage("bgPinnedIDs") private var pinnedRaw = ""
     private var pinned: Set<String> { Set(pinnedRaw.split(separator: ",").map(String.init)) }
@@ -21,14 +22,17 @@ struct BattlegroundsPoolView: View {
 
     private struct Group: Identifiable {
         let id: String
+        let title: String
         let cards: [CardInfo]
     }
 
+    /// HDT minion browser：默认按「酒馆等级」分组（固定星级标题），不是按种族。
     private func groups(_ results: [CardInfo]) -> [Group] {
-        if filter.spells || !filter.tribe.isEmpty { return [Group(id: "", cards: results)] }
-        // 双种族随从只列一次，筛选仍可从任一种族找到。
-        let groups = Dictionary(grouping: results) { $0.race ?? $0.races?.first ?? "NONE" }
-        return groups.keys.sorted().map { Group(id: $0, cards: groups[$0] ?? []) }
+        if filter.spells || !filter.tribe.isEmpty { return [Group(id: "", title: "", cards: results)] }
+        let grouped = Dictionary(grouping: results) { $0.techLevel ?? 0 }
+        return grouped.keys.sorted().map {
+            Group(id: "tier-\($0)", title: "酒馆等级 \($0)", cards: grouped[$0] ?? [])
+        }
     }
 
     var body: some View {
@@ -69,20 +73,24 @@ struct BattlegroundsPoolView: View {
             controls.padding(.horizontal, 10).padding(.vertical, 7)
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 1) {
+                    LazyVStack(spacing: 1, pinnedViews: [.sectionHeaders]) {
                         Color.clear.frame(height: 0).id("top")
                         ForEach(groups(results)) { group in
                             Section {
                                 ForEach(group.cards, id: \.id) { card in
-                                    row(card, marked: marks.contains(card.id))
+                                    row(card, marked: marks.contains(card.id)).id(card.id)
                                 }
                             } header: {
-                                if !group.id.isEmpty {
+                                if !group.title.isEmpty {
                                     HStack {
-                                        Text(Self.tribes[group.id] ?? (group.id == "NONE" ? "无种族" : group.id))
+                                        Text(group.title)
                                         Text("· \(group.cards.count)").foregroundStyle(.secondary)
                                         Spacer()
-                                    }.foregroundStyle(Palette.gold).padding(.horizontal, 10).frame(height: 24)
+                                    }
+                                    .foregroundStyle(Palette.gold)
+                                    .padding(.horizontal, 10)
+                                    .frame(height: 24)
+                                    .background(Color(red: 0.13, green: 0.06, blue: 0.14))
                                 }
                             }
                         }
@@ -91,6 +99,12 @@ struct BattlegroundsPoolView: View {
                 .onChange(of: filter) { _, _ in
                     selected = nil
                     proxy.scrollTo("top", anchor: .top)
+                }
+                .onAppear {
+                    if let target = restoreCardID {
+                        DispatchQueue.main.async { proxy.scrollTo(target, anchor: .center) }
+                        restoreCardID = nil
+                    }
                 }
                 .overlay {
                     if results.isEmpty {
@@ -167,7 +181,7 @@ struct BattlegroundsPoolView: View {
     private func row(_ card: CardInfo, marked: Bool) -> some View {
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
-                Button { detailCardID = card.id } label: {
+                Button { restoreCardID = card.id; detailCardID = card.id } label: {
                     HStack(spacing: 6) {
                         Text("\(card.techLevel ?? 0)★").foregroundStyle(Palette.gold).frame(width: 28)
                         Text(card.name).bold().lineLimit(1)

@@ -93,6 +93,7 @@ enum AppPaths {
     static var deckVariantGroupsURL: URL { supportDir.appendingPathComponent("deck_variant_groups.json") }
     /// 竞技场套牌快照（按竞技场套牌 ID 保存牌表，供竞技场战绩详情使用）
     static var arenaDecksURL: URL { supportDir.appendingPathComponent("arena_decks.json") }
+    static var battlegroundsHistoryURL: URL { supportDir.appendingPathComponent("battlegrounds_history_v1.json") }
     static var demoDir: URL { supportDir.appendingPathComponent("Demo", isDirectory: true) }
     static var demoLogURL: URL { demoDir.appendingPathComponent("Power.log") }
 }
@@ -194,6 +195,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var battlegroundsActive = false
     /// 当前/最近一局酒馆战棋从日志确认的大厅、轮次与上次交手阵容。
     @Published private(set) var battlegroundsSession: BGSessionState?
+    @Published private(set) var battlegroundsHistory: [BGBattleHistoryEntry] = []
+    private var battlegroundsGameStartRating: Int?
+    private var battlegroundsRatingToken: String?
     /// 鼠标悬停的排行榜名次（1…8）；移出为 nil。
     @Published var battlegroundsHoverPlace: Int?
     @Published var showBGHoverTooltip: Bool = (UserDefaults.standard.object(forKey: "showBGHoverTooltip") as? Bool) ?? true {
@@ -204,6 +208,46 @@ final class AppModel: ObservableObject {
     }
     private var battlegroundsToken: String?
     private let battlegroundsTracker = BattlegroundsLogTracker()
+
+    // MARK: 手动拔线（BG-2R）第一层：开关 + 就绪判定 + 每轮一次锁
+    @Published var manualDisconnectEnabled: Bool = (UserDefaults.standard.object(forKey: "bgManualDisconnectEnabled") as? Bool) ?? false {
+        didSet {
+            guard oldValue != manualDisconnectEnabled else { return }
+            if !isPreview { UserDefaults.standard.set(manualDisconnectEnabled, forKey: "bgManualDisconnectEnabled") }
+            if manualDisconnectEnabled {
+                manualDisconnectNotice = "手动拔线：可能重连失败或错过招募回合。当前版本只做就绪判定，尚未启用实际断网通道。"
+            } else {
+                manualDisconnectArmedRound = nil
+                manualDisconnectNotice = nil
+            }
+        }
+    }
+    @Published private(set) var manualDisconnectArmedRound: Int?
+    @Published private(set) var manualDisconnectNotice: String?
+
+    /// 是否可以「拔线」：只在已确认的本人单排战斗阶段、每轮一次。nil 表示可以。
+    var manualDisconnectBlockReason: String? {
+        guard manualDisconnectEnabled else { return "未开启「手动拔线」开关" }
+        guard let session = battlegroundsSession, battlegroundsActive else { return "没有进行中的酒馆战棋对局" }
+        if session.ended { return "对局已结束" }
+        guard let local = session.players.first(where: { $0.isLocal }), local.health > 0 else { return "已淘汰" }
+        guard session.inCombat else { return "等待战斗阶段" }
+        guard session.combatCount > 0 else { return "尚未确认战斗" }
+        if manualDisconnectArmedRound == session.round { return "本轮已尝试过" }
+        return nil
+    }
+
+    /// 记录一次手动拔线请求。实际断网操作未启用（需要 macOS 授权与本地受控验证）。
+    func requestManualDisconnect() {
+        guard manualDisconnectEnabled else { return }
+        guard let session = battlegroundsSession else { return }
+        guard manualDisconnectBlockReason == nil else {
+            manualDisconnectNotice = manualDisconnectBlockReason
+            return
+        }
+        manualDisconnectArmedRound = session.round
+        manualDisconnectNotice = "第 \(session.round) 轮拔线请求已记录（每轮最多一次）。实际断网通道尚未启用，未改动网络。"
+    }
     @Published var autoShowPool = true {
         didSet {
             if !isPreview { UserDefaults.standard.set(autoShowPool, forKey: "autoShowBGPool") }
@@ -922,6 +966,31 @@ final class AppModel: ObservableObject {
         battlegroundsHoverPlace = hoverPlace
     }
 
+    /// 结算（STATE=COMPLETE）时把本局摘要写入「时段回顾 · 最近对局」，同一局只记一次。
+    private func recordBattlegroundsResultIfNeeded(_ state: BGSessionState) {
+        guard !isPreview, !state.token.isEmpty, !state.ended else { return }
+        guard !battlegroundsHistory.contains(where: { $0.id == state.token }) else { return }
+        let local = state.players.first(where: { $0.isLocal })
+        let entry = BGBattleHistoryEntry(id: state.token,
+                                         heroCardID: local?.heroCardID ?? "",
+                                         placement: local?.place,
+                                         rounds: state.rounds.count,
+                                         endedAt: Date(),
+                                         startRating: battlegroundsGameStartRating,
+                                         endRating: battlegroundsRating)
+        battlegroundsHistory.append(entry)
+        if battlegroundsHistory.count > 200 { battlegroundsHistory.removeFirst(battlegroundsHistory.count - 200) }
+        saveBattlegroundsHistory()
+    }
+
+    private func saveBattlegroundsHistory() {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        if let data = try? encoder.encode(battlegroundsHistory) {
+            try? data.write(to: AppPaths.battlegroundsHistoryURL, options: .atomic)
+        }
+    }
+
     func diagnosticState() -> [String:String] {
         var values = snapshot.map(TraceEvent.summary) ?? [:]
         values["浮窗"] = String(overlayShouldShow)
@@ -952,6 +1021,8 @@ final class AppModel: ObservableObject {
         battlegroundsTracker.reset()
         if battlegroundsSession != nil { battlegroundsSession = nil }
         if battlegroundsHoverPlace != nil { battlegroundsHoverPlace = nil }
+        if manualDisconnectArmedRound != nil { manualDisconnectArmedRound = nil }
+        if manualDisconnectNotice != nil { manualDisconnectNotice = nil }
         recomputeOverlayVisibility()
     }
 
@@ -968,6 +1039,8 @@ final class AppModel: ObservableObject {
         if token != battlegroundsToken {
             battlegroundsToken = token
             if battlegroundsHoverPlace != nil { battlegroundsHoverPlace = nil }
+            if manualDisconnectArmedRound != nil { manualDisconnectArmedRound = nil }
+            if manualDisconnectNotice != nil { manualDisconnectNotice = nil }
             pageRevision += 1
             cancelRecapTimer()
             cancelPreviewTimer()
@@ -1012,6 +1085,13 @@ final class AppModel: ObservableObject {
         if routeBattlegrounds() {
             let trackerState = battlegroundsTracker.feed(lines)
             if battlegroundsSession != trackerState { battlegroundsSession = trackerState }
+            if let s = trackerState {
+                if battlegroundsRatingToken != s.token {
+                    battlegroundsRatingToken = s.token
+                    battlegroundsGameStartRating = battlegroundsRating
+                }
+                if s.ended { recordBattlegroundsResultIfNeeded(s) }
+            }
             if let hover = battlegroundsHoverPlace, let s = trackerState,
                s.inCombat || s.ended || s.player(atPlace: hover) == nil {
                 battlegroundsHoverPlace = nil
@@ -2503,6 +2583,11 @@ final class AppModel: ObservableObject {
         loadOpponentPlans()
         deckVariantGroups = DeckVariantGroupStore.load(from: AppPaths.deckVariantGroupsURL)
         arenaDecks = ArenaDeckStore.load(from: AppPaths.arenaDecksURL)
+        if let data = try? Data(contentsOf: AppPaths.battlegroundsHistoryURL) {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            battlegroundsHistory = (try? decoder.decode([BGBattleHistoryEntry].self, from: data)) ?? []
+        }
         backfillArenaDecksFromLogsIfNeeded()
         let confirmedIDs = Set(arenaDecks.compactMap { id, record in
             record.deckID == id && record.cards.reduce(0, { $0 + $1.count }) == 30 ? id : nil

@@ -90,6 +90,7 @@ let checks: [(String, () throws -> Void)] = [
     ("battlegroundsLeaderboardHoverGeometry", BattlegroundsChecks.hoverGeometry),
     ("battlegroundsRealLog", BattlegroundsChecks.realLogCheck),
     ("rankStarEmptySlotRegression", CoreChecks.rankStarEmptySlotRegression),
+    ("battlegroundsBattleSimulator", BattlegroundsChecks.battleSimulator),
 ]
 var failedChecks: [String] = []
 for (name, body) in checks {

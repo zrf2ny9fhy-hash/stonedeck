@@ -407,3 +407,20 @@ v2.2.17 接入本地卡库的随从与法术池。v2.2.18 增加可独立打开�
 - `CardArtStore.loadRender` 在 `v1/render/latest/zhCN/512x/<id>.png` 404 时回退 `v1/bgs/latest/zhCN/512x/<id>.png`（战棋专用卡面，普通随从与酒馆法术验证 200；金色 `_G` 没有 bgs 渲染 → 金色视图用普通卡面 + 金色数据）。
 - `CardTooltipBody` 在 `.battlegrounds`：隐藏「费用 0」与职业，改显示「N 星 · X 攻 / Y 血」。
 - 快照 `bg_card_detail.png`：`BG37_238` 详情，已验证战棋卡面能加载（之前是加载占位）。构建通过；自检 89 组未受影响。
+
+### 8.25 v2.2.23 · 胜率预测基础机制 + 手动拔线就绪判定
+
+- Core 新 `BattlegroundsBattleSimulator.swift`：`BGBattleForecast`（samples/wins/ties/losses/rulesVersion/seed）、`BGBattleForecastResult`（`.ok` / `.unavailable(reason)`）；`forecast(local:opponent:samples:seed:)` 2000 次 Monte Carlo，SplitMix64 固定种子。
+- 机制：随机首攻、随机攻击者（每回合该方重置攻击次数：风怒 2 次）、嘲讽优先、圣盾吸收一次伤害、复生（1 血且脱去复生/圣盾/风怒）、死亡清理、空场判负、同时清场平局、0 攻僵局平局。
+- 闸门：`unsupportedReason` = 卡库无卡 / mechanics 不在 {TAUNT,DIVINE_SHIELD,WINDFURY,REBORN} / 去掉关键词后的文本仍含战斗相关词 → `.unavailable`；当前基础池 26/281 随从可模拟。
+- UI：`BGLiveMatchCard` → `BGCombatForecastView`（.task(id: 输入摘要) 后台计算；胜/平/负 + 比例条 + 2000 次 · bg-sim-v1；不支持显示原因）。
+- 拔线（仅第 1 层）：AppModel `manualDisconnectEnabled`（默认 false，UserDefaults 持久化）、`manualDisconnectArmedRound`、`manualDisconnectNotice`、`manualDisconnectBlockReason`、`requestManualDisconnect()`；仅战斗阶段、未淘汰、本轮未尝试时可拔，每轮一次。UI：酒馆战棋→卡池页开关 + 「本局战棋」卡片按钮/状态/提示。**没有网络操作**。
+- 回归：90 组 / 5009 断言；新增 `battlegroundsBattleSimulator` 用例；`check_panel_interaction.sh` 增加拔线闸门断言（默认关闭 → 开启 → 战斗可拔 → 一次 → 本轮已尝试 → 关闭重置）。`bg_live_match.png` 重渲染含预测。
+
+### 8.26 v2.2.24 · 按 HDT 3.1 结构重做第 1 阶段
+
+- 对照来源：Hymac HDT 3.1（HSTracker 3.1）app 内的类名与 zh-Hans 本地化（BattlegroundsSessionView / BattlegroundsMinionsView / BattlegroundsHeroPickingView / BattlegroundsOpponentInfoView / BattlegroundsTurnCounterView / BattlegroundsTierTriplesView），仅参考 UI 结构，不移植第三方二进制。
+- 时段回顾：`BGSessionReviewCard` 置于「酒馆战棋 → 总览」顶部；`BGBattleHistoryEntry`（id=game token，heroCardID, placement, rounds, endedAt, startRating, endRating）在 STATE=COMPLETE 时由 AppModel 去重写入 `battlegrounds_history_v1.json`；界面显示等级积分开始→当前与最近 8 局表。可用/禁用随从、随从类型日志无法给出 → 「未接入」。
+- 随从浏览器：`BattlegroundsPoolView.groups` 改成按 techLevel 分组，`LazyVStack(pinnedViews:[.sectionHeaders])` + 「酒馆等级 N」吸顶标题；筛选/标记/详情保留。
+- 卡牌详情交互：meta 用 shownCard（金色时取 premium）→ 顶部 4/6 与下方一致；加说明；Esc 返回（.keyboardShortcut(.cancelAction)）；返回卡池恢复滚动（restoreCardID + ScrollViewReader）；CardTooltipBody 的 battlegrounds 标题改「战棋卡池」；新增 bg_card_detail_golden.png 快照（欢悦）。
+- 未做（用户全选了四块）：英雄选择浮层、回合计数器 / 升级三连历史浮层；「全都有问题」的交互逻辑仍需继续按 HDT 修。

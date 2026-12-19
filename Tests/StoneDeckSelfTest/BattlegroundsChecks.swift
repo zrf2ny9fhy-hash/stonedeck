@@ -167,3 +167,65 @@ enum BattlegroundsChecks {
         }
     }
 }
+
+extension BattlegroundsChecks {
+    /// 胜率预测（基础机制）与不支持机制的拒绝。
+    static func battleSimulator() {
+        func unit(_ id: Int, _ cardID: String, _ atk: Int, _ hp: Int,
+                  taunt: Bool = false, shield: Bool = false, windfury: Bool = false,
+                  reborn: Bool = false) -> BGUnit {
+            BGUnit(entityID: id, cardID: cardID, attack: atk, health: hp, tier: 1, golden: false,
+                   taunt: taunt, divineShield: shield, reborn: reborn, windfury: windfury)
+        }
+        // 支持的卡：廉价船员（嘲讽，文本只有铸币描述）/ 爆裂飓风（圣盾风怒）/ 复活的骑兵（嘲讽复生）
+        let easy = BattlegroundsBattleSimulator.forecast(
+            local: [unit(1, "BG37_238", 10, 10)], opponent: [unit(2, "BG37_238", 1, 1)])
+        if case let .ok(f) = easy {
+            expect(f.samples == 2000)
+            expect(f.wins + f.ties + f.losses == f.samples)
+            expect(f.wins == f.samples && f.winRate == 1)
+        } else { fail("普通 10/10 对 1/1 应可模拟") }
+
+        let hard = BattlegroundsBattleSimulator.forecast(
+            local: [unit(1, "BG37_238", 1, 1)], opponent: [unit(2, "BG37_238", 10, 10)])
+        if case let .ok(f) = hard {
+            expect(f.losses == f.samples)
+        } else { fail("普通 1/1 对 10/10 应可模拟") }
+
+        // 圣盾 + 风怒的爆裂飓风 2/1 对白板 1/1：必赢
+        let shield = BattlegroundsBattleSimulator.forecast(
+            local: [unit(1, "BGS_119", 2, 1, shield: true, windfury: true)],
+            opponent: [unit(2, "BG37_238", 1, 1)])
+        if case let .ok(f) = shield { expect(f.wins == f.samples) } else { fail("圣盾风怒应可模拟") }
+
+        // 复生：复活的骑兵 2/1 对白板 1/1 必赢（无论先后手）
+        let reborn = BattlegroundsBattleSimulator.forecast(
+            local: [unit(1, "BG25_001", 2, 1, taunt: true, reborn: true)],
+            opponent: [unit(2, "BG37_238", 1, 1)])
+        if case let .ok(f) = reborn { expect(f.wins == f.samples) } else { fail("复生应可模拟") }
+
+        // 固定种子可复现；胜平负合计 == samples
+        let a = BattlegroundsBattleSimulator.forecast(local: [unit(1, "BG37_238", 4, 4)],
+                                                      opponent: [unit(2, "BG37_238", 4, 4)],
+                                                      samples: 300, seed: 42)
+        let b = BattlegroundsBattleSimulator.forecast(local: [unit(1, "BG37_238", 4, 4)],
+                                                      opponent: [unit(2, "BG37_238", 4, 4)],
+                                                      samples: 300, seed: 42)
+        expect(a == b)
+        if case let .ok(f) = a {
+            expect(f.wins + f.ties + f.losses == 300)
+            expect(f.ties == 300) // 4/4 对 4/4 互殴同归于尽
+        }
+
+        // 未支持机制：拔线机有亡语 → 不给概率，并说明原因
+        let unsupported = BattlegroundsBattleSimulator.forecast(
+            local: [unit(1, "BG29_611", 1, 1)], opponent: [unit(2, "BG37_238", 1, 1)])
+        expect(unsupported == .unavailable(unsupported.reason ?? ""))
+        expect(unsupported.reason?.contains("亡语") == true)
+        expect(unsupported.forecast == nil)
+
+        // 双方空场 → 不模拟
+        let empty = BattlegroundsBattleSimulator.forecast(local: [], opponent: [])
+        expect(empty.reason?.contains("没有随从") == true)
+    }
+}

@@ -96,6 +96,17 @@ struct PanelInteractionProbe {
         let board = model.battlegroundsSession?.player(atPlace: 4)?.lastBoard
         precondition(board?.round == 1 && board?.units.count == 1 && board?.units.first?.cardID == "BG26_800")
         precondition(model.battlegroundsSession?.localBoard?.units.first?.cardID == "BG37_238")
+        // 手动拔线：开关默认关闭；开启后只在战斗阶段可拔、每轮一次
+        precondition(model.manualDisconnectBlockReason != nil)
+        model.manualDisconnectEnabled = true
+        precondition(model.manualDisconnectBlockReason == nil)
+        model.requestManualDisconnect()
+        precondition(model.manualDisconnectArmedRound == 1)
+        precondition(model.manualDisconnectBlockReason == "本轮已尝试过")
+        model.requestManualDisconnect()
+        precondition(model.manualDisconnectArmedRound == 1)
+        model.manualDisconnectEnabled = false
+        precondition(model.manualDisconnectArmedRound == nil)
         // 战斗中悬停名次被清空
         model.battlegroundsHoverPlace = 4
         feed(23, "TAG_CHANGE Entity=GameEntity tag=TURN value=2")

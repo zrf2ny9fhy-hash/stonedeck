@@ -158,6 +158,30 @@ struct BGLiveMatchCard: View {
             }
             boardRow("我方", units: selected.localUnits, session: session)
             boardRow("对方", units: selected.opponentUnits, session: session)
+            BGCombatForecastView(localUnits: selected.localUnits, opponentUnits: selected.opponentUnits)
+            disconnectRow
+        }
+    }
+
+    @ViewBuilder
+    private var disconnectRow: some View {
+        if model.manualDisconnectEnabled {
+            HStack(spacing: 6) {
+                Button("手动拔线") { model.requestManualDisconnect() }
+                    .buttonStyle(BGSmallButtonStyle())
+                    .disabled(model.manualDisconnectBlockReason != nil)
+                    .help(model.manualDisconnectBlockReason ?? "本轮已确认战斗，可以尝试拔线（每轮一次）")
+                Text(model.manualDisconnectBlockReason ?? "可拔线 · 每轮一次")
+                    .font(.system(size: 10))
+                    .foregroundStyle(model.manualDisconnectBlockReason == nil ? Palette.green : secondary)
+                Spacer(minLength: 0)
+            }
+            if let notice = model.manualDisconnectNotice {
+                Text(notice)
+                    .font(.system(size: 10))
+                    .foregroundStyle(secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -200,5 +224,98 @@ struct BGLiveMatchCard: View {
         if unit.reborn { parts.append("复生") }
         if unit.tier > 0 { parts.append("\(unit.tier)★") }
         return parts.joined(separator: " · ")
+    }
+}
+
+
+/// 基础机制的战斗胜率预测（实验）。未建模机制不给概率，只说明原因。
+private struct BGCombatForecastView: View {
+    let localUnits: [BGUnit]
+    let opponentUnits: [BGUnit]
+
+    @State private var result: BGBattleForecastResult?
+    @State private var computing = false
+
+    private var inputKey: String {
+        let l = localUnits.map { "\($0.cardID):\($0.attack):\($0.health):\($0.golden):\($0.taunt):\($0.divineShield):\($0.reborn):\($0.windfury)" }.joined(separator: ",")
+        let o = opponentUnits.map { "\($0.cardID):\($0.attack):\($0.health):\($0.golden):\($0.taunt):\($0.divineShield):\($0.reborn):\($0.windfury)" }.joined(separator: ",")
+        return l + "|" + o
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            switch result {
+            case .some(.ok(let f)):
+                HStack(spacing: 8) {
+                    Text("胜率预测")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(Palette.gold)
+                    Text("胜 " + percent(f.winRate) + " · 平 " + percent(f.tieRate) + " · 负 " + percent(f.lossRate))
+                        .font(.system(size: 11, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.textPrimary)
+                    Spacer(minLength: 0)
+                    Text("\(f.samples) 次抽样 · \(f.rulesVersion)")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(Color(hex: 0x7D6A82))
+                }
+                GeometryReader { geo in
+                    HStack(spacing: 0) {
+                        Rectangle().fill(Palette.green).frame(width: geo.size.width * f.winRate)
+                        Rectangle().fill(Color(hex: 0x8A7A93)).frame(width: geo.size.width * f.tieRate)
+                        Rectangle().fill(Palette.red).frame(width: geo.size.width * f.lossRate)
+                    }
+                }
+                .frame(height: 6)
+                .clipShape(RoundedRectangle(cornerRadius: 3))
+            case .some(.unavailable(let reason)):
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("胜率预测")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(Palette.gold)
+                    Text("未给出概率：\(reason)")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Color(hex: 0xA892AB))
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            case .none:
+                Text(computing ? "正在计算胜率预测…" : "胜率预测（等待输入）")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Color(hex: 0x7D6A82))
+            }
+        }
+        .task(id: inputKey) { await compute() }
+    }
+
+    private func percent(_ value: Double) -> String {
+        String(format: "%.1f%%", value * 100)
+    }
+
+    @MainActor
+    private func compute() async {
+        computing = true
+        let local = localUnits
+        let opponent = opponentUnits
+        let value = await Task.detached(priority: .utility) {
+            BattlegroundsBattleSimulator.forecast(local: local, opponent: opponent, samples: 2000)
+        }.value
+        if !Task.isCancelled {
+            result = value
+            computing = false
+        }
+    }
+}
+
+
+private struct BGSmallButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(Palette.gold)
+            .padding(.horizontal, 8)
+            .frame(height: 22)
+            .background(RoundedRectangle(cornerRadius: 4).fill(Palette.gold.opacity(configuration.isPressed ? 0.25 : 0.12)))
+            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.gold.opacity(0.35), lineWidth: 1))
     }
 }

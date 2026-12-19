@@ -8,7 +8,13 @@ import StoneDeckCore
 struct BattlegroundsCardDetailView: View {
     let cardID: String
     let onBack: () -> Void
-    @State private var golden = false
+    @State private var golden: Bool
+
+    init(cardID: String, onBack: @escaping () -> Void, initialGolden: Bool = false) {
+        self.cardID = cardID
+        self.onBack = onBack
+        _golden = State(initialValue: initialGolden)
+    }
 
     private let accent = Color(hex: 0xF7C55A)
     private let dim = Color(hex: 0xA892AB)
@@ -23,6 +29,12 @@ struct BattlegroundsCardDetailView: View {
     private var shownID: String {
         if golden, let premium { return premium.id }
         return cardID
+    }
+
+    /// 当前显示的卡牌数据（普通 / 金色），顶部元信息与身材都跟着它走。
+    private var shownCard: CardInfo? {
+        if golden, let premium { return premium }
+        return card
     }
 
     /// 金色数据（身材/文本）用金色卡牌，但卡图仍用普通战棋渲染：
@@ -43,11 +55,19 @@ struct BattlegroundsCardDetailView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            if let card {
-                meta(card)
+            if let shownCard = shownCard {
+                meta(shownCard)
                     .padding(.horizontal, 10)
                     .padding(.top, 7)
                     .padding(.bottom, 5)
+                if golden {
+                    Text("金色版数值（卡面图为普通版：HearthstoneJSON 没有战棋金色渲染）")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(dim)
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             if let content = shownContent {
                 CardTooltipBody(content: content, interactiveRelated: false)
@@ -72,7 +92,8 @@ struct BattlegroundsCardDetailView: View {
                     .frame(height: 24)
                     .contentShape(Rectangle())
             }
-            .help("返回战棋卡池")
+            .keyboardShortcut(.cancelAction)
+            .help("返回战棋卡池（Esc）")
             Spacer(minLength: 0)
             if premium != nil {
                 Button {

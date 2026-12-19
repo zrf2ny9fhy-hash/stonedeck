@@ -583,3 +583,25 @@ public final class BattlegroundsLogTracker {
         return (String(text[a.upperBound..<b.lowerBound]), String(text[b.upperBound...]).trimmingCharacters(in: .whitespaces))
     }
 }
+
+/// 一局酒馆战棋的结算摘要，用于「时段回顾 · 最近对局」。
+public struct BGBattleHistoryEntry: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public var heroCardID: String
+    public var placement: Int?
+    public var rounds: Int
+    public var endedAt: Date
+    public var startRating: Int?
+    public var endRating: Int?
+
+    public init(id: String, heroCardID: String, placement: Int?, rounds: Int, endedAt: Date,
+                startRating: Int? = nil, endRating: Int? = nil) {
+        self.id = id
+        self.heroCardID = heroCardID
+        self.placement = placement
+        self.rounds = rounds
+        self.endedAt = endedAt
+        self.startRating = startRating
+        self.endRating = endRating
+    }
+}
