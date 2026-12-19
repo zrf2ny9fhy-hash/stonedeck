@@ -64,7 +64,7 @@ public enum PlayMode: String, CaseIterable, Sendable {
         // 必须先按 GameType 判成竞技场，不能落到下面按 FormatType 判成狂野。
         if gt.contains("ARENA") { return .arena }
         if gt == "GT_TAVERN_BRAWL" { return .tavernBrawl }
-        if gt == "GT_BATTLEGROUNDS" { return .battlegrounds }
+        if gt == "GT_BATTLEGROUNDS" || gt.hasPrefix("GT_BATTLEGROUNDS_") { return .battlegrounds }
         if gt == "GT_FRIENDLY" { return .friendly }
         if gt == "GT_VS_AI" { return .practice }
         if gt == "GT_RANKED" || gt == "GT_CASUAL" {

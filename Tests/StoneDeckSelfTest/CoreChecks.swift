@@ -10,7 +10,32 @@ enum CoreChecks {
 
     static func cardDatabaseLoads() {
         let db = CardDB.shared
-        let pool = CardDB.loadBundled().battlegroundsPool()
+        let bundled = CardDB.loadBundled()
+        let pool = bundled.battlegroundsPool()
+        var filter = BattlegroundsFilter()
+        let solo = filter.apply(to: pool, pinned: [])
+        expect(!solo.isEmpty && solo.allSatisfy { $0.isBattlegroundsPoolMinion == true && $0.isBattlegroundsDuosExclusive != true })
+        filter.duos = true
+        expect(filter.apply(to: pool, pinned: []).count > solo.count)
+        filter.tiers = [1, 2]
+        expect(Set(filter.apply(to: pool, pinned: []).compactMap(\.techLevel)) == [1, 2])
+        filter.mechanic = "BATTLECRY"
+        let hits = filter.apply(to: pool, pinned: [])
+        expect(!hits.isEmpty && hits.allSatisfy { $0.mechanics?.contains("BATTLECRY") == true })
+        if let card = hits.first {
+            filter.query = "  " + card.name + "  "
+            filter.pinnedOnly = true
+            expect(filter.apply(to: pool, pinned: []).isEmpty)
+            expect(filter.apply(to: pool, pinned: [card.id]).map(\.id) == [card.id])
+            expect(card.battlegroundsPremiumDbfId.flatMap { bundled.card(dbfId: $0) } != nil)
+        }
+        filter = BattlegroundsFilter()
+        filter.tribe = "BEAST"
+        expect(!filter.apply(to: pool, pinned: []).isEmpty && filter.apply(to: pool, pinned: []).count < solo.count)
+        filter.spells = true
+        let spells = filter.apply(to: pool, pinned: [])
+        expect(!spells.isEmpty && spells.allSatisfy { $0.isBattlegroundsPoolSpell == true })
+        expect(PlayMode.resolve(gameType: "GT_BATTLEGROUNDS_DUO", formatType: "FT_WILD") == .battlegrounds)
         expect(pool.contains { $0.isBattlegroundsPoolSpell == true })
         expect(pool.contains { $0.isBattlegroundsPoolMinion == true && $0.isBattlegroundsDuosExclusive == true })
         expect(Set(pool.map { $0.id }).count == pool.count)

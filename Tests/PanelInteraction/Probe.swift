@@ -8,6 +8,7 @@ struct PanelInteractionProbe {
     static func main() {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
+        checkBattlegrounds()
         let model = AppModel(preview: true)
         for collapsed in [false, true] {
             model.globalEffectsPanelMinimized = collapsed
@@ -15,12 +16,15 @@ struct PanelInteractionProbe {
             func controllers() -> [AnyObject] {
                 var list: [AnyObject] = [GlobalEffectsPanelController(model: model),
                                          CombatStatsPanelController(model: model)]
-                if !collapsed { list.append(OverlayWindowController(model: model)) }
+                if !collapsed {
+                    list.append(OverlayWindowController(model: model))
+                    list.append(BattlegroundsPoolController(model: model))
+                }
                 return list
             }
             let first = controllers()
             let panels = windows(first)
-            precondition(panels.count == (collapsed ? 2 : 4))
+            precondition(panels.count == (collapsed ? 2 : 5))
             for panel in panels { exercise(panel, collapsed: collapsed) }
             let second = controllers()
             let restored = windows(second)
@@ -31,6 +35,30 @@ struct PanelInteractionProbe {
             withExtendedLifetime((first, second)) {}
         }
         print("PASS movement, event coalescing, release and restoration")
+    }
+
+    static func checkBattlegrounds() {
+        let model = AppModel(preview: true)
+        model.overlayEnabled = true
+        model.autoShowPool = true
+        func feed(_ seconds: Int, _ lines: String...) {
+            model.process(lines: lines.map { "D 10:00:\(seconds).0000000 GameState.DebugPrintPower() - " + $0 })
+        }
+        feed(10, "CREATE_GAME", "GameEntity EntityID=1", "GameType=GT_BATTLEGROUNDS")
+        precondition(model.battlegroundsActive && model.poolPanelOpen && !model.overlayShouldShow && model.snapshot == nil)
+        model.poolPanelOpen = false
+        feed(11, "TAG_CHANGE Entity=GameEntity tag=TURN value=1")
+        precondition(model.battlegroundsActive && !model.poolPanelOpen)
+        feed(12, "CREATE_GAME", "GameEntity EntityID=1", "GameType=GT_BATTLEGROUNDS_DUO")
+        precondition(model.poolPanelOpen)
+        feed(13, "TAG_CHANGE Entity=GameEntity tag=STATE value=COMPLETE")
+        precondition(!model.battlegroundsActive && !model.poolPanelOpen && !model.overlayShouldShow)
+        model.autoShowPool = false
+        feed(14, "CREATE_GAME", "GameType=GT_BATTLEGROUNDS")
+        precondition(model.battlegroundsActive && !model.poolPanelOpen)
+        feed(15, "CREATE_GAME", "GameType=GT_RANKED")
+        precondition(!model.battlegroundsActive && !model.poolPanelOpen)
+        print("PASS battlegrounds start, dismiss, next game, completion, preferences and mode switch")
     }
 
     static func windows(_ controllers: [AnyObject]) -> [TrackerPanel] {

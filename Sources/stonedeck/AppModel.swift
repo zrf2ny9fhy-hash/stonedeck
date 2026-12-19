@@ -190,9 +190,19 @@ final class AppModel: ObservableObject {
     // MARK: - Published state
 
     @Published var snapshot: GameSnapshot?
+    @Published var poolPanelOpen = false
+    @Published private(set) var battlegroundsActive = false
+    private var battlegroundsToken: String?
+    @Published var autoShowPool = true {
+        didSet {
+            if !isPreview { UserDefaults.standard.set(autoShowPool, forKey: "autoShowBGPool") }
+            if battlegroundsActive { poolPanelOpen = autoShowPool && overlayEnabled }
+        }
+    }
     @Published var overlayEnabled: Bool {
         didSet {
             guard oldValue != overlayEnabled else { return }
+            if battlegroundsActive { poolPanelOpen = overlayEnabled && autoShowPool }
             if !isPreview { UserDefaults.standard.set(overlayEnabled, forKey: "overlayEnabled") }
             // 主控制台/菜单栏把开关重新打开时，视作用户要求恢复显示
             if overlayEnabled, overlayDismissedThisGame { overlayDismissedThisGame = false }
@@ -570,6 +580,7 @@ final class AppModel: ObservableObject {
             UserDefaults.standard.removeObject(forKey: "compactPanelsV1")
         }
         let defaults = UserDefaults.standard
+        autoShowPool = defaults.object(forKey: "autoShowBGPool") as? Bool ?? true
         if defaults.object(forKey: "overlayEnabled") != nil {
             overlayEnabled = defaults.bool(forKey: "overlayEnabled")
         } else {
@@ -850,6 +861,7 @@ final class AppModel: ObservableObject {
     }
 
     private func resetSession(showLastDeckPreview: Bool = true) {
+        leaveBattlegrounds()
         // 炉石 Power.log 达到 10MB 可能在原路径截断重写，日志监听会触发重置。
         // 这时通常已经回到选牌页/结束画面；保留最后一副卡组，避免停留在上一局结束画面。
         let fallbackDeck = previewDeck ?? lastGameDeck ?? selectedCollectionDeck?.asDeck()
@@ -911,12 +923,69 @@ final class AppModel: ObservableObject {
         diag.record(event)
     }
 
-    private func process(lines: [String]) {
+    private func leaveBattlegrounds() {
+        guard battlegroundsToken != nil else { return }
+        battlegroundsToken = nil
+        if deckTitle == "酒馆战棋" { deckTitle = "等待对局" }
+        battlegroundsActive = false
+        poolPanelOpen = false
+        recomputeOverlayVisibility()
+    }
+
+    // 战棋玩家数与身份可能不满足双方对战快照的构建条件，先按原始模式分流。
+    private func routeBattlegrounds() -> Bool {
+        let game = parser.game
+        guard PlayMode.resolve(gameType: game.gameTypeRaw, formatType: nil) == .battlegrounds else {
+            if game.gameTypeRaw == nil, battlegroundsToken != nil { return true }
+            leaveBattlegrounds()
+            return false
+        }
+        let token = game.gameCreatedToken ?? "untimed"
+        let ended = game.gameEndedAt != nil || game.gameEntity?.tag("STATE") == "COMPLETE"
+        if token != battlegroundsToken {
+            battlegroundsToken = token
+            pageRevision += 1
+            cancelRecapTimer()
+            cancelPreviewTimer()
+            clearDeckDetection()
+            clearHoveredGameCard()
+            clearTrackerRowHover()
+            clearRecentlyDrawnHandIDs()
+            lastGameDeck = nil
+            lastStartedKind = nil
+            currentDeckKey = nil
+            currentGameRankPosition = nil
+            currentGameRankBracket = nil
+            currentGameRankStars = nil
+            replayRecorder.reset()
+            rawSnapshot = nil
+            snapshot = nil
+            showingDeckPreview = false
+            previewDeck = nil
+            previewDeckKind = nil
+            gameObservedActive = false
+            didRecordGame = false
+            recapHidden = true
+            deckTitle = ended ? "等待对局" : "酒馆战棋"
+            battlegroundsActive = !ended
+            poolPanelOpen = !ended && autoShowPool && overlayEnabled
+            recomputeOverlayVisibility()
+        } else if ended && battlegroundsActive {
+            deckTitle = "等待对局"
+            battlegroundsActive = false
+            poolPanelOpen = false
+            recomputeOverlayVisibility()
+        }
+        return true
+    }
+
+    func process(lines: [String]) {
         var event = TraceEvent(.power, lines: lines)
         event.accountHi = localAccountHi
         event.accountLo = localAccountLo
         defer { trace(event) }
         parser.feed(lines)
+        if routeBattlegrounds() { return }
         learnLocalAccountIfReliable()
         guard let raw = parser.snapshot() else { return }
         event.expected = TraceEvent.summary(raw)
@@ -1000,6 +1069,7 @@ final class AppModel: ObservableObject {
             }
             // 牌表已由 processDecksLines 按批次存档。这里仅驱动本次匹配的预览。
         }
+        guard !battlegroundsActive else { return }
         arenaScreenSuppression = false
         selectedCollectionDeck = deck
         lastStartedKind = kind
@@ -1491,7 +1561,7 @@ final class AppModel: ObservableObject {
     }
 
     private func recomputeOverlayVisibility() {
-        let show = overlayEnabled && !overlayDismissedThisGame
+        let show = overlayEnabled && !battlegroundsActive && !overlayDismissedThisGame
             && !recapHidden && !arenaScreenSuppression
         if overlayShouldShow != show { overlayShouldShow = show }
     }
@@ -2956,7 +3026,7 @@ final class AppModel: ObservableObject {
                     self.archetypeMessage = userOverride
                         ? "已下载 \(count) 套原型；当前仍优先使用用户覆盖文件"
                         : "已更新 \(count) 套对手原型"
-                    if let raw = self.parser.snapshot() {
+                    if self.battlegroundsToken == nil, let raw = self.parser.snapshot() {
                         self.rawSnapshot = raw
                         self.applyDisplaySnapshot()
                     }
@@ -3091,6 +3161,7 @@ final class AppModel: ObservableObject {
         let script = DemoScript.standard()
         // 演示时标题栏只显示短的卡组名（「报告骑」），完整名「报告骑 · 演示卡组」对 236pt 窄面板太长
         demoDeckName = script.deckName.components(separatedBy: " · ").first ?? script.deckName
+        leaveBattlegrounds()
         isDemoRunning = true
         parser.reset()
         clearHoveredGameCard()

@@ -79,7 +79,15 @@ struct BattlegroundsPage: View {
     private func page(_ value: BattlegroundsTab) -> some View {
         switch value {
         case .pool:
-            BattlegroundsPoolView(revision: model.cardDBInfo.updatedAt)
+            VStack(spacing: 8) {
+                HStack {
+                    Toggle("战棋开局自动显示卡池", isOn: $model.autoShowPool)
+                    Spacer()
+                    Button(model.poolPanelOpen ? "收起悬浮卡池" : "打开悬浮卡池") { model.poolPanelOpen.toggle() }
+                }
+                BattlegroundsPoolView(revision: model.cardDBInfo.updatedAt)
+                    .frame(height: 500)
+            }
         case .overview:
             VStack(alignment: .leading, spacing: 10) {
                 BattlegroundsScoreCard(model: model)

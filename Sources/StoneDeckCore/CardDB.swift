@@ -69,6 +69,7 @@ public struct CardInfo: Decodable, Hashable, Sendable {
     public let durability: Int?
     public let collectible: Bool?
     public let classes: [String]?
+    public let battlegroundsPremiumDbfId: Int?
     public let techLevel: Int?
     public let races: [String]?
     public let isBattlegroundsPoolMinion: Bool?

@@ -34,7 +34,7 @@ final class DeckSelectionWatcher {
 
     private func poll() {
         guard !PanelResizeHandleView.interactionActive, model.followSelectedDeck, !busy else { return }
-        guard !model.isDemoRunning else { return }
+        guard !model.isDemoRunning, !model.battlegroundsActive else { return }
         // 即使日志还停在一局未结束的画面，只要屏幕已经回到选牌页，也要允许恢复套牌预览。
         // 这样 Power.log 达到 10MB 被截断、没读到终局时，"对局结束没退回卡组" 也能自愈。
         guard HearthstoneApp.isRunning else { return }
@@ -58,7 +58,7 @@ final class DeckSelectionWatcher {
     private func captureAndFollow() async {
         var revision = model.pageRevision
         func valid() -> Bool {
-            revision == model.pageRevision && !model.isDemoRunning && model.followSelectedDeck
+            revision == model.pageRevision && !model.isDemoRunning && !model.battlegroundsActive && model.followSelectedDeck
                 && !PanelResizeHandleView.interactionActive
         }
         do {

@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var overlayController: OverlayWindowController?
     private var effectsController: GlobalEffectsPanelController?
+    private var poolController: BattlegroundsPoolController?
     private var combatStatsController: CombatStatsPanelController?
     private var boardHandOverlayController: BoardHandOverlayController?
     private var deckSelectionWatcher: DeckSelectionWatcher?
@@ -26,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         overlayController = OverlayWindowController(model: model)
         effectsController = GlobalEffectsPanelController(model: model)
         combatStatsController = CombatStatsPanelController(model: model)
+        poolController = BattlegroundsPoolController(model: model)
         boardHandOverlayController = BoardHandOverlayController(model: model)
         dashboardController = DashboardWindowController(model: model)
         setupStatusItem()
@@ -248,6 +250,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
         toggleCombatStats.target = self
         menu.addItem(toggleCombatStats)
+        let pool = NSMenuItem(title: model.poolPanelOpen ? "收起战棋卡池" : "打开战棋卡池",
+                              action: #selector(togglePool), keyEquivalent: "")
+        pool.target = self
+        menu.addItem(pool)
 
         // 记录段位快捷切换：只影响之后开始的天梯对局，非天梯对局不记段位。
         let rankTitle = model.currentRankPosition?.titledWithBracket ?? model.currentRankBracket?.title ?? "未设置"
@@ -313,6 +319,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleOverlay() {
         model.toggleOverlayFromMenu()
     }
+
+    @objc private func togglePool() { model.poolPanelOpen.toggle() }
 
     @objc private func toggleEffectsPanel() {
         model.showGlobalEffectsPanel.toggle()
