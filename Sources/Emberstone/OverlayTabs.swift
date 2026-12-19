@@ -846,9 +846,9 @@ enum TrackerRows {
             deckRows.append(TrackerRowModel(
                 id: "deck-unknown",
                 kind: .unknown,
-                name: "未知卡牌",
+                name: snap.uncertainDeckNames.isEmpty ? "未知卡牌" : "待确认 · 悬停查看候选",
                 count: snap.unknownDeckCount,
-                tooltip: "日志里留在牌库的牌要等抽到才会揭示。\n导入你的卡组后，这里会按卡组自动补全剩余牌。",
+                tooltip: !snap.uncertainDeckNames.isEmpty ? "牌表与日志张数不符，可能剩余：" + snap.uncertainDeckNames.joined(separator: "、") : "日志里留在牌库的牌要等抽到才会揭示。\n导入你的卡组后，这里会按卡组自动补全剩余牌。",
                 showCount: true
             ))
         }
@@ -1182,7 +1182,22 @@ enum TrackerRows {
         }
         sections.append(TrackerSectionData(id: "opp-hand", title: "手牌中", count: snap.opponent.handCount, rows: handRows))
         sections.append(TrackerSectionData(id: "opp-board", title: "场面", count: snap.opponentBoard.count, rows: boardRows(snap.opponentBoard, idPrefix: "opp-board")))
-        sections.append(TrackerSectionData(id: "opp-other", title: "出牌与奥秘", count: snap.opponentPlayed.count + snap.opponentSecrets.count, rows: otherRows))
+        if !snap.opponentQuests.isEmpty {
+            let rows = snap.opponentQuests.sorted { $0.active && !$1.active }.map { q -> TrackerRowModel in
+                let card = db.card(id: q.cardID)
+                let name = db.displayName(for: q.cardID)
+                let status: String
+                if let total = q.total, total > 0 {
+                    status = q.progress >= total ? "已完成" : (q.active ? "\(q.progress)/\(total)" : "已离场")
+                } else { status = q.active ? "进行中" : "已离场" }
+                return TrackerRowModel(id: "quest-\(q.id)", cost: card?.cost ?? 0, cardID: q.cardID,
+                    name: name, flag: q.objective ? "目标" : "任务", trailing: status,
+                    trailingTint: q.active ? TrackerTheme.gold : TrackerTheme.textFaint,
+                    tooltip: cardTooltip(name: name, cost: card?.cost, rarity: card?.rarity, text: card?.text), muted: !q.active)
+            }
+            sections.append(TrackerSectionData(id: "opp-quests", title: "任务记录", count: rows.count, rows: rows))
+        }
+        sections.append(TrackerSectionData(id: "opp-other", title: snap.opponentSecrets.isEmpty ? "出牌记录" : "出牌与奥秘", count: snap.opponentPlayed.count + snap.opponentSecrets.count, rows: otherRows))
 
         // 奥秘助手：还有未揭晓的奥秘时列出候选（按职业 / 模式筛过）
         let manualCandidates = SecretHelper.manuallyExcluding(snap.secretCandidates, cardIDs: manuallyExcludedSecretCardIDs)

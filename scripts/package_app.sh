@@ -8,7 +8,7 @@ cd "$ROOT"
 
 PRODUCT_NAME="stonedeck"
 APP_NAME="stonedeck"
-VERSION="2.2.13"
+VERSION="2.2.14"
 mkdir -p dist
 BUILD_FLAGS=(--disable-sandbox)
 
@@ -120,6 +120,7 @@ echo "designated requirement: $REQUIREMENT"
 echo "==> 验证应用包内的死亡骑士符文"
 "$APP/Contents/MacOS/$PRODUCT_NAME" --rune-smoke
 if [[ -n "${STONEDECK_PREVIEWS:-}" ]]; then
+    "$APP/Contents/MacOS/$PRODUCT_NAME" --resize-smoke
     "$APP/Contents/MacOS/$PRODUCT_NAME" --demo-smoke 10
     "$APP/Contents/MacOS/$PRODUCT_NAME" --snapshot "$STONEDECK_PREVIEWS"
 fi

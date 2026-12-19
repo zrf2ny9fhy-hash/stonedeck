@@ -239,6 +239,24 @@ public struct PlayedCardInfo: Identifiable, Hashable, Sendable {
     public let isSecret: Bool
 }
 
+public struct QuestStatus: Equatable, Sendable {
+    public let id: Int
+    public let cardID: String
+    public let active: Bool
+    public let progress: Int
+    public let total: Int?
+    public let objective: Bool
+}
+
+extension Entity {
+    func isQuestOrObjective(cardID: String, cardDB: CardDB) -> Bool {
+        if tagBool("QUEST") || tagBool("SIDEQUEST") || tagBool("OBJECTIVE") ||
+            (tagInt("QUEST_PROGRESS_TOTAL") ?? 0) > 0 { return true }
+        guard !cardID.isEmpty, let card = cardDB.card(id: cardID), !card.isSecret else { return false }
+        return card.mechanics?.contains(where: { ["QUEST", "SIDEQUEST", "QUESTLINE", "OBJECTIVE"].contains($0) }) == true
+    }
+}
+
 public struct SecretInfo: Identifiable, Hashable, Sendable {
     public let id: Int
     public let cardID: String
@@ -389,12 +407,14 @@ public struct GameSnapshot: Equatable, Sendable {
     public let initialDeckCount: Int
     /// 旧式日志里尚未揭示卡牌 ID 的牌库卡位数量（现代日志恒为 0）
     public let unknownDeckCount: Int
+    public internal(set) var uncertainDeckNames: [String] = []
     public let hand: [HandCardItem]
     public let opponentKnownHand: [HandCardItem]
     public let opponentSlots: [HandSlot]
     public let actionClock: ActionClock
     public let opponentPlayed: [PlayedCardInfo]
     public let opponentSecrets: [SecretInfo]
+    public var opponentQuests: [QuestStatus] = []
     public let localBoard: [MinionInfo]
     public let opponentBoard: [MinionInfo]
     /// 对局模式（标准 / 狂野 / 竞技场 / 乱斗…）
@@ -577,9 +597,16 @@ public enum GameSnapshotBuilder {
 
         // 对手奥秘
         var secrets: [SecretInfo] = []
+        var quests: [QuestStatus] = []
         for e in state.entities.values where e.everSecret {
             guard ownerEntityID(of: e, state: state) == oppID, isPlayableCard(e) else { continue }
             guard let cid = state.effectiveCardID(for: e), !cid.isEmpty else { continue }
+            if e.isQuestOrObjective(cardID: cid, cardDB: cardDB) {
+                quests.append(QuestStatus(id: e.id, cardID: cid, active: e.zone == .secret,
+                                          progress: e.tagInt("QUEST_PROGRESS") ?? 0,
+                                          total: e.tagInt("QUEST_PROGRESS_TOTAL"), objective: e.tagBool("OBJECTIVE")))
+                continue
+            }
             secrets.append(SecretInfo(id: e.id, cardID: cid, name: cardDB.displayName(for: cid), isActive: e.zone == .secret, turn: e.secretTurn ?? 0))
         }
         secrets.sort { ($0.turn, $0.id) < ($1.turn, $1.id) }
@@ -912,6 +939,7 @@ public enum GameSnapshotBuilder {
             actionClock: state.actionClock,
             opponentPlayed: played,
             opponentSecrets: secrets,
+            opponentQuests: quests.sorted { $0.id < $1.id },
             localBoard: localBoard,
             opponentBoard: oppBoard,
             mode: mode,
@@ -1254,6 +1282,7 @@ public enum GameSnapshotBuilder {
         var excluded = Set<String>()   // 本局已经触发过 / 已确认在场上的奥秘
         for e in state.entities.values where e.everSecret && ownerEntityID(of: e, state: state) == oppID {
             let cid = state.effectiveCardID(for: e) ?? ""
+            if e.isQuestOrObjective(cardID: cid, cardDB: cardDB) { continue }
             if e.zone == .secret {
                 if cid.isEmpty {
                     unknownActive = true

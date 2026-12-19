@@ -188,7 +188,7 @@ struct TrackerPanelView: View {
                             )
                     }
                     .id("\(snap.gameCreatedToken)-\(focus.rawValue)")
-                    .frame(maxHeight: limit)
+                    .frame(maxHeight: userSize == nil ? limit : .infinity)
                     .scrollBounceBehavior(.basedOnSize)
                     .onChange(of: query) { _, _ in
                         searchCollapsed.removeAll()
@@ -256,7 +256,8 @@ struct TrackerPanelView: View {
             panelMax = userSize?.height ?? max(240, visible - 56)
         }
         // 英雄头包含职业、身份、法力与资源栏。窄窗始终保留至少一行牌的滚动空间。
-        var fixed: CGFloat = 24 + (headerHeight > 0 ? headerHeight : (side == .local ? 99 : 60))
+        let title = TrackerTheme.controlBarHeight + (snap.phase == .ended ? 0 : TrackerTheme.titleRowHeight * (compact ? 1 : 2))
+        var fixed: CGFloat = title + (headerHeight > 0 ? headerHeight : (side == .local ? 99 : 60))
         if !compact, model.showCounters, countersVisible(snapshot: snap) { fixed += TrackerCountersStrip.height }
         fixed += 25 + (side == .local && !compact ? 21 : 0) // 分区导航与可展开的战绩摘要
         if searching { fixed += 26 }
@@ -579,6 +580,7 @@ struct TrackerTitleBar: View {
                     .font(.system(size: 18, weight: .regular))
                     .foregroundStyle(TrackerTheme.color1)
                 Text("stonedeck")
+                    .lineLimit(1).minimumScaleFactor(0.64)
                     .font(.system(size: 15, weight: .regular, design: .serif))
                     .foregroundStyle(TrackerTheme.color1)
             }
@@ -910,6 +912,30 @@ struct TrackerHeroHeader: View {
         return "\(role) ID \(id)"
     }
 
+    @ViewBuilder private func starControl(_ position: RankPosition) -> some View {
+        if position.league != .legend {
+            let caption = model.currentGameRankStars.map { "\($0)★" } ?? "?★"
+            Menu {
+                Text(position.title + " · 本局星数")
+                ForEach(0...3, id: \.self) { value in
+                    Button {
+                        model.correctGameStars(value, token: snapshot.gameCreatedToken, position: position)
+                    } label: {
+                        if value == model.currentGameRankStars {
+                            Label("\(value) 星", systemImage: "checkmark")
+                        } else { Text("\(value) 星") }
+                    }
+                }
+            } label: {
+                Text(caption).font(.system(size: 10, weight: .bold)).foregroundStyle(TrackerTheme.gold)
+                    .frame(minWidth: 20, minHeight: 18)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .disabled(model.isDemoRunning || snapshot.phase == .ended)
+            .help(model.currentGameRankStars == nil ? "星数待确认，点击选择本局星数" : "点击校正本局星数")
+        }
+    }
+
     private var compactHeader: some View {
         HStack(spacing: 4) {
             ClassBadge(heroClass: player.heroClass, size: 17)
@@ -920,8 +946,9 @@ struct TrackerHeroHeader: View {
                 Text("\(model.currentArenaWins)胜\(model.currentArenaLosses)负")
                     .font(.system(size: 9, weight: .bold)).foregroundStyle(TrackerTheme.gold).fixedSize()
             } else if side == .local, let pos = model.currentGameRankPosition {
-                Text(pos.tinyTitle + (model.currentGameRankStars.map { " \($0)★" } ?? ""))
+                Text(pos.tinyTitle)
                     .font(.system(size: 9, weight: .bold)).foregroundStyle(TrackerTheme.gold).fixedSize()
+                starControl(pos)
             }
             TrackerHealthBadge(player: player).fixedSize()
         }
@@ -985,12 +1012,7 @@ struct TrackerHeroHeader: View {
                                     Text(pos.tinyTitle)
                                         .font(.system(size: 10, weight: .bold, design: .rounded))
                                         .foregroundStyle(TrackerTheme.gold)
-                                    if let stars = model.currentGameRankStars {
-                                        Text("\(stars)★")
-                                            .font(.system(size: 9, weight: .bold, design: .rounded))
-                                            .foregroundStyle(TrackerTheme.gold.opacity(0.92))
-                                            .help("实时星数：\(stars)")
-                                    }
+                                    starControl(pos)
                                 }
                                 .padding(.horizontal, 3)
                                 .frame(height: 28)

@@ -39,6 +39,8 @@ public struct ArenaDraftSnapshot: Equatable, Sendable {
 /// 不侵入游戏，不依赖屏幕 OCR。
 public final class ArenaLogParser {
     public private(set) var state = ArenaDraftSnapshot()
+    /// 一批回放可能连续切换多轮，保留本次流中出现过的全部选牌 ID。
+    public private(set) var observedDeckIDs = Set<String>()
     private var pendingDeckCards: [String]?
     private var readingDeck = false
     private var interrupted: ArenaDraftSnapshot?
@@ -93,6 +95,7 @@ public final class ArenaLogParser {
 
     public func reset() {
         interrupted = nil
+        observedDeckIDs.removeAll()
         pickLines.removeAll()
         waitingEdit = nil
         state = ArenaDraftSnapshot()
@@ -113,6 +116,7 @@ public final class ArenaLogParser {
             pickLines.removeAll()
             state = ArenaDraftSnapshot()
             state.deckID = id
+            if let id { observedDeckIDs.insert(id) }
             state.phase = .choosingHero
             pendingDeckCards = nil
             readingDeck = false
@@ -138,6 +142,7 @@ public final class ArenaLogParser {
                     interrupted = nil
                 }
                 state.deckID = id
+                observedDeckIDs.insert(id)
             }
             if let hero = Self.value(after: "Hero Card =", in: line)?.split(separator: " ").first {
                 state.heroCardID = String(hero)

@@ -464,6 +464,13 @@ enum CoreChecks {
         paintGold(110, 10, 18, 26)
         expect(RankStarRecognizer.countFilledStars(rgba: noisy, width: w, height: h, digitBox: box) == nil)
 
+        // 大厅左右两个槽在下方，中间星高半个数字。旧同行算法把两星读成一星。
+        noisy = [UInt8](repeating: 255, count: w * h * 4)
+        paintGold(81, 20, 6, 9)
+        paintGold(92, 15, 6, 9)
+        expect(RankStarRecognizer.countFilledStars(rgba: noisy, width: w, height: h, digitBox: box) == 2)
+        paintGold(103, 20, 6, 9)
+        expect(RankStarRecognizer.countFilledStars(rgba: noisy, width: w, height: h, digitBox: box) == 3)
         var gate = RankObservationGate(requiredHits: 2, minimumConfidence: 0.55, timeout: 3)
         let t = Date(timeIntervalSince1970: 1000)
         expect(!gate.observe("platinum4|1", confidence: 0.9, now: t))
@@ -2599,6 +2606,17 @@ enum CoreChecks {
         guard let raw3 = parser.snapshot() else { fail("抽牌后快照为空"); return }
         expect(raw3.hand.count == 4)
         expect(raw3.unknownDeckCount == 26)
+        let driftDeck = Deck(name: "偏差", heroClass: .paladin, cards: [
+            DeckCardEntry(cardID: handIDs[0], count: 1),
+            DeckCardEntry(cardID: handIDs[1], count: 1),
+            DeckCardEntry(cardID: handIDs[2], count: 1),
+            DeckCardEntry(cardID: "CS2_029", count: 14),
+            DeckCardEntry(cardID: "CORE_EX1_383", count: 13)
+        ])
+        let drift = raw3.completingUnknownDeck(with: driftDeck)
+        expect(drift.remainingDeck.map(\.count).sorted() == [12, 13])
+        expect(drift.uncertainDeckNames.count == 2 && drift.unknownDeckCount == 1)
+        expect(DrawForecast(snapshot: drift).blocker != nil)
         let filled3 = raw3.completingUnknownDeck(with: script.deck)
         expect(filled3.unknownDeckCount == 0)
         expect(filled3.remainingCount == 26, "抽到第 4 张后牌库应为 26 张，实际 \(filled3.remainingCount)")

@@ -216,3 +216,79 @@ extension CoreChecks {
         expect([0,1,5,6,7,8,12].map(TrackerFocus.manaBucket) == [0,1,5,6,7,7,7])
     }
 }
+
+extension CoreChecks {
+    static func arenaCollectionRouting() throws {
+        let code = "AAEBAZ/HAgKRvAK79wMOoQSRD+mwA7q2A9fOA633A42BBN2kBZWqBcSoBvyoBte6BtXBBtzzBgAA"
+        func lines(_ header: String, _ id: String) -> [String] {
+            [header, "### 同名套牌", "# Deck ID: " + id, "# " + code]
+        }
+        let edit = lines("Finished Editing Deck:", "42")
+        let start = lines("Starting Arena Game With Deck:", "42")
+        let ordinary = lines("Finished Editing Deck:", "88")
+        let parser = DecksLogParser()
+        let cached = parser.feed(ordinary + edit).collectionDecks
+        expect(cached.count == 2)
+        expect(parser.markArena("42")?.id == "42")
+        expect(parser.collectionDecks.map(\.id) == ["88"])
+        parser.resetStream()
+        let saved = parser.feed(edit)
+        expect(saved.finishedEditingDeck?.id == "42" && !saved.collectionChanged)
+        expect(saved.arenaSnapshots.first?.totalCards == 30)
+        let cold = DecksLogParser()
+        cold.restoreCollection(cached, arenaIDs: ["42"])
+        expect(cold.collectionDecks.map(\.id) == ["88"])
+        expect(cold.feed(edit).collectionDecks.map(\.id) == ["88"])
+        for batch in [ordinary + start + edit, ordinary + edit + start] {
+            let update = DecksLogParser().feed(batch)
+            expect(update.collectionDecks.map(\.id) == ["88"])
+            expect(update.arenaSnapshots.map(\.id) == ["42"])
+        }
+        if let path = ProcessInfo.processInfo.environment["STONEDECK_TRACE_FIXTURE"] {
+            let url = URL(fileURLWithPath: path).appendingPathComponent("Decks.log")
+            let raw = try String(contentsOf: url, encoding: .utf8).components(separatedBy: .newlines)
+            let total = DecksLogParser().feed(raw)
+            let split = DecksLogParser()
+            var arena = Set<String>()
+            for line in raw {
+                let update = split.feed([line])
+                arena.formUnion(update.arenaSnapshots.map(\.id))
+            }
+            expect(total.collectionDecks.map(\.id) == split.collectionDecks.map(\.id))
+            expect(Set(total.arenaSnapshots.map(\.id)) == arena)
+            expect(arena.isDisjoint(with: total.collectionDecks.map(\.id)))
+            print("Routing: constructed=\(total.collectionDecks.count) arena=\(arena.count)")
+        }
+    }
+}
+
+extension CoreChecks {
+    static func questDiscrimination() throws {
+        let entity = Entity(id: 1)
+        entity.tags["QUEST"] = "1"
+        expect(entity.isQuestOrObjective(cardID: "", cardDB: .shared))
+        entity.tags = ["QUEST_PROGRESS_TOTAL": "6"]
+        expect(entity.isQuestOrObjective(cardID: "TLC_817t", cardDB: .shared))
+        entity.tags = ["SECRET": "1"]
+        expect(!entity.isQuestOrObjective(cardID: "EX1_287", cardDB: .shared))
+        entity.tags = ["OBJECTIVE": "1"]
+        expect(entity.isQuestOrObjective(cardID: "", cardDB: .shared))
+        expect(TrackerFocus.log.includes("opp-quests"))
+        guard let path = ProcessInfo.processInfo.environment["STONEDECK_QUEST_LOG"] else { return }
+        let parser = PowerLogParser()
+        var checked = false
+        for line in try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n") {
+            parser.feed(String(line))
+            if line.contains("TLC_817t2"), line.contains("QUEST_PROGRESS"), let s = parser.snapshot() {
+                let tasks = s.opponentQuests.filter { $0.cardID.hasPrefix("TLC_817") }
+                guard tasks.count == 3 else { continue }
+                expect(!s.opponentSecrets.contains { $0.cardID.hasPrefix("TLC_817") })
+                expect(tasks.filter { $0.total == 6 }.count == 2)
+                checked = true
+                print("Quest replay: tasks=\(tasks.count) secrets=\(s.opponentSecrets.count)")
+                break
+            }
+        }
+        expect(checked)
+    }
+}

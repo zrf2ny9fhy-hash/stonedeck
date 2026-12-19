@@ -28,6 +28,13 @@ enum HearthstoneApp {
 final class TrackerPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    var resizing: Bool { (contentView as? PanelContentView)?.resizeHandle.dragging == true }
+    override func sendEvent(_ event: NSEvent) {
+        super.sendEvent(event)
+        if event.type == .cursorUpdate || event.type == .mouseMoved {
+            (contentView as? PanelContentView)?.resizeHandle.pointCursor(event)
+        }
+    }
 }
 
 /// 容器：SwiftUI 内容 + 边缘缩放热区。
@@ -55,125 +62,7 @@ final class PanelContentView: NSView {
     }
 }
 
-/// 拖动面板边缘调整宽高（borderless 窗口的 `.resizable` 在 macOS 上不提供边缘热区，这里自己实现）。
-final class PanelResizeHandleView: NSView {
-    struct EdgeMask: OptionSet {
-        let rawValue: Int
-        static let left = EdgeMask(rawValue: 1 << 0)
-        static let right = EdgeMask(rawValue: 1 << 1)
-        static let top = EdgeMask(rawValue: 1 << 2)
-        static let bottom = EdgeMask(rawValue: 1 << 3)
-    }
 
-    /// 拖动开始（mouseDown）时调用一次：用来把面板标记为用户手动缩放，并让 SwiftUI 内容切换到
-    /// 「填满窗口」布局。拖动过程中**不再**回调发布尺寸，避免每帧重排导致的面板抖动/闪动。
-    var onUserResizeStart: (() -> Void)?
-    var onUserResizeEnd: (() -> Void)?
-    /// 左上角由关闭键占用时保留；默认保留（左右记牌器），全局效果面板可关闭。
-    var reservedTopLeft: Bool = true
-    /// 右上角由 SwiftUI 按钮（如全局效果面板的最小化/关闭键）占用时保留，不当作缩放热区。
-    var reservedTopRight: Bool = false
-    /// 右上角保留宽度；全局效果面板有最小化和关闭两个按钮，需要比默认 34 更宽。
-    var reservedTopRightWidth: CGFloat = 34
-
-    private let zone: CGFloat = 6
-    private let closeCorner: CGFloat = 34
-    private var activeMask: EdgeMask = []
-    private var startFrame: NSRect = .zero
-    private var startMouse: NSPoint = .zero
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        guard let superview else { return nil }
-        let p = convert(point, from: superview)
-        guard bounds.contains(p), !edgeMask(at: p).isEmpty else { return nil }
-        return self
-    }
-
-    private func edgeMask(at p: NSPoint) -> EdgeMask {
-        let w = bounds.width, h = bounds.height
-        guard w > 0, h > 0 else { return [] }
-        // 左上角留给关闭键 / 拖动窗口
-        if reservedTopLeft, p.x < closeCorner, p.y > h - closeCorner { return [] }
-        if reservedTopRight, p.x > w - reservedTopRightWidth, p.y > h - closeCorner { return [] }
-        var mask: EdgeMask = []
-        if p.x <= zone { mask.insert(.left) }
-        if p.x >= w - zone { mask.insert(.right) }
-        if p.y <= zone { mask.insert(.bottom) }
-        if p.y >= h - zone { mask.insert(.top) }
-        return mask
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        guard let window else { return }
-        let p = convert(event.locationInWindow, from: nil)
-        let mask = edgeMask(at: p)
-        guard !mask.isEmpty else { return }
-        activeMask = mask
-        startFrame = window.frame
-        startMouse = NSEvent.mouseLocation
-        onUserResizeStart?()
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard let window, !activeMask.isEmpty else { return }
-        let mouse = NSEvent.mouseLocation
-        let dx = mouse.x - startMouse.x
-        let dy = mouse.y - startMouse.y
-        let minW: CGFloat = 200, minH: CGFloat = 240
-        let vf = (window.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let maxW = max(minW, vf.width - 8)
-        let maxH = max(minH, vf.height - 8)
-        var frame = startFrame
-
-        if activeMask.contains(.left) {
-            let newWidth = min(max(startFrame.width - dx, minW), maxW)
-            frame.size.width = newWidth
-            frame.origin.x = startFrame.maxX - newWidth
-        }
-        if activeMask.contains(.right) {
-            frame.size.width = min(max(startFrame.width + dx, minW), maxW)
-        }
-        if activeMask.contains(.bottom) {
-            let newHeight = min(max(startFrame.height - dy, minH), maxH)
-            frame.size.height = newHeight
-            frame.origin.y = startFrame.maxY - newHeight
-        }
-        if activeMask.contains(.top) {
-            frame.size.height = min(max(startFrame.height + dy, minH), maxH)
-        }
-
-        if window.frame != frame {
-            // display: true 每次同步绘制；SwiftUI 内容在拖动期间已改为填满窗口，
-            // 由窗口尺寸驱动布局，不再等模型发布（否则会慢一拍 → 抖动）。
-            window.setFrame(frame, display: true)
-        }
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard !activeMask.isEmpty else { return }
-        activeMask = []
-        onUserResizeEnd?()
-    }
-
-    override func resetCursorRects() {
-        super.resetCursorRects()
-        let w = bounds.width, h = bounds.height
-        guard w > 0, h > 0 else { return }
-        addCursorRect(NSRect(x: 0, y: 0, width: zone, height: h), cursor: .resizeLeftRight)
-        addCursorRect(NSRect(x: max(0, w - zone), y: 0, width: zone, height: h), cursor: .resizeLeftRight)
-        addCursorRect(NSRect(x: 0, y: 0, width: w, height: zone), cursor: .resizeUpDown)
-        addCursorRect(NSRect(x: 0, y: max(0, h - zone), width: w, height: zone), cursor: .resizeUpDown)
-        // 左上角关闭键区域显示普通箭头，不提示缩放。
-        if reservedTopLeft {
-            addCursorRect(NSRect(x: 0, y: max(0, h - closeCorner), width: closeCorner, height: closeCorner), cursor: .arrow)
-        }
-        if reservedTopRight {
-            addCursorRect(NSRect(x: max(0, w - closeCorner), y: max(0, h - closeCorner), width: closeCorner, height: closeCorner), cursor: .arrow)
-        }
-    }
-}
 
 /// 炉石对局悬浮记牌器（仿 Firestone：左侧对手、右侧我方两块独立窄面板）。
 /// 关键点（在 macOS 上要浮在炉石窗口之上）：
@@ -335,7 +224,7 @@ final class OverlayWindowController {
     }
 
     private static func makePanel(host: NSView, handle: PanelResizeHandleView, rect: NSRect) -> TrackerPanel {
-        let p = TrackerPanel(contentRect: rect, styleMask: [.borderless, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
+        let p = TrackerPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isFloatingPanel = true
         p.level = .statusBar
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
@@ -348,6 +237,7 @@ final class OverlayWindowController {
         p.animationBehavior = .utilityWindow
         p.isReleasedWhenClosed = false
         p.isRestorable = false
+        p.acceptsMouseMovedEvents = true
         p.ignoresMouseEvents = false
         p.minSize = NSSize(width: 200, height: 240)
         let container = PanelContentView(hostingView: host, resizeHandle: handle)
@@ -422,6 +312,7 @@ final class OverlayWindowController {
 
     private func resize(panel: TrackerPanel, host: NSHostingView<TrackerPanelView>) {
         let side: TrackerSide = panel === localPanel ? .local : .opponent
+        guard !panel.resizing else { return }
         let minimized = model.minimizedPanels.contains(side.key)
         (side == .local ? localHandle : opponentHandle).isHidden = minimized
         // 小图标状态固定 80×80：我方贴右上角（Firestone `.root .icon { right:0 }`），对手贴左上角（`.opponent .icon { left:0 }`）。
@@ -561,6 +452,7 @@ final class OverlayWindowController {
         if panel.frame != frame { panel.setFrame(frame, display: true) }
         updateUserSize(of: panel)
         saveUserSize(of: panel)
+        savePosition(of: panel)
     }
 
     private func visibleFrame(for panel: NSWindow) -> NSRect {
@@ -585,6 +477,7 @@ final class OverlayWindowController {
     /// 把面板完整收进可见区域（不遮住菜单栏/Dock，也不让任何一边悬在屏幕外）。
     /// 若面板完全不在任何屏幕上且 `fallbackToDefault` 为真，则改放到该边的默认位置。
     private func snapIntoVisible(panel: TrackerPanel, fallbackToDefault: Bool) {
+        guard !panel.resizing else { return }
         var frame = panel.frame
         let vf = visibleFrame(containing: frame)
         if fallbackToDefault, !isMostlyOnSomeScreen(frame) {
@@ -638,7 +531,7 @@ final class OverlayWindowController {
     }
 
     private func savePosition(of panel: NSWindow) {
-        guard panel.isVisible else { return }
+        guard panel.isVisible, (panel as? TrackerPanel)?.resizing != true else { return }
         let prefix = panel === localPanel ? "trackerLocal" : "trackerOpponent"
         let side: TrackerSide = panel === localPanel ? .local : .opponent
         let origin = panel.frame.origin
@@ -803,14 +696,11 @@ final class GlobalEffectsPanelController {
         host.frame = NSRect(origin: .zero, size: initialSize)
         self.host = host
         let handle = PanelResizeHandleView()
-        handle.reservedTopLeft = false
-        handle.reservedTopRight = true
-        handle.reservedTopRightWidth = 60
         self.resizeHandle = handle
 
         let p = TrackerPanel(
             contentRect: NSRect(origin: .zero, size: initialSize),
-            styleMask: [.borderless, .resizable, .nonactivatingPanel],
+            styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
@@ -826,6 +716,7 @@ final class GlobalEffectsPanelController {
         p.animationBehavior = .utilityWindow
         p.isReleasedWhenClosed = false
         p.isRestorable = false
+        p.acceptsMouseMovedEvents = true
         p.ignoresMouseEvents = false
         p.minSize = NSSize(width: 200, height: 240)
         let container = PanelContentView(hostingView: host, resizeHandle: handle)
@@ -1030,6 +921,7 @@ final class GlobalEffectsPanelController {
     }
 
     private func saveGeometry() {
+        guard !panel.resizing else { return }
         let frame = panel.frame
         let defaults = UserDefaults.standard
         defaults.set(frame.origin.x, forKey: "globalEffectsPanelX")
@@ -1072,14 +964,11 @@ final class CombatStatsPanelController {
         host.frame = NSRect(origin: .zero, size: initialSize)
         self.host = host
         let handle = PanelResizeHandleView()
-        handle.reservedTopLeft = false
-        handle.reservedTopRight = true
-        handle.reservedTopRightWidth = 60
         self.resizeHandle = handle
 
         let p = TrackerPanel(
             contentRect: NSRect(origin: .zero, size: initialSize),
-            styleMask: [.borderless, .resizable, .nonactivatingPanel],
+            styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
@@ -1095,6 +984,7 @@ final class CombatStatsPanelController {
         p.animationBehavior = .utilityWindow
         p.isReleasedWhenClosed = false
         p.isRestorable = false
+        p.acceptsMouseMovedEvents = true
         p.ignoresMouseEvents = false
         p.minSize = NSSize(width: 200, height: 240)
         let container = PanelContentView(hostingView: host, resizeHandle: handle)
@@ -1299,6 +1189,7 @@ final class CombatStatsPanelController {
     }
 
     private func saveGeometry() {
+        guard !panel.resizing else { return }
         let frame = panel.frame
         let defaults = UserDefaults.standard
         defaults.set(frame.origin.x, forKey: "combatStatsPanelX")

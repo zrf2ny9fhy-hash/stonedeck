@@ -1,4 +1,11 @@
-# stonedeck v2.2.13
+# stonedeck v2.2.14
+
+## v2.2.14 对战面板与模式识别
+
+- 悬停面板边缘显示横向、纵向或斜向缩放光标。拖动时固定对边，松开保存。
+- 任务与奥秘分开显示。段位识别校验数字模板和弧形亮星，点击星数或 ?★ 可校正本局星数。
+- 竞技场重选牌表按 ID 与构筑隔离。进入「竞技场 → 竞技场套牌」可按牌名搜索已存的牌表。
+- [开发及验收范围](docs/stonedeck-v2.2.md)
 
 ## v2.2.13 交易牌/洗入牌导致牌库补全整体失效的修复
 
@@ -168,8 +175,8 @@
 
 ## 已发布版本下载
 
-- 最新版：[GitHub Releases · stonedeck v2.2.0](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（Apple Silicon，macOS 14+，公开仓库，所有人可直接下载）
-- 直接下载：[stonedeck-v2.2.0-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v2.2.0/stonedeck-v2.2.0-macOS.zip)
+- 最新版：[GitHub Releases · stonedeck v2.2.14](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（Apple Silicon，macOS 14+，公开仓库，所有人可直接下载）
+- 直接下载：[stonedeck-v2.2.14-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v2.2.14/stonedeck-v2.2.14-macOS.zip)
 - 解压后双击 `安装或更新.command`，自动替换并打开 `/Applications/stonedeck.app`。成功后会将解压目录中的应用移入废纸篓。保留 ZIP 即可。
 
 ![双面板悬浮记牌器](docs/screenshots/overlay_duo.png)

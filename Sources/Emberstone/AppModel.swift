@@ -745,6 +745,12 @@ final class AppModel: ObservableObject {
         arenaMonitor.onLines = { [weak self] lines in
             guard let self else { return }
             self.arenaLogParser.feed(lines)
+            for id in self.arenaLogParser.observedDeckIDs {
+                if let prior = self.decksParser.markArena(id) {
+                    self.saveArenaDeck(prior.asDeck(), deckKey: "blizzard:" + id, name: prior.name, replaceExisting: true)
+                    self.publishCollection()
+                }
+            }
             let snapshot = self.arenaLogParser.finishBatch(at: ProcessInfo.processInfo.systemUptime)
             var event = TraceEvent(.arena, lines: lines)
             event.expected = TraceEvent.summary(snapshot)
@@ -958,15 +964,11 @@ final class AppModel: ObservableObject {
         var event = TraceEvent(.decks, lines: lines)
         event.expected = TraceEvent.summary(update)
         defer { trace(event) }
-        if let edited = update.finishedEditingDeck {
-            adoptFinishedArenaDeckIfNeeded(edited)
+        for edited in update.edits { adoptFinishedArenaDeckIfNeeded(edited) }
+        for saved in update.arenaSnapshots {
+            saveArenaDeck(saved.asDeck(), deckKey: "blizzard:" + saved.id, name: saved.name, replaceExisting: true)
         }
-        if update.collectionChanged, update.collectionDecks != collectionDecks {
-            collectionDecks = update.collectionDecks
-            saveCollectionDecks()
-            CardArtStore.shared.prefetch(collectionDecks.flatMap { $0.cards.map(\.cardID) })
-            if rawSnapshot != nil { applyDisplaySnapshot() }
-        }
+        if update.collectionChanged { publishCollection() }
         if let deck = update.startedDeck, update.startedSequence > lastHandledStartedSequence {
             lastHandledStartedSequence = update.startedSequence
             handleStartedDeck(deck, kind: update.startedKind)
@@ -997,9 +999,7 @@ final class AppModel: ObservableObject {
                     arenaDraftInProgress = false
                 }
             }
-            // 竞技场套牌不在收藏里，只有「开始匹配」时的 Decks.log 会带完整 30 张牌表：
-            // 立刻按套牌 ID 存一份，供「竞技场战绩」套牌详情 / 单轮详情使用。
-            if deck.totalCards == 30 { saveArenaDeck(deck.asDeck(), deckKey: "blizzard:\(deck.id)", name: deck.name, replaceExisting: true) }
+            // 牌表已由 processDecksLines 按批次存档。这里仅驱动本次匹配的预览。
         }
         arenaScreenSuppression = false
         selectedCollectionDeck = deck
@@ -1925,9 +1925,9 @@ final class AppModel: ObservableObject {
            RankBracket.isRankedLadder(gameTypeRaw: snap.gameTypeRaw, mode: snap.mode),
            gameRankBracketToken == token,
            RankedLadder(mode: snap.mode) == target {
+            if currentGameRankPosition != position { currentGameRankStars = nil }
             currentGameRankPosition = position
             currentGameRankBracket = position.bracket
-            currentGameRankStars = nil
         }
     }
 
@@ -1979,6 +1979,17 @@ final class AppModel: ObservableObject {
         selectRankPosition(position, source: .screen, ladder: ladder)
         if let stars { applyScreenDetectedRankStars(stars, ladder: ladder) }
         return true
+    }
+
+    func correctGameStars(_ value: Int, token: String, position: RankPosition) {
+        guard let snap = snapshot, !isDemoRunning, snap.phase != .ended,
+              !token.isEmpty, gameRankBracketToken == token, snap.gameCreatedToken == token,
+              currentGameRankPosition == position, position.league != .legend,
+              let ladder = RankedLadder(mode: snap.mode), (0...3).contains(value) else { return }
+        selectRankPosition(position, source: .manual, ladder: ladder)
+        currentGameRankStars = value
+        rankStarsByLadder[ladder.rawValue] = value
+        rankDetectionStatus = ladder.title + " · " + position.title + " · 手动确认 " + String(value) + " 星"
     }
 
     /// 天梯选牌页的星数是 1~3 颗亮星（0 颗表示没有亮星，星位为空）。
@@ -2114,6 +2125,9 @@ final class AppModel: ObservableObject {
         let total = deck.cards.reduce(0) { $0 + $1.count }
         guard total == 30 else { return }
         if let existing = arenaDecks[id] {
+            if existing.code == deck.code && existing.name == (name ?? deck.name) &&
+                existing.cards.sorted(by: { $0.cardID < $1.cardID }) == deck.cards.sorted(by: { $0.cardID < $1.cardID }) &&
+                existing.heroClassRaw == deck.heroClass?.rawValue { return }
             let existingTotal = existing.cards.reduce(0) { $0 + $1.count }
             if !replaceExisting, existingTotal >= total { return }
         }
@@ -2425,6 +2439,11 @@ final class AppModel: ObservableObject {
         deckVariantGroups = DeckVariantGroupStore.load(from: AppPaths.deckVariantGroupsURL)
         arenaDecks = ArenaDeckStore.load(from: AppPaths.arenaDecksURL)
         backfillArenaDecksFromLogsIfNeeded()
+        let confirmedIDs = Set(arenaDecks.compactMap { id, record in
+            record.deckID == id && record.cards.reduce(0, { $0 + $1.count }) == 30 ? id : nil
+        })
+        decksParser.restoreCollection(collectionDecks, arenaIDs: confirmedIDs)
+        publishCollection()
         loadChoiceArchives()
         replays = ReplayStore.loadAll()
         cardDBInfo = CardDB.shared.info()
@@ -2437,6 +2456,14 @@ final class AppModel: ObservableObject {
         // 提前下载已导入卡组的配图，开打时行内卡图已经是缓存命中
         CardArtStore.shared.prefetch(decks.flatMap { $0.cards.map(\.cardID) })
         CardArtStore.shared.prefetch(collectionDecks.flatMap { $0.cards.map(\.cardID) })
+    }
+
+    private func publishCollection() {
+        guard collectionDecks != decksParser.collectionDecks else { return }
+        collectionDecks = decksParser.collectionDecks
+        saveCollectionDecks()
+        CardArtStore.shared.prefetch(collectionDecks.flatMap { $0.cards.map(\.cardID) })
+        if rawSnapshot != nil { applyDisplaySnapshot() }
     }
 
     private func saveCollectionDecks() {
@@ -2698,7 +2725,7 @@ final class AppModel: ObservableObject {
             }
             rankObservationGate.reset()
             let fresh = recentLobbyRank.flatMap { reading in
-                ranked && reading.ladder == ladder && Date().timeIntervalSince(reading.at) < 60 ? reading : nil
+                ranked && reading.ladder == ladder && (0..<60).contains(Date().timeIntervalSince(reading.at)) ? reading : nil
             }
             recentLobbyRank = nil
             let pos = fresh?.position
@@ -2706,9 +2733,8 @@ final class AppModel: ObservableObject {
             let bracket = ladder.flatMap { rankBracketsByLadder[$0.rawValue] } ?? (ladder == nil ? currentRankBracket : .belowDiamond5)
             currentGameRankPosition = pos
             currentGameRankBracket = ranked ? (pos?.bracket ?? bracket) : nil
-            // 本局开始时优先用大厅刚确认的星数；大厅这一帧没读出星数（或超过 60 秒）时沿用段位簿里该天梯最近一次星数，
-            // 对局内左下角徽章本身不显示星星，不能在开局就把已保存的星数清成 nil。
-            currentGameRankStars = fresh?.stars ?? ladder.flatMap { rankStarsByLadder[$0.rawValue] }
+            // 对局徽章不含星数。只采纳本局刚确认的同模式大厅星数。
+            currentGameRankStars = fresh?.stars
         }
     }
 

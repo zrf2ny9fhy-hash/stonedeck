@@ -273,6 +273,8 @@ struct DashboardView: View {
     @ViewBuilder
     private func arenaPage(_ tab: ArenaTab) -> some View {
         switch tab {
+        case .archive:
+            ArenaArchive(model: model) { openDeckDetail($0) }
         case .runs:
             ArenaRunsCard(model: model, openDeckDetail: { openDeckDetail($0) })
         case .stats:

@@ -10,12 +10,14 @@ enum DeckDetailTarget: Identifiable {
     case history(name: String, key: String?, heroClass: HeroClass)
     /// 竞技场单轮：竞技场套牌牌表（若已记录）+ 本轮对阵全职业胜率 + 本轮详细对局记录。
     case arenaRun(ArenaRun)
+    case arenaArchive(ArenaDeckRecord)
 
     var id: String {
         switch self {
         case .imported(let deck): return "imported-\(deck.id.uuidString)"
         case .collection(let deck): return "collection-\(deck.id)"
         case .history(let name, let key, let cls): return "history-\(key ?? name)-\(cls.rawValue)"
+        case .arenaArchive(let record): return "archive-\(record.deckID)"
         case .arenaRun(let run): return "arena-\(run.id)"
         }
     }
@@ -58,10 +60,14 @@ struct DeckDetailView: View {
         if case .arenaRun(let run) = target { return run }
         return nil
     }
-    private var isArenaDetail: Bool { arenaRun != nil }
+    private var isArenaDetail: Bool {
+        if case .arenaArchive = target { return true }
+        return arenaRun != nil
+    }
 
     /// 这一轮是否记录到了竞技场牌表（旧记录可能没有）。
     private var arenaDeckRecord: ArenaDeckRecord? {
+        if case .arenaArchive(let record) = target { return model.arenaDecks[record.deckID] ?? record }
         guard let run = arenaRun else { return nil }
         return model.arenaDeckRecord(for: run)
     }
@@ -86,6 +92,9 @@ struct DeckDetailView: View {
         case .collection(let deck): return deck.asDeck()
         case .history(let name, _, let heroClass):
             return Deck(name: name, heroClass: heroClass == .neutral ? nil : heroClass, cards: [])
+        case .arenaArchive(let record):
+            let d = arenaDeckRecord ?? record
+            return Deck(name: d.name, heroClass: d.heroClass, cards: d.cards, format: "竞技场", externalID: d.deckID, code: d.code)
         case .arenaRun(let run):
             if let deck = model.arenaRunDeck(run) { return deck }
             return Deck(name: run.deckName, heroClass: run.heroClass == .neutral ? nil : run.heroClass, cards: [], format: "竞技场")
@@ -108,6 +117,7 @@ struct DeckDetailView: View {
             return model.winStatsForHistoryDeck(name: name, key: key, heroClass: heroClass, ladderScope: statsLadder)
         case .arenaRun(let run):
             return model.arenaRunStats(run)
+        case .arenaArchive(let record): return DeckWinStats(deckName: record.name, wins: 0, losses: 0, ties: 0)
         }
     }
 
@@ -133,6 +143,7 @@ struct DeckDetailView: View {
         case .imported(let deck): return model.deckKey(for: deck)
         case .collection(let deck): return model.deckKey(forCollectionDeck: deck)
         case .history(let name, let key, _): return key ?? "history:\(name)"
+        case .arenaArchive(let record): return "blizzard:" + record.deckID
         case .arenaRun(let run): return run.deckKey ?? "arena:\(run.id)"
         }
     }
@@ -178,6 +189,7 @@ struct DeckDetailView: View {
             return "导入卡组"
         case .history: return "历史战绩"
         case .arenaRun: return "竞技场单轮"
+        case .arenaArchive: return "竞技场套牌"
         }
     }
 

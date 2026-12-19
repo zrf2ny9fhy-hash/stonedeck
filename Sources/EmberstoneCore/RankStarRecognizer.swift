@@ -120,6 +120,24 @@ public enum RankStarRecognizer {
             }
         }
 
+        // 选牌页为浅弧形，中星比左右两星高约半个数字。限制槽位、落差与面积，
+        // 防止把背景金属边框或其他行并进来。保留原来的水平行用于结算页。
+        for mid in stars where abs(mid.cx - centerX) <= dH * 0.32 {
+            let wings = stars.filter {
+                let dx = abs($0.cx - mid.cx) / dH
+                let dy = ($0.cy - mid.cy) / dH
+                let ratio = Double($0.area) / Double(mid.area)
+                return (0.76...1.46).contains(dx) && (0.30...0.78).contains(dy)
+                    && (0.44...2.25).contains(ratio)
+            }
+            guard !wings.isEmpty, wings.count <= 2 else { continue }
+            if wings.count == 2 {
+                guard (wings[0].cx - mid.cx) * (wings[1].cx - mid.cx) < 0,
+                      abs(wings[0].cy - wings[1].cy) < dH * 0.24 else { continue }
+            }
+            groups.append([mid] + wings)
+        }
+
         // 每个同行簇只取靠近数字中心的 1～3 颗；行整体必须大致居中，多颗时相邻间距合理。
         var best: (count: Int, score: Double)?
         for group in groups {
@@ -144,7 +162,7 @@ public enum RankStarRecognizer {
                 default: return abs(span - dH * 2.2) * 0.35
                 }
             }()
-            let score = yScore + abs(meanX - centerX) / dH + spanPenalty
+            let score = yScore + abs(meanX - centerX) / dH + spanPenalty - Double(near.count - 1) * 0.9
             if best == nil || score < best!.score { best = (near.count, score) }
         }
         guard let best else { return nil }

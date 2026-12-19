@@ -9,6 +9,7 @@ struct EmberstoneMain {
     @MainActor
     static func main() {
         let arguments = CommandLine.arguments
+        if arguments.contains("--resize-smoke") { PanelResizeHandleView.smokeTest(); exit(0) }
 
         if arguments.contains("--rune-smoke") {
             for kind in RuneKind.allCases {

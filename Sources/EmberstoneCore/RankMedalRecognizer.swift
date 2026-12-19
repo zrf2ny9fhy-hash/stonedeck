@@ -204,14 +204,10 @@ public enum RankMedalRecognizer {
             // 同时计算两者并取置信度更高者，避免放宽 artwork 阈值后把圆体「1」优先匹配成 artwork 的「4」。
             let art = matchArtwork(c, rgba: rgba, width: W, height: H, x: rx0, y: ry0)
             let font = classifyComponent(c, white: white, rw: rw)
-            let r: DigitScore? = {
-                switch (art, font) {
-                case let (a?, f?): return a.score >= f.score ? a : f
-                case let (a?, nil): return a
-                case let (nil, f?): return f
-                case (nil, nil): return nil
-                }
-            }()
+            // 先校验分差。高分但近似并列的模板不能遮掉另一套可靠读数。
+            let r = [art, font].compactMap { $0 }
+                .filter { $0.score >= 0.58 && $0.margin >= 0.015 }
+                .max { $0.score < $1.score }
             if let r, (1...9).contains(r.digit) {
                 candidates.append(Candidate(comps: [c], number: r.digit, score: r.score, margin: r.margin, bbox: c))
             }
@@ -260,11 +256,7 @@ public enum RankMedalRecognizer {
             if abs(sa - sb) > 1e-6 { return sa > sb }
             return a.bbox.area > b.bbox.area
         }
-        guard let best = candidates.first else { return nil }
-        // 单字候选的边距在 bestDigit / matchArtwork 内已分别要求 >=0.03 / 0.075；
-        // 这里的 0.015 主要放行双位「10」——配对时 min(1, 0) 会取衬线「1」的较小边距（实测 0.019～0.043）。
-        guard best.score >= 0.58, best.margin >= 0.015 else { return nil }
-
+        guard let best = candidates.first(where: { $0.score >= 0.58 && $0.margin >= 0.015 }) else { return nil }
         // 5) 联赛颜色：取数字框左右翼片主色（避开上方英雄原画）
         let lh = best.bbox.maxY - best.bbox.minY + 1
         let padX = Int(Double(lh) * 0.95)

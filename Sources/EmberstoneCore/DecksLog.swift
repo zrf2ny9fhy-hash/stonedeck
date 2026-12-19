@@ -91,6 +91,9 @@ public struct DecksLogUpdate: Equatable, Sendable {
     public var startedKind: DeckStartKind?
     /// 这次解析是否读到 `Finished Editing Deck:`（例如竞技场重选后弃牌完成的最终套牌）。
     public var finishedEditingDeck: CollectionDeck?
+    /// 同一批可能包含多轮。只有最后一次匹配驱动界面，存档需保留每个 ID 的最后一版。
+    public var arenaSnapshots: [CollectionDeck] = []
+    public var edits: [CollectionDeck] = []
     /// 每次读到「开始匹配」会自增；用于判断是否是新的选牌事件。
     public var startedSequence: Int
 
@@ -142,7 +145,31 @@ public final class DecksLogParser {
     private var finishedEditingDeck: CollectionDeck?
     private var startedSequence = 0
 
+    private var arenaIDs = Set<String>()
+    private var edits: [CollectionDeck] = []
+    private var snapshots: [CollectionDeck] = []
+
     public init() {}
+
+    /// 日志 ID 才能用来跨来源关联。无 ID 时的 code: 回退键可能与构筑完全相同。
+    public static func reliableID(_ id: String) -> Bool {
+        !id.isEmpty && id != "0" && !id.hasPrefix("code:")
+    }
+
+    public func restoreCollection(_ cached: [CollectionDeck], arenaIDs: Set<String>) {
+        self.arenaIDs.formUnion(arenaIDs.filter(Self.reliableID))
+        collectionDecks = cached.filter { !self.arenaIDs.contains($0.id) }
+    }
+
+    /// Arena.log 可能晚于 Decks.log 到达。清除暂存的同 ID 收藏，保留其他同名牌表。
+    @discardableResult
+    public func markArena(_ id: String) -> CollectionDeck? {
+        guard Self.reliableID(id) else { return nil }
+        arenaIDs.insert(id)
+        guard let index = collectionDecks.firstIndex(where: { $0.id == id }) else { return nil }
+        collectionChanged = true
+        return collectionDecks.remove(at: index)
+    }
 
     /// 文件切换 / 被截断时重置流状态。收藏列表保留（等新的 `Deck Contents Received` 刷新），
     /// 但上一次的「选中的卡组」作废，避免把上一个会话的牌当成当前牌。
@@ -163,21 +190,32 @@ public final class DecksLogParser {
         selectedDeck = nil
         selectedKind = nil
         selectedSequence = 0
+        arenaIDs.removeAll()
+        edits.removeAll()
+        snapshots.removeAll()
     }
 
     public func feed(_ lines: [String]) -> DecksLogUpdate {
         collectionChanged = false
+        edits.removeAll(keepingCapacity: true)
+        snapshots.removeAll(keepingCapacity: true)
         startedDeck = nil
         startedKind = nil
         finishedEditingDeck = nil
         startedSequence = 0
         for line in lines { feedLine(line) }
+        var seen = Set<String>()
+        let archived = snapshots.reversed().filter {
+            arenaIDs.contains($0.id) && $0.totalCards == 30 && seen.insert($0.id).inserted
+        }
         return DecksLogUpdate(
             collectionDecks: collectionDecks,
             collectionChanged: collectionChanged,
             startedDeck: startedDeck,
             startedKind: startedKind,
             finishedEditingDeck: finishedEditingDeck,
+            arenaSnapshots: Array(archived.reversed()),
+            edits: edits,
             startedSequence: startedSequence
         )
     }
@@ -258,17 +296,19 @@ public final class DecksLogParser {
         switch mode {
         case .all:
             upsert(deck)
-            collectionChanged = true
         case .single:
             upsert(deck)
-            collectionChanged = true
+            edits.append(deck)
+            snapshots.append(deck)
             finishedEditingDeck = deck
             mode = .idle
         case .selected(let kind):
             // 天梯/休闲/好友的卡组来自收藏；竞技场是现场选牌，不放进收藏列表。
-            if kind != .arena {
+            if kind == .arena {
+                markArena(deck.id)
+                snapshots.append(deck)
+            } else {
                 upsert(deck)
-                collectionChanged = true
             }
             selectedDeck = deck
             selectedKind = kind
@@ -283,6 +323,8 @@ public final class DecksLogParser {
     }
 
     private func upsert(_ deck: CollectionDeck) {
+        guard !arenaIDs.contains(deck.id) else { return }
+        collectionChanged = true
         if let idx = collectionDecks.firstIndex(where: { $0.id == deck.id }) {
             collectionDecks[idx] = deck
         } else {

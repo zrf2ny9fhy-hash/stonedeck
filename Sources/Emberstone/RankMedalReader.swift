@@ -186,10 +186,10 @@ final class RankMedalWatcher {
             // 等待截图期间可能已经换局或用户手动设置了段位
             guard revision == model.pageRevision, model.snapshot?.gameCreatedToken == token, model.snapshot?.phase != .ended, token == self.currentToken, !model.isManualRankLockedForCurrentGame() else { return }
             guard let ladder = RankedLadder(mode: snap.mode) else { return }
-            // 同联赛的级数变化可由两次徽章读数确认。跨联赛仍需大厅确认，防止背景色污染。
+            // 旧段位簿不能阻止晋级。跨联赛要求更高置信度，仍经过连续帧确认。
             if let saved = model.rankPositionsByLadder[ladder.rawValue],
-               model.rankStarsByLadder[ladder.rawValue] != nil,
-               saved.league != guess.position.league { return }
+               saved.league != guess.position.league,
+               guess.leagueConfidence < 0.65 || guess.digitConfidence < 0.65 { return }
             let confidence = min(guess.digitConfidence, guess.leagueConfidence)
             if model.submitScreenRankObservation(
                 ladder: ladder, position: guess.position, stars: nil,

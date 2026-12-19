@@ -64,12 +64,13 @@ enum ConstructedTab: String, CaseIterable, Identifiable {
 }
 
 enum ArenaTab: String, CaseIterable, Identifiable {
-    case runs, stats, classTier, cardStats, highWins
+    case runs, archive, stats, classTier, cardStats, highWins
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .runs: return "我的轮次"
+        case .archive: return "竞技场套牌"
         case .stats: return "我的统计"
         case .classTier: return "职业强度"
         case .cardStats: return "卡牌统计"
@@ -80,6 +81,7 @@ enum ArenaTab: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .runs: return "list.number"
+        case .archive: return "rectangle.stack"
         case .stats: return "chart.bar.xaxis"
         case .classTier: return "shield.lefthalf.filled"
         case .cardStats: return "square.grid.2x2.fill"

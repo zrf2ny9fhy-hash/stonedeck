@@ -12,7 +12,7 @@ public enum TrackerFocus: String, CaseIterable, Sendable {
         case .deck: return key == "deck" || key == "deck-bottom" || key == "deck-generated"
         case .hand: return key == "hand"
         case .board: return key == "board"
-        case .log: return ["key-cards", "other", "secret-candidates", "discoveries"].contains(key)
+        case .log: return ["key-cards", "other", "secret-candidates", "quests", "discoveries"].contains(key)
         }
     }
 
