@@ -167,7 +167,7 @@ final class OverlayWindowController {
 
         for panel in [opponentPanel, localPanel] {
             observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: panel, queue: .main) { [weak self] note in
-                Task { @MainActor in
+                MainActor.assumeIsolated {
                     guard let self, self.isPositioned, let moved = note.object as? NSWindow else { return }
                     self.savePosition(of: moved)
                 }
@@ -275,6 +275,7 @@ final class OverlayWindowController {
     }
 
     private func refreshVisibility() {
+        guard !PanelResizeHandleView.interactionActive else { return }
         if shouldBeVisible {
             show()
         } else {
@@ -734,6 +735,8 @@ final class GlobalEffectsPanelController {
             self.ensureOnScreen()
             self.saveGeometry()
         }
+        handle.auxiliary = true
+        handle.onMoveEnd = handle.onUserResizeEnd
         panel.setFrameOrigin(initialOrigin())
         saveGeometry()
         if model.globalEffectsPanelMinimized {
@@ -768,7 +771,7 @@ final class GlobalEffectsPanelController {
         observers.append(NotificationCenter.default.addObserver(
             forName: NSWindow.didMoveNotification, object: panel, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.saveGeometry() }
+            MainActor.assumeIsolated { self?.saveGeometry() }
         })
         observers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -829,7 +832,7 @@ final class GlobalEffectsPanelController {
             }
             isMinimized = true
             panel.minSize = NSSize(width: 200, height: GlobalEffectsPanelMetrics.collapsedHeight)
-            resizeHandle.isHidden = true
+            resizeHandle.resizeEnabled = false
             var frame = panel.frame
             frame.origin.y = top - GlobalEffectsPanelMetrics.collapsedHeight
             frame.size = NSSize(width: width, height: GlobalEffectsPanelMetrics.collapsedHeight)
@@ -837,7 +840,7 @@ final class GlobalEffectsPanelController {
         } else {
             isMinimized = false
             panel.minSize = NSSize(width: 200, height: 240)
-            resizeHandle.isHidden = false
+            resizeHandle.resizeEnabled = true
             let height = max(240, expandedHeight)
             var frame = panel.frame
             frame.origin.y = top - height
@@ -849,6 +852,7 @@ final class GlobalEffectsPanelController {
     }
 
     private func refreshVisibility() {
+        guard !PanelResizeHandleView.interactionActive else { return }
         if shouldBeVisible {
             show()
         } else {
@@ -905,6 +909,7 @@ final class GlobalEffectsPanelController {
     }
 
     private func ensureOnScreen() {
+        guard !panel.resizing else { return }
         let vf = visibleFrame
         var frame = panel.frame
         frame.size.width = max(200, min(frame.size.width, vf.width))
@@ -1002,6 +1007,8 @@ final class CombatStatsPanelController {
             self.ensureOnScreen()
             self.saveGeometry()
         }
+        handle.auxiliary = true
+        handle.onMoveEnd = handle.onUserResizeEnd
         panel.setFrameOrigin(initialOrigin())
         saveGeometry()
         if model.combatStatsPanelMinimized {
@@ -1036,7 +1043,7 @@ final class CombatStatsPanelController {
         observers.append(NotificationCenter.default.addObserver(
             forName: NSWindow.didMoveNotification, object: panel, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.saveGeometry() }
+            MainActor.assumeIsolated { self?.saveGeometry() }
         })
         observers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -1097,7 +1104,7 @@ final class CombatStatsPanelController {
             }
             isMinimized = true
             panel.minSize = NSSize(width: 200, height: CombatStatsPanelMetrics.collapsedHeight)
-            resizeHandle.isHidden = true
+            resizeHandle.resizeEnabled = false
             var frame = panel.frame
             frame.origin.y = top - CombatStatsPanelMetrics.collapsedHeight
             frame.size = NSSize(width: width, height: CombatStatsPanelMetrics.collapsedHeight)
@@ -1105,7 +1112,7 @@ final class CombatStatsPanelController {
         } else {
             isMinimized = false
             panel.minSize = NSSize(width: 200, height: 240)
-            resizeHandle.isHidden = false
+            resizeHandle.resizeEnabled = true
             let height = max(240, expandedHeight)
             var frame = panel.frame
             frame.origin.y = top - height
@@ -1117,6 +1124,7 @@ final class CombatStatsPanelController {
     }
 
     private func refreshVisibility() {
+        guard !PanelResizeHandleView.interactionActive else { return }
         if shouldBeVisible {
             show()
         } else {
@@ -1173,6 +1181,7 @@ final class CombatStatsPanelController {
     }
 
     private func ensureOnScreen() {
+        guard !panel.resizing else { return }
         let vf = visibleFrame
         var frame = panel.frame
         frame.size.width = max(200, min(frame.size.width, vf.width))

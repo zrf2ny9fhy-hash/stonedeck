@@ -14,7 +14,6 @@ struct CombatStatsPanelView: View {
     @ObservedObject var model: AppModel
     @State private var closeHovering = false
     @State private var minimizeHovering = false
-    @State private var tick = Date()
 
     private var snapshot: GameSnapshot? { model.snapshot }
 
@@ -25,7 +24,13 @@ struct CombatStatsPanelView: View {
                 if let snap = snapshot {
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 8) {
-                            clockSection(snap)
+                            if snap.phase == .ended {
+                                clockSection(snap, tick: snap.gameEndedAt ?? snap.lastEventAt ?? .distantPast)
+                            } else {
+                                TimelineView(.periodic(from: .now, by: 1)) { context in
+                                    clockSection(snap, tick: context.date)
+                                }
+                            }
                             counterSection(snap)
                             secretSection(snap)
                         }
@@ -52,9 +57,6 @@ struct CombatStatsPanelView: View {
                 )
         )
         .environment(\.colorScheme, .dark)
-        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
-            tick = Date()
-        }
     }
 
     private var header: some View {
@@ -106,11 +108,8 @@ struct CombatStatsPanelView: View {
 
     // MARK: - 计时
 
-    private func clockSection(_ snap: GameSnapshot) -> some View {
-        let clock = snap.actionClock
-        let now = tick.timeIntervalSince(Calendar.current.startOfDay(for: tick))
-        let ours = clock.seconds(for: snap.local.id, now: now)
-        let theirs = clock.seconds(for: snap.opponent.id, now: now)
+    private func clockSection(_ snap: GameSnapshot, tick: Date) -> some View {
+        let (ours, theirs, total) = snap.combatTimes(at: tick)
         let share = ours + theirs > 0 ? ours / (ours + theirs) : 0.5
         return VStack(alignment: .leading, spacing: 5) {
             sectionTitle("计时", icon: "timer")
@@ -123,10 +122,10 @@ struct CombatStatsPanelView: View {
                         .foregroundStyle(TrackerTheme.winGreen)
                 }
                 Spacer()
-                if let start = snap.gameStartedAt, (0..<86400).contains(tick.timeIntervalSince(start)) {
+                if let total {
                     VStack(alignment: .trailing, spacing: 2) {
                         Text("全局").font(.system(size: 9, weight: .semibold)).foregroundStyle(TrackerTheme.textFaint)
-                        Text(duration(tick.timeIntervalSince(start)))
+                        Text(duration(total))
                             .font(.system(size: 14, weight: .bold, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(TrackerTheme.textDim)

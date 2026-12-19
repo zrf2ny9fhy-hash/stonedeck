@@ -1,4 +1,11 @@
-# stonedeck v2.2.15
+# stonedeck v2.2.16
+
+## v2.2.16 光环、牌库与悬浮窗
+
+- 圣骑士光环在「记录」中显示生效和离场状态。当前生效的光环同步到「全局效果」，与任务、奥秘分开。
+- 变形按原始卡牌身份扣减牌表。洗入的疫病保留「生成」标记。数量仍有小幅偏差时，「牌库」下方单列可展开的候选牌。
+- 拖动「战斗统计」或「全局效果」顶部标题文字即可移动，收起后也能拖动。四个面板按屏幕刷新节奏移动。结算后双方和全局计时停止。
+- [实现与回归范围](docs/stonedeck-v2.2.md)
 
 ## v2.2.15 标题栏拖动和天梯段位
 
@@ -181,8 +188,8 @@
 
 ## 已发布版本下载
 
-- 最新版：[GitHub Releases · stonedeck v2.2.15](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（Apple Silicon，macOS 14+，公开仓库，所有人可直接下载）
-- 直接下载：[stonedeck-v2.2.15-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v2.2.15/stonedeck-v2.2.15-macOS.zip)
+- 最新版：[GitHub Releases · stonedeck v2.2.16](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（Apple Silicon，macOS 14+，公开仓库，所有人可直接下载）
+- 直接下载：[stonedeck-v2.2.16-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v2.2.16/stonedeck-v2.2.16-macOS.zip)
 - 解压后双击 `安装或更新.command`，自动替换并打开 `/Applications/stonedeck.app`。成功后会将解压目录中的应用移入废纸篓。保留 ZIP 即可。
 
 ![双面板悬浮记牌器](docs/screenshots/overlay_duo.png)

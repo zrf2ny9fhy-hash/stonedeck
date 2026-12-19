@@ -35,7 +35,7 @@ enum RankMedalCamera {
                 cfg.captureMicrophone = false
             }
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
-            let guess = RankMedalRecognizer.recognize(image: image)
+            let guess = await ScreenAnalysis.shared.medal(image)
             if ProcessInfo.processInfo.environment["RANK_DEBUG"] == "1" {
                 print("RANK CAPTURE win=\(window.frame) img=\(image.width)x\(image.height) guess=\(String(describing: guess))")
                 let url = URL(fileURLWithPath: "/tmp/rank_capture_debug.png")
@@ -112,7 +112,7 @@ final class RankMedalWatcher {
     }
 
     private func poll() {
-        guard !model.isDemoRunning else { return }
+        guard !PanelResizeHandleView.interactionActive, !model.isDemoRunning else { return }
         guard HearthstoneApp.isRunning else { return }
         guard let snap = model.snapshot else { return }
         if snap.phase == .ended {
@@ -229,7 +229,10 @@ final class RankMedalWatcher {
                   self.postGameToken == token, revision == model.pageRevision,
                   model.snapshot?.gameCreatedToken == token, model.snapshot?.phase == .ended,
                   !model.isManualRankLockedForCurrentGame(),
-                  let result = PostGameRankOCR.recognize(image: image) else { return }
+                  !PanelResizeHandleView.interactionActive,
+                  let result = await ScreenAnalysis.shared.settlement(image),
+                  revision == model.pageRevision, !PanelResizeHandleView.interactionActive,
+                  model.snapshot?.gameCreatedToken == token, model.snapshot?.phase == .ended else { return }
             if self.model.submitScreenRankObservation(
                 ladder: ladder, position: result.position, stars: result.stars,
                 source: .postGame, confidence: 0.80, token: token

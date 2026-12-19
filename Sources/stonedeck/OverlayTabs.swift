@@ -846,7 +846,7 @@ enum TrackerRows {
             deckRows.append(TrackerRowModel(
                 id: "deck-unknown",
                 kind: .unknown,
-                name: snap.uncertainDeckNames.isEmpty ? "未知卡牌" : "待确认 · 悬停查看候选",
+                name: snap.uncertainDeckNames.isEmpty ? "未知卡牌" : "待确认 · 见下方候选",
                 count: snap.unknownDeckCount,
                 tooltip: !snap.uncertainDeckNames.isEmpty ? "牌表与日志张数不符，可能剩余：" + snap.uncertainDeckNames.joined(separator: "、") : "日志里留在牌库的牌要等抽到才会揭示。\n导入你的卡组后，这里会按卡组自动补全剩余牌。",
                 showCount: true
@@ -910,6 +910,18 @@ enum TrackerRows {
             count: max(0, snap.local.deckCount - bottomTotal),
             rows: deckRows
         ))
+        if !snap.uncertainDeckIDs.isEmpty {
+            let candidates = snap.uncertainDeckIDs.map { id -> TrackerRowModel in
+                let card = db.card(id: id)
+                let name = db.displayName(for: id)
+                return TrackerRowModel(id: "candidate-" + id, cost: card?.cost ?? 0, cardID: id,
+                    name: name, flag: "可能", flagTint: TrackerTheme.gold,
+                    tooltip: "仅为可能剩余的牌，不计入牌库张数或抽牌概率。\n" +
+                        cardTooltip(name: name, cost: card?.cost, rarity: card?.rarity, text: card?.text))
+            }
+            sections.append(TrackerSectionData(id: "deck-candidates", title: "候选牌 · 不计入张数",
+                                               count: candidates.count, rows: candidates))
+        }
         if !snap.localDeckBottom.isEmpty {
             sections.append(TrackerSectionData(
                 id: "deck-bottom",
@@ -1182,6 +1194,19 @@ enum TrackerRows {
         }
         sections.append(TrackerSectionData(id: "opp-hand", title: "手牌中", count: snap.opponent.handCount, rows: handRows))
         sections.append(TrackerSectionData(id: "opp-board", title: "场面", count: snap.opponentBoard.count, rows: boardRows(snap.opponentBoard, idPrefix: "opp-board")))
+        if !snap.opponentAuras.isEmpty {
+            let rows = snap.opponentAuras.sorted { $0.active && !$1.active }.map { aura -> TrackerRowModel in
+                let info = db.card(id: aura.cardID)
+                let name = db.displayName(for: aura.cardID)
+                return TrackerRowModel(id: "aura-" + String(aura.id), cost: info?.cost ?? 0,
+                    cardID: aura.cardID, name: name, flag: "光环",
+                    trailing: aura.active ? "生效中" : "已离场",
+                    trailingTint: aura.active ? TrackerTheme.gold : TrackerTheme.textFaint,
+                    tooltip: cardTooltip(name: name, cost: info?.cost, rarity: info?.rarity, text: info?.text),
+                    muted: !aura.active)
+            }
+            sections.append(TrackerSectionData(id: "opp-auras", title: "光环记录", count: rows.count, rows: rows))
+        }
         if !snap.opponentQuests.isEmpty {
             let rows = snap.opponentQuests.sorted { $0.active && !$1.active }.map { q -> TrackerRowModel in
                 let card = db.card(id: q.cardID)

@@ -266,13 +266,18 @@ extension CoreChecks {
     static func questDiscrimination() throws {
         let entity = Entity(id: 1)
         entity.tags["QUEST"] = "1"
-        expect(entity.isQuestOrObjective(cardID: "", cardDB: .shared))
+        expect(entity.secretZoneKind(cardID: "", cardDB: .shared) == .quest)
         entity.tags = ["QUEST_PROGRESS_TOTAL": "6"]
-        expect(entity.isQuestOrObjective(cardID: "TLC_817t", cardDB: .shared))
+        expect(entity.secretZoneKind(cardID: "TLC_817t", cardDB: .shared) == .quest)
         entity.tags = ["SECRET": "1"]
-        expect(!entity.isQuestOrObjective(cardID: "EX1_287", cardDB: .shared))
+        expect(entity.secretZoneKind(cardID: "EX1_287", cardDB: .shared) == .secret)
         entity.tags = ["OBJECTIVE": "1"]
-        expect(entity.isQuestOrObjective(cardID: "", cardDB: .shared))
+        expect(entity.secretZoneKind(cardID: "", cardDB: .shared) == .objective)
+        entity.tags["OBJECTIVE_AURA"] = "1"
+        expect(entity.secretZoneKind(cardID: "", cardDB: .shared) == .aura)
+        entity.tags = [:]
+        expect(entity.secretZoneKind(cardID: "TIME_700", cardDB: .shared) == .aura)
+        expect(TrackerFocus.log.includes("opp-auras") && TrackerFocus.deck.includes("deck-candidates"))
         expect(TrackerFocus.log.includes("opp-quests"))
         guard let path = ProcessInfo.processInfo.environment["STONEDECK_QUEST_LOG"] else { return }
         let parser = PowerLogParser()

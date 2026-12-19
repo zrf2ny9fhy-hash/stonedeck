@@ -30,15 +30,17 @@ extension GameSnapshot {
             needed[k] = entries.reduce(0) { $0 + $1.count }
         }
 
-        // 仍在牌库、已经揭示的牌
-        var knownRemaining: [String: Int] = [:]
-        for s in remainingDeck {
-            knownRemaining[key(s.cardID), default: 0] += s.count
+        // 按初始实体首次揭示的身份扣牌，变形后的牌名只用于显示。
+        // 生成、洗入的实体不属于这批卡位，不参与原牌表扣减。
+        var accounted: [String: Int] = [:]
+        for (id, count) in localInitialDeckRevealed {
+            accounted[key(id), default: 0] += count
         }
-        // 已经离开牌库的牌（手牌中、已打出、已阵亡、奥秘、被移出…）
-        var leftDeck: [String: Int] = [:]
-        for g in drawnCards {
-            leftDeck[key(g.cardID), default: 0] += g.count
+        // 部分旧快照没有完整的首次揭示记录，保留按当前实体统计的回退。
+        if accounted.values.reduce(0, +) != remainingCount + drawnCount {
+            accounted.removeAll(keepingCapacity: true)
+            for stack in remainingDeck { accounted[key(stack.cardID), default: 0] += stack.count }
+            for group in drawnCards { accounted[key(group.cardID), default: 0] += group.count }
         }
 
         let isPartial = deck.totalCards < initialDeckCount
@@ -48,7 +50,7 @@ extension GameSnapshot {
         var sumExpected = 0
         for k in needed.keys.sorted() {
             guard let need = needed[k] else { continue }
-            let remain = need - (knownRemaining[k] ?? 0) - (leftDeck[k] ?? 0)
+            let remain = need - (accounted[k] ?? 0)
             if remain < 0 {
                 if isPartial {
                     // 部分卡组（自动学习）：可能是发现/衍生复制出了同一张牌的额外份数，忽略这一项的超出
@@ -118,6 +120,7 @@ extension GameSnapshot {
             actionClock: actionClock,
             opponentPlayed: opponentPlayed,
             opponentSecrets: opponentSecrets,
+            opponentAuras: opponentAuras,
             opponentQuests: opponentQuests,
             localBoard: localBoard,
             opponentBoard: opponentBoard,
@@ -151,7 +154,10 @@ extension GameSnapshot {
             deckInsertionEvents: deckInsertionEvents
         )
         if excess > 0 {
-            resultSnapshot.uncertainDeckNames = expected.map { cardDB.displayName(for: $0.cardID) }
+            resultSnapshot.uncertainDeckIDs = expected.map { $0.cardID }.sorted {
+                (cardDB.card(id: $0)?.cost ?? 0, $0) < (cardDB.card(id: $1)?.cost ?? 0, $1)
+            }
+            resultSnapshot.uncertainDeckNames = resultSnapshot.uncertainDeckIDs.map { cardDB.displayName(for: $0) }
         }
         return resultSnapshot
     }

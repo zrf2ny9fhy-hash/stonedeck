@@ -37,14 +37,14 @@ struct CombatProjection {
             return visible
         }
         // 优先显示能操作的奥秘和公开信息，将纯未知牌库放在最后。
-        let order = ["opp-secret-candidates", "opp-quests", "opp-hand", "opp-board", "opp-other", "opp-deck", "opp-deck-bottom"]
+        let order = ["opp-secret-candidates", "opp-quests", "opp-auras", "opp-hand", "opp-board", "opp-other", "opp-deck", "opp-deck-bottom"]
         return visible.sorted { (order.firstIndex(of: $0.id) ?? order.count) < (order.firstIndex(of: $1.id) ?? order.count) }
     }
 
     func manaCounts(_ sections: [TrackerSectionData]) -> [Int:Int] {
         guard focus == .deck else { return [:] }
         var counts: [Int:Int] = [:]
-        for section in sections where section.id != "dynamic-link" {
+        for section in sections where section.id != "dynamic-link" && section.id != "deck-candidates" {
             for row in section.rows where row.kind == .card && row.cardID != nil {
                 counts[TrackerFocus.manaBucket(row.cost), default: 0] += row.count
             }

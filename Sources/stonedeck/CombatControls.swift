@@ -182,17 +182,14 @@ struct CombatClockDetails: View {
     }
 
     var body: some View {
-        let clock = snapshot.actionClock
-        let now = date.timeIntervalSince(Calendar.current.startOfDay(for: date))
-        let ours = clock.seconds(for: snapshot.local.id, now: now)
-        let theirs = clock.seconds(for: snapshot.opponent.id, now: now)
+        let (ours, theirs, total) = snapshot.combatTimes(at: date)
         let share = ours + theirs > 0 ? ours / (ours + theirs) : 0.5
         VStack(spacing: 8) {
             HStack {
                 Text("累计行动时间")
                 Spacer()
-                if let start = snapshot.gameStartedAt, (0..<86400).contains(date.timeIntervalSince(start)) {
-                    Text("全局 " + duration(date.timeIntervalSince(start))).foregroundStyle(TrackerTheme.textDim)
+                if let total {
+                    Text("全局 " + duration(total)).foregroundStyle(TrackerTheme.textDim)
                 }
             }
             HStack {

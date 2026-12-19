@@ -35,7 +35,7 @@ final class CardHoverWatcher {
     }
 
     private func poll() {
-        guard model.highlightHoveredCard, !busy else { return }
+        guard !PanelResizeHandleView.interactionActive, model.highlightHoveredCard, !busy else { return }
         guard !model.isDemoRunning, HearthstoneApp.isFrontmost else {
             model.clearHoveredGameCard()
             return
@@ -76,6 +76,7 @@ final class CardHoverWatcher {
     }
 
     private func captureAndDetect(candidates: [Candidate]) async {
+        let token = model.snapshot?.gameCreatedToken
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
             let windows = content.windows.filter { w in
@@ -97,7 +98,11 @@ final class CardHoverWatcher {
                 if model.deckFollowNotice == ScreenAccessCopy.permissionNotice {
                     model.deckFollowNotice = nil
                 }
-                if let detected = detect(in: image, candidates: candidates) {
+                guard !PanelResizeHandleView.interactionActive else { return }
+                let results = try await ScreenAnalysis.shared.read(image)
+                guard !PanelResizeHandleView.interactionActive, model.highlightHoveredCard,
+                      model.snapshot?.gameCreatedToken == token, model.snapshot?.phase == .playing else { return }
+                if let detected = detect(in: image, results: results, candidates: candidates) {
                     model.setHoveredGameCard(cardID: detected.cardID, name: detected.name)
                     misses = 0
                     return
@@ -109,21 +114,12 @@ final class CardHoverWatcher {
         }
     }
 
-    private func detect(in image: CGImage, candidates: [Candidate]) -> Candidate? {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = true
-        request.recognitionLanguages = ["zh-Hans", "en-US"]
-        do {
-            try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-        } catch {
-            return nil
-        }
+    private func detect(in image: CGImage, results: [VNRecognizedTextObservation], candidates: [Candidate]) -> Candidate? {
         let H = CGFloat(image.height)
         let minHeight = max(10, H * 0.018)
         var best: (candidate: Candidate, height: CGFloat)?
 
-        for observation in request.results ?? [] {
+        for observation in results {
             guard let text = observation.topCandidates(1).first else { continue }
             let height = CGFloat(observation.boundingBox.height) * H
             guard height >= minHeight else { continue }

@@ -248,12 +248,31 @@ public struct QuestStatus: Equatable, Sendable {
     public let objective: Bool
 }
 
+public struct AuraStatus: Equatable, Sendable {
+    public let id: Int
+    public let cardID: String
+    public let turn: Int
+    public let active: Bool
+}
+
+enum SecretZoneKind: String {
+    case aura = "光环", quest = "任务", objective = "目标", secret = "奥秘"
+}
+
 extension Entity {
-    func isQuestOrObjective(cardID: String, cardDB: CardDB) -> Bool {
-        if tagBool("QUEST") || tagBool("SIDEQUEST") || tagBool("OBJECTIVE") ||
-            (tagInt("QUEST_PROGRESS_TOTAL") ?? 0) > 0 { return true }
-        guard !cardID.isEmpty, let card = cardDB.card(id: cardID), !card.isSecret else { return false }
-        return card.mechanics?.contains(where: { ["QUEST", "SIDEQUEST", "QUESTLINE", "OBJECTIVE"].contains($0) }) == true
+    /// SECRET 是共用区域。圣骑士光环同时带有 OBJECTIVE 和 OBJECTIVE_AURA。
+    func secretZoneKind(cardID: String, cardDB: CardDB) -> SecretZoneKind {
+        let card = cardID.isEmpty ? nil : cardDB.card(id: cardID)
+        let tags = card?.mechanics ?? []
+        if tagBool("OBJECTIVE_AURA") || tags.contains("OBJECTIVE_AURA") { return .aura }
+        if card?.isSecret == true || tagBool("SECRET") { return .secret }
+        // 有些随包法术缺失机制字段，先于完整日志标签到达。
+        if let card, card.type == "SPELL", card.name.hasSuffix("光环") { return .aura }
+        if tagBool("QUEST") || tagBool("SIDEQUEST") || tagBool("QUESTLINE") ||
+            tags.contains(where: { ["QUEST", "SIDEQUEST", "QUESTLINE"].contains($0) }) { return .quest }
+        if tagBool("OBJECTIVE") || tags.contains("OBJECTIVE") { return .objective }
+        if (tagInt("QUEST_PROGRESS_TOTAL") ?? 0) > 0 { return .quest }
+        return .secret
     }
 }
 
@@ -405,8 +424,9 @@ public struct GameSnapshot: Equatable, Sendable {
     public let opponentDeckBottom: [CardStack]
     public let drawnCards: [DrawnCardGroup]
     public let initialDeckCount: Int
-    /// 旧式日志里尚未揭示卡牌 ID 的牌库卡位数量（现代日志恒为 0）
+    /// 初始牌库中仍在牌库且尚未揭示身份的卡位。
     public let unknownDeckCount: Int
+    public internal(set) var uncertainDeckIDs: [String] = []
     public internal(set) var uncertainDeckNames: [String] = []
     public let hand: [HandCardItem]
     public let opponentKnownHand: [HandCardItem]
@@ -414,6 +434,7 @@ public struct GameSnapshot: Equatable, Sendable {
     public let actionClock: ActionClock
     public let opponentPlayed: [PlayedCardInfo]
     public let opponentSecrets: [SecretInfo]
+    public var opponentAuras: [AuraStatus] = []
     public var opponentQuests: [QuestStatus] = []
     public let localBoard: [MinionInfo]
     public let opponentBoard: [MinionInfo]
@@ -537,7 +558,7 @@ public enum GameSnapshotBuilder {
                 let cur = remainingStacks[key]
                 remainingStacks[key] = (cid, cost, (cur?.count ?? 0) + 1)
             default:
-                let status = statusText(for: e.zone)
+                let status = e.zone == .secret ? e.secretZoneKind(cardID: cid, cardDB: cardDB).rawValue : statusText(for: e.zone)
                 let key = "\(cid)|\(status)"
                 let cur = drawnGroups[key]
                 drawnGroups[key] = (cid, cost, status, (cur?.count ?? 0) + 1)
@@ -598,13 +619,19 @@ public enum GameSnapshotBuilder {
         // 对手奥秘
         var secrets: [SecretInfo] = []
         var quests: [QuestStatus] = []
+        var auras: [AuraStatus] = []
         for e in state.entities.values where e.everSecret {
             guard ownerEntityID(of: e, state: state) == oppID, isPlayableCard(e) else { continue }
             guard let cid = state.effectiveCardID(for: e), !cid.isEmpty else { continue }
-            if e.isQuestOrObjective(cardID: cid, cardDB: cardDB) {
+            let kind = e.secretZoneKind(cardID: cid, cardDB: cardDB)
+            if kind == .aura {
+                auras.append(AuraStatus(id: e.id, cardID: cid, turn: e.secretTurn ?? 0, active: e.zone == .secret))
+                continue
+            }
+            if kind == .quest || kind == .objective {
                 quests.append(QuestStatus(id: e.id, cardID: cid, active: e.zone == .secret,
                                           progress: e.tagInt("QUEST_PROGRESS") ?? 0,
-                                          total: e.tagInt("QUEST_PROGRESS_TOTAL"), objective: e.tagBool("OBJECTIVE")))
+                                          total: e.tagInt("QUEST_PROGRESS_TOTAL"), objective: kind == .objective))
                 continue
             }
             secrets.append(SecretInfo(id: e.id, cardID: cid, name: cardDB.displayName(for: cid), isActive: e.zone == .secret, turn: e.secretTurn ?? 0))
@@ -746,6 +773,12 @@ public enum GameSnapshotBuilder {
                     sourceName: sourceName
                 )
             }
+        }
+        for e in state.entities.values where e.zone == .secret {
+            guard let cid = state.effectiveCardID(for: e), !cid.isEmpty,
+                  e.secretZoneKind(cardID: cid, cardDB: cardDB) == .aura,
+                  let owner = ownerEntityID(of: e, state: state), owner == localID || owner == oppID else { continue }
+            mergeGlobal(cardID: cid, ownerIsLocal: owner == localID, kind: .aura, turn: e.secretTurn ?? 0)
         }
         // 场上与历史记录按实体去重，变形不应改写打出时的牌。
         let entered = Set(state.summonEvents.map(\.entityID))
@@ -939,6 +972,7 @@ public enum GameSnapshotBuilder {
             actionClock: state.actionClock,
             opponentPlayed: played,
             opponentSecrets: secrets,
+            opponentAuras: auras.sorted { ($0.turn, $0.id) < ($1.turn, $1.id) },
             opponentQuests: quests.sorted { $0.id < $1.id },
             localBoard: localBoard,
             opponentBoard: oppBoard,
@@ -1282,7 +1316,7 @@ public enum GameSnapshotBuilder {
         var excluded = Set<String>()   // 本局已经触发过 / 已确认在场上的奥秘
         for e in state.entities.values where e.everSecret && ownerEntityID(of: e, state: state) == oppID {
             let cid = state.effectiveCardID(for: e) ?? ""
-            if e.isQuestOrObjective(cardID: cid, cardDB: cardDB) { continue }
+            guard e.secretZoneKind(cardID: cid, cardDB: cardDB) == .secret else { continue }
             if e.zone == .secret {
                 if cid.isEmpty {
                     unknownActive = true
@@ -1352,9 +1386,10 @@ public enum GameSnapshotBuilder {
         for (school, count) in schoolCounts.sorted(by: { $0.key < $1.key }) {
             out.append(CounterInfo(id: "school-\(school)", text: "\(spellSchoolName(school)) \(count)"))
         }
-        for e in state.entities.values where e.zone == .play && e.tagBool("QUEST") {
+        for e in state.entities.values where e.zone == .play || e.zone == .secret {
             guard ownerEntityID(of: e, state: state) == ownerID,
-                  let total = e.tagInt("QUEST_PROGRESS_TOTAL"), total > 0 else { continue }
+                  let total = e.tagInt("QUEST_PROGRESS_TOTAL"), total > 0,
+                  e.secretZoneKind(cardID: state.effectiveCardID(for: e) ?? "", cardDB: cardDB) == .quest else { continue }
             out.append(CounterInfo(id: "quest-\(e.id)", text: "任务 \(e.tagInt("QUEST_PROGRESS") ?? 0)/\(total)"))
         }
         return out

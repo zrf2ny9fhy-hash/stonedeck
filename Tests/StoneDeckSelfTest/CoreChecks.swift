@@ -1146,7 +1146,9 @@ enum CoreChecks {
             line("    GameEntity EntityID=1", "23:59:59.5000000"),
             line("    Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=20]", "23:59:59.5000000"),
             line("    Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=10]", "23:59:59.5000000"),
+            line("TAG_CHANGE Entity=2 tag=CURRENT_PLAYER value=1", "23:59:59.7500000"),
             line("TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY", "00:00:10.0000000"),
+            line("TAG_CHANGE Entity=3 tag=CURRENT_PLAYER value=1", "00:00:10.0000000"),
             line("TAG_CHANGE Entity=GameEntity tag=STATE value=COMPLETE", "00:00:20.2500000"),
         ])
         guard let snap = parser.snapshot() else { fail("跨午夜日志应生成快照"); return }
@@ -1154,6 +1156,13 @@ enum CoreChecks {
         expect(abs((snap.turnStartedAt?.timeIntervalSince(nextDay) ?? -1) - 10) < 0.01)
         expect(abs((snap.gameEndedAt?.timeIntervalSince(nextDay) ?? -1) - 20.25) < 0.01)
         expect(snap.lastEventAt == snap.gameEndedAt)
+        let first = snap.combatTimes(at: nextDay.addingTimeInterval(30))
+        expect(first.ours == 10.25 && first.theirs == 10.25 && first.total == 20.75)
+        expect(snap.actionClock.active == nil)
+        parser.feed(line("TAG_CHANGE Entity=2 tag=CURRENT_PLAYER value=1", "00:00:40.0000000"))
+        guard let later = parser.snapshot() else { fail("缺少结算后快照"); return }
+        expect(later.actionClock.active == nil)
+        expect(later.combatTimes(at: nextDay.addingTimeInterval(600)) == first)
     }
 
     /// F2：旧裸数组兼容读取、可选上下文缺省、v2 信封编码回读。
@@ -2631,6 +2640,38 @@ enum CoreChecks {
         let bigDeck = Deck(name: "四十张", heroClass: .paladin, cards: script.deck.cards + [DeckCardEntry(cardID: "CS2_029", count: 10)])
         expect(bigDeck.totalCards == 40)
         expect(raw3.completingUnknownDeck(with: bigDeck).unknownDeckCount == 26)
+        expect(drift.uncertainDeckIDs.count == 2)
+        // 原始牌在手中变形，另有两张生成的疫病洗入，不能多扣或少扣原牌。
+        parser.feed([
+            line("CHANGE_ENTITY - Updating Entity=\(drawID) CardID=TIME_871"),
+            line("FULL_ENTITY - Creating ID=101 CardID=TTN_450t"),
+            line("    tag=CONTROLLER value=1"), line("    tag=ZONE value=DECK"),
+            line("FULL_ENTITY - Creating ID=102 CardID=TTN_450t3"),
+            line("    tag=CONTROLLER value=1"), line("    tag=ZONE value=DECK"),
+            line("FULL_ENTITY - Creating ID=103 CardID=TTN_851"),
+            line("    tag=CONTROLLER value=2"), line("    tag=ZONE value=SECRET"),
+            line("    tag=OBJECTIVE value=1"), line("    tag=OBJECTIVE_AURA value=1"),
+            line("FULL_ENTITY - Creating ID=104 CardID=TLC_817"),
+            line("    tag=CONTROLLER value=2"), line("    tag=ZONE value=SECRET"),
+            line("    tag=QUEST value=1"), line("    tag=QUEST_PROGRESS_TOTAL value=6"),
+            line("FULL_ENTITY - Creating ID=105 CardID=EX1_287"),
+            line("    tag=CONTROLLER value=2"), line("    tag=ZONE value=SECRET"),
+            line("    tag=SECRET value=1")
+        ])
+        guard let after = parser.snapshot()?.completingUnknownDeck(with: script.deck) else {
+            fail("变形后缺少牌库快照")
+            return
+        }
+        expect(after.hand.contains { $0.cardID == "TIME_871" })
+        expect(after.remainingDeck == filled3.remainingDeck && after.unknownDeckCount == 0)
+        expect(after.generatedCount == 2 && after.local.deckCount == 28)
+        expect(after.opponentAuras.map { $0.cardID } == ["TTN_851"])
+        expect(after.opponentQuests.map { $0.cardID } == ["TLC_817"])
+        expect(after.opponentSecrets.map { $0.cardID } == ["EX1_287"])
+        expect(after.globalEffects.contains { $0.kind == .aura && !$0.ownerIsLocal && $0.cardID == "TTN_851" })
+        parser.feed(line("TAG_CHANGE Entity=103 tag=ZONE value=GRAVEYARD"))
+        expect(parser.snapshot()?.opponentAuras.first?.active == false)
+        expect(parser.snapshot()?.globalEffects.contains { $0.cardID == "TTN_851" } == false)
     }
 
     // MARK: - Deck win stats

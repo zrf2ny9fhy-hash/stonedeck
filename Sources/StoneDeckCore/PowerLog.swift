@@ -1238,7 +1238,13 @@ public final class PowerLogParser {
             if e.zone == .deck { recordDeckBottomSources(for: e) }
             return
         }
+        // 结算后仍会收到玩家标签。最后一段只结算一次，不再启动行动计时。
+        if tag == "STATE", e.id == game.gameEntityID, value.uppercased() == "COMPLETE",
+           let seconds = currentLineSeconds {
+            game.actionClock.change(player: nil, at: seconds)
+        }
         if tag == "CURRENT_PLAYER", game.playerEntityIDs.contains(e.id),
+           game.gameEntity?.tag("STATE")?.uppercased() != "COMPLETE",
            let seconds = currentLineSeconds {
             if value == "1" {
                 game.actionClock.change(player: e.id, at: seconds)

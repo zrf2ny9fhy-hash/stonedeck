@@ -33,7 +33,7 @@ final class DeckSelectionWatcher {
     }
 
     private func poll() {
-        guard model.followSelectedDeck, !busy else { return }
+        guard !PanelResizeHandleView.interactionActive, model.followSelectedDeck, !busy else { return }
         guard !model.isDemoRunning else { return }
         // 即使日志还停在一局未结束的画面，只要屏幕已经回到选牌页，也要允许恢复套牌预览。
         // 这样 Power.log 达到 10MB 被截断、没读到终局时，"对局结束没退回卡组" 也能自愈。
@@ -56,7 +56,11 @@ final class DeckSelectionWatcher {
     }
 
     private func captureAndFollow() async {
-        let revision = model.pageRevision
+        var revision = model.pageRevision
+        func valid() -> Bool {
+            revision == model.pageRevision && !model.isDemoRunning && model.followSelectedDeck
+                && !PanelResizeHandleView.interactionActive
+        }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
             let windows = content.windows.filter { w in
@@ -79,7 +83,7 @@ final class DeckSelectionWatcher {
                 cfg.captureMicrophone = false
             }
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
-            guard revision == model.pageRevision, !model.isDemoRunning else { return }
+            guard valid() else { return }
             // 截图成功说明屏幕权限已真正生效；只在成功时清除提示，避免每次轮询清空又失败重设导致页面跳动。
             if model.deckFollowNotice != nil { model.deckFollowNotice = nil }
 
@@ -88,22 +92,14 @@ final class DeckSelectionWatcher {
             let rect = CGRect(x: W * 0.58, y: H * 0.45, width: W * 0.38, height: H * 0.50)
             guard let cropped = image.cropping(to: rect) else { return }
 
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.usesLanguageCorrection = true
-            request.recognitionLanguages = ["zh-Hans", "en-US"]
-            try VNImageRequestHandler(cgImage: cropped, options: [:]).perform([request])
-            let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            let lines = try await ScreenAnalysis.shared.lines(cropped)
+            guard valid() else { return }
 
             // 顶部标题区：看到「竞技场 / 地下竞技场 / Arena」说明在竞技场菜单，而不是普通选牌页。
             let topRect = CGRect(x: W * 0.25, y: H * 0.02, width: W * 0.50, height: H * 0.16)
             guard let topCropped = image.cropping(to: topRect) else { return }
-            let topRequest = VNRecognizeTextRequest()
-            topRequest.recognitionLevel = .accurate
-            topRequest.usesLanguageCorrection = true
-            topRequest.recognitionLanguages = ["zh-Hans", "en-US"]
-            try VNImageRequestHandler(cgImage: topCropped, options: [:]).perform([topRequest])
-            let topLines = (topRequest.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            let topLines = try await ScreenAnalysis.shared.lines(topCropped)
+            guard valid() else { return }
             let normalizedRight = lines.map { DeckSelectionMatch.normalize($0).lowercased() }
             var normalizedTop = topLines.map { DeckSelectionMatch.normalize($0).lowercased() }
             var lobbyArenaMode = normalizedTop.contains(where: { $0.contains("竞技场") || $0.contains("arena") })
@@ -118,9 +114,10 @@ final class DeckSelectionWatcher {
             if lobbyHasStart, !lobbyArenaMode, !lobbyBattlegroundsMode,
                !RankedLadder.allCases.contains(where: { ladder in normalizedTop.contains { $0.contains(ladder.title) } }),
                let title = image.cropping(to: CGRect(x: W * 0.30, y: H * 0.03, width: W * 0.15, height: H * 0.06)),
-               (try? VNImageRequestHandler(cgImage: title, options: [:]).perform([topRequest])) != nil {
-                normalizedTop += (topRequest.results ?? []).compactMap { $0.topCandidates(1).first?.string }.map { DeckSelectionMatch.normalize($0) }
+               let extra = try? await ScreenAnalysis.shared.lines(title) {
+                normalizedTop += extra.map { DeckSelectionMatch.normalize($0) }
             }
+            guard valid() else { return }
             var page = LobbyPage.resolve(titles: normalizedTop, arena: lobbyArenaMode, battlegrounds: lobbyBattlegroundsMode)
             var ratingObserved = false
             // 中部 OCR：竞技场「你的等级 996」以及天梯选牌页的段位数字（星数锚点）。
@@ -129,12 +126,8 @@ final class DeckSelectionWatcher {
             // 宽度到 0.85W：酒馆战棋页面的「等级 1028」在右栏 x≈0.73–0.78，0.50W（止于 .75）会把它裁掉。
             let lobbyRect = CGRect(x: W * 0.25, y: H * 0.02, width: W * 0.60, height: H * 0.70)
             if let lobbyImage = image.cropping(to: lobbyRect) {
-                let lobbyRequest = VNRecognizeTextRequest()
-                lobbyRequest.recognitionLevel = .accurate
-                lobbyRequest.usesLanguageCorrection = true
-                lobbyRequest.recognitionLanguages = ["zh-Hans", "en-US"]
-                if (try? VNImageRequestHandler(cgImage: lobbyImage, options: [:]).perform([lobbyRequest])) != nil {
-                    let observations = lobbyRequest.results ?? []
+                if let observations = try? await ScreenAnalysis.shared.read(lobbyImage) {
+                    guard valid() else { return }
                     let lobbyLines = observations.compactMap { $0.topCandidates(1).first?.string }
                     // 实测宽屏的顶部小裁剪只读到窗口标题「Hearthstone」，读不到页面标题「酒馆战棋」；
                     // 中央 0.70H 裁剪里能读到，因此必须把这里的结果也并入模式判定（否则会误当竞技场）。
@@ -171,8 +164,10 @@ final class DeckSelectionWatcher {
             }
             // 标题必须真的出现「标准/狂野/经典/幻变」：否则对局里的卡牌文字里碰巧有「开始」等
             // 词时，下半屏的牌面数字会被误识别成段位（实测会把铂金5覆盖成青铜5）。
+            guard valid() else { return }
             if !ratingObserved { ratingGate = LobbyRatingGate() }
             model.updateLobbyPage(page)
+            revision = model.pageRevision
             if page == .conflict {
                 OCRDiagnostics.recordFailure(kind: "mode_conflict", image: topCropped, ocrLines: topLines,
                                              detail: "模式证据冲突，保留各模式原值")
@@ -187,19 +182,17 @@ final class DeckSelectionWatcher {
                 // 用较窄的 OCR 裁剪区单独读数字，避开中间大量文字导致 Vision 漏掉单个数字。
                 // 0.70H 的中央大裁剪用于读竞技场等级，太大会让段位数字 OCR 漏识别。
                 let rankRect = CGRect(x: W * 0.35, y: H * 0.02, width: W * 0.50, height: H * 0.48)
-                if let badge = RankMedalRecognizer.recognizeLobby(image: image),
+                let recognized = await ScreenAnalysis.shared.lobby(image)
+                guard valid() else { return }
+                if let badge = recognized,
                    badge.digitConfidence >= 0.55, badge.leagueConfidence >= 0.55, let stars = badge.stars {
                     model.submitScreenRankObservation(
                         ladder: lobbyLadder, position: RankPosition(league: badge.league, tier: badge.number),
                         stars: stars, source: .lobby, confidence: min(badge.digitConfidence, badge.leagueConfidence)
                     )
                 } else if let rankImage = image.cropping(to: rankRect) {
-                    let rankRequest = VNRecognizeTextRequest()
-                    rankRequest.recognitionLevel = .accurate
-                    rankRequest.usesLanguageCorrection = true
-                    rankRequest.recognitionLanguages = ["zh-Hans", "en-US"]
-                    if (try? VNImageRequestHandler(cgImage: rankImage, options: [:]).perform([rankRequest])) != nil {
-                        let rankObservations = rankRequest.results ?? []
+                    if let rankObservations = try? await ScreenAnalysis.shared.read(rankImage) {
+                        guard valid() else { return }
                         let rankLines = rankObservations.compactMap { $0.topCandidates(1).first?.string }
                         var rankCandidateFound = false
                         for observation in rankObservations {
@@ -265,7 +258,9 @@ final class DeckSelectionWatcher {
             // 套牌编辑器：右侧整套牌列表 + 底部「5/30 卡牌」「完成」。
             let panelRect = CGRect(x: W * 0.66, y: H * 0.04, width: W * 0.27, height: H * 0.92)
             guard let panelImage = image.cropping(to: panelRect) else { return }
-            let panelTokens = recognizePanelTokens(image: panelImage)
+            guard valid() else { return }
+            let panelTokens = await recognizePanelTokens(image: panelImage)
+            guard valid() else { return }
             if model.isArenaRedraftAwaitingFinalDeck {
                 // 竞技场重选完成后要先弃 5 张。此刻 Arena.log 仍是旧牌表，编辑器只可见半截列表；
                 // 以 Decks.log 的 Finished Editing Deck 为权威源，期间不让 OCR 覆盖。
@@ -307,7 +302,7 @@ final class DeckSelectionWatcher {
             model.followSelectedDeckFromScreen(model.collectionDecks[index], allowWhileGameActive: true)
         } catch {
             // 权限尚未生效或窗口切换时下一次轮询重试，不刷屏。
-            if CGPreflightScreenCaptureAccess(),
+            if valid(), CGPreflightScreenCaptureAccess(),
                model.deckFollowNotice != ScreenAccessCopy.captureFailedNotice {
                 model.deckFollowNotice = ScreenAccessCopy.captureFailedNotice
             }
@@ -357,18 +352,9 @@ final class DeckSelectionWatcher {
     }
 
     /// 右侧套牌列表 OCR。坐标转成左上原点、相对裁剪区域的 0...1，用于牌名/张数解析。
-    private func recognizePanelTokens(image cropped: CGImage) -> [DeckEditorOCRToken] {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false
-        request.recognitionLanguages = ["zh-Hans", "en-US"]
-        request.minimumTextHeight = 0.012
-        do {
-            try VNImageRequestHandler(cgImage: cropped, options: [:]).perform([request])
-        } catch {
-            return []
-        }
-        return (request.results ?? []).compactMap { observation -> DeckEditorOCRToken? in
+    private func recognizePanelTokens(image cropped: CGImage) async -> [DeckEditorOCRToken] {
+        guard let results = try? await ScreenAnalysis.shared.read(cropped, editor: true) else { return [] }
+        return results.compactMap { observation -> DeckEditorOCRToken? in
             guard let candidate = observation.topCandidates(1).first else { return nil }
             let box = observation.boundingBox
             return DeckEditorOCRToken(

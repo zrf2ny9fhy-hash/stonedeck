@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 
 /// 无标题面板共享的八向缩放。命中测试与指针共用一套边缘定义。
 final class PanelResizeHandleView: NSView {
@@ -80,13 +81,47 @@ final class PanelResizeHandleView: NSView {
         }
     }
 
-    // 仅双方记牌器启用，右侧四个 30pt 的按钮仍交给 SwiftUI。
+    // 辅助面板收起后只保留标题拖动与两个按钮。
+    private static weak var interacting: PanelResizeHandleView?
+    static var interactionActive: Bool { interacting != nil }
+    var auxiliary = false
+    var resizeEnabled = true
     var onMoveEnd: (() -> Void)?
     private var moving = false
+    private var pendingOrigin: CGPoint?
+    private var moveLink: CADisplayLink?
+
+    @objc private func displayMove(_ link: CADisplayLink) {
+        guard link === moveLink else { return }
+        flushMove()
+    }
+
+    private func flushMove() {
+        guard let origin = pendingOrigin, let window else { return }
+        pendingOrigin = nil
+        if window.frame.origin != origin { window.setFrameOrigin(origin) }
+    }
+
+    private func stopTracking() {
+        moveLink?.invalidate()
+        moveLink = nil
+        pendingOrigin = nil
+        if Self.interacting === self { Self.interacting = nil }
+        moving = false
+        active = nil
+        dragging = false
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { stopTracking() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
     private var overTitle = false
     private func title(at point: CGPoint) -> Bool {
         onMoveEnd != nil && !isHidden && bounds.contains(point)
-            && point.y >= bounds.maxY - 30 && point.x < bounds.maxX - 120
+            && point.y >= bounds.maxY - (auxiliary ? 28 : 30)
+            && point.x < bounds.maxX - (auxiliary ? 54 : 120)
             && edge(at: point) == nil
     }
 
@@ -103,7 +138,7 @@ final class PanelResizeHandleView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     func edge(at p: CGPoint) -> Edge? {
-        guard !isHidden, bounds.contains(p) else { return nil }
+        guard resizeEnabled, !isHidden, bounds.contains(p) else { return nil }
         let dx = min(p.x, bounds.width - p.x)
         let dy = min(p.y, bounds.height - p.y)
         let left = p.x < bounds.midX, top = p.y > bounds.midY
@@ -153,10 +188,12 @@ final class PanelResizeHandleView: NSView {
     }
     override func mouseDown(with event: NSEvent) {
         guard let window else { return }
+        stopTracking()
         let local = convert(event.locationInWindow, from: nil)
         moving = title(at: local)
         active = edge(at: local)
         guard moving || active != nil else { return }
+        Self.interacting = self
         start = window.frame
         screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? start
         mouse = window.convertPoint(toScreen: event.locationInWindow)
@@ -169,11 +206,16 @@ final class PanelResizeHandleView: NSView {
         func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
         let delta = CGPoint(x: snap(now.x - mouse.x), y: snap(now.y - mouse.y))
         if moving {
-            NSCursor.closedHand.set()
             let origin = CGPoint(x: start.minX + delta.x, y: start.minY + delta.y)
-            guard origin != window.frame.origin else { return }
-            dragging = true
-            window.setFrameOrigin(origin)
+            // 首次立即响应，之后每次刷新只提交最后一个坐标。
+            pendingOrigin = origin
+            if moveLink == nil {
+                dragging = true
+                let link = displayLink(target: self, selector: #selector(displayMove(_:)))
+                moveLink = link
+                link.add(to: .main, forMode: .common)
+                flushMove()
+            }
             return
         }
         guard let active else { return }
@@ -185,10 +227,13 @@ final class PanelResizeHandleView: NSView {
         window.contentView?.needsDisplay = true
     }
     override func mouseUp(with event: NSEvent) {
-        let complete = moving ? onMoveEnd : onUserResizeEnd
-        moving = false
-        active = nil
-        if dragging { dragging = false; complete?() }
+        let complete = dragging ? (moving ? onMoveEnd : onUserResizeEnd) : nil
+        if moving && dragging {
+            mouseDragged(with: event)
+            flushMove()
+        }
+        stopTracking()
+        complete?()
         pointCursor(event)
     }
 }
@@ -258,9 +303,13 @@ extension PanelResizeHandleView {
             view.mouseDown(with: moveEvent(.leftMouseDown, 0))
             for dx: CGFloat in [-60, -84, 32, 64] {
                 view.mouseDragged(with: moveEvent(.leftMouseDragged, dx))
+                view.flushMove()
                 precondition(panel.frame == frame.offsetBy(dx: dx, dy: 0))
             }
-            view.mouseUp(with: moveEvent(.leftMouseUp, 64))
+            for dx in 0..<100 { view.mouseDragged(with: moveEvent(.leftMouseDragged, CGFloat(dx))) }
+            precondition(panel.frame == frame.offsetBy(dx: 64, dy: 0))
+            view.mouseUp(with: moveEvent(.leftMouseUp, 43))
+            precondition(panel.frame == frame.offsetBy(dx: 43, dy: 0) && !interactionActive)
             precondition(!view.dragging)
         }
         precondition(moves == 2 && began == 8 && ended == 8)

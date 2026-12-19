@@ -9,10 +9,10 @@ public enum TrackerFocus: String, CaseIterable, Sendable {
         let key = id.hasPrefix("opp-") ? String(id.dropFirst(4)) : id
         switch self {
         case .all: return true
-        case .deck: return key == "deck" || key == "deck-bottom" || key == "deck-generated"
+        case .deck: return key == "deck" || key == "deck-bottom" || key == "deck-generated" || key == "deck-candidates"
         case .hand: return key == "hand"
         case .board: return key == "board"
-        case .log: return ["key-cards", "other", "secret-candidates", "quests", "discoveries"].contains(key)
+        case .log: return ["key-cards", "other", "secret-candidates", "quests", "auras", "discoveries"].contains(key)
         }
     }
 
@@ -65,5 +65,18 @@ public struct HandSlot: Identifiable, Equatable, Sendable {
     public var label: String {
         guard let entered else { return "?" }
         return entered == 0 ? "起" : String((entered + 1) / 2)
+    }
+}
+
+extension GameSnapshot {
+    /// 两个计时视图共用同一截止时刻，缺少结算时间时也不采用当前墙钟继续计时。
+    public func combatTimes(at date: Date) -> (ours: Double, theirs: Double, total: Double?) {
+        let cutoff = phase == .ended ? gameEndedAt ?? lastEventAt : date
+        let seconds = cutoff.map { $0.timeIntervalSince(Calendar.current.startOfDay(for: $0)) }
+            ?? actionClock.start ?? 0
+        let elapsed = gameStartedAt.flatMap { start in cutoff?.timeIntervalSince(start) }
+        return (actionClock.seconds(for: local.id, now: seconds),
+                actionClock.seconds(for: opponent.id, now: seconds),
+                elapsed.flatMap { (0..<86400).contains($0) ? $0 : nil })
     }
 }
