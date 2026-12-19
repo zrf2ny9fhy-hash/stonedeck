@@ -69,6 +69,11 @@ public struct CardInfo: Decodable, Hashable, Sendable {
     public let durability: Int?
     public let collectible: Bool?
     public let classes: [String]?
+    public let techLevel: Int?
+    public let races: [String]?
+    public let isBattlegroundsPoolMinion: Bool?
+    public let isBattlegroundsPoolSpell: Bool?
+    public let isBattlegroundsDuosExclusive: Bool?
     /// 死亡骑士卡牌的符文需求（HearthstoneJSON 的 runeCost 字段）。
     public let runeCost: RuneCost?
     // 悬停卡牌详情 / 衍生牌关系用到的扩展字段（随包内置的裁剪版里也可以没有）
@@ -431,6 +436,16 @@ public final class CardDB: @unchecked Sendable {
     // MARK: - Queries
 
     public var count: Int { lock.withLock { storage.byID.count } }
+
+    public func battlegroundsPool() -> [CardInfo] {
+        let cards = lock.withLock { storage.byID }
+        return cards.values.filter {
+            ($0.isBattlegroundsPoolMinion == true || $0.isBattlegroundsPoolSpell == true)
+                && (1...7).contains($0.techLevel ?? 0)
+        }.sorted {
+            ($0.techLevel ?? 0, $0.name, $0.id) < ($1.techLevel ?? 0, $1.name, $1.id)
+        }
+    }
 
     public func card(id: String) -> CardInfo? { lock.withLock { storage.byID[id] } }
     public func card(dbfId: Int) -> CardInfo? { lock.withLock { storage.byDbf[dbfId] } }

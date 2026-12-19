@@ -2,11 +2,12 @@ import SwiftUI
 import StoneDeckCore
 
 enum BattlegroundsTab: String, CaseIterable, Identifiable {
-    case overview, heroes, quests, rewards, stats, rating, perfect, simulator
+    case overview, pool, heroes, quests, rewards, stats, rating, perfect, simulator
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .pool: return "卡池"
         case .overview: return "总览"
         case .heroes: return "英雄"
         case .quests: return "任务"
@@ -20,6 +21,7 @@ enum BattlegroundsTab: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
+        case .pool: return "square.stack.3d.up"
         case .overview: return "square.grid.2x2.fill"
         case .heroes: return "person.3.fill"
         case .quests: return "list.bullet.clipboard.fill"
@@ -76,6 +78,8 @@ struct BattlegroundsPage: View {
     @ViewBuilder
     private func page(_ value: BattlegroundsTab) -> some View {
         switch value {
+        case .pool:
+            BattlegroundsPoolView(revision: model.cardDBInfo.updatedAt)
         case .overview:
             VStack(alignment: .leading, spacing: 10) {
                 BattlegroundsScoreCard(model: model)

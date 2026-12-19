@@ -10,6 +10,11 @@ enum CoreChecks {
 
     static func cardDatabaseLoads() {
         let db = CardDB.shared
+        let pool = CardDB.loadBundled().battlegroundsPool()
+        expect(pool.contains { $0.isBattlegroundsPoolSpell == true })
+        expect(pool.contains { $0.isBattlegroundsPoolMinion == true && $0.isBattlegroundsDuosExclusive == true })
+        expect(Set(pool.map { $0.id }).count == pool.count)
+        expect(pool.allSatisfy { $0.isBattlegroundsPoolMinion == true || $0.isBattlegroundsPoolSpell == true })
         expect(db.count > 30_000)
         expect(db.card(id: "CORE_CS2_029")?.name == "火球术")
         expect(db.card(id: "CORE_EX1_008")?.cost == 1)
