@@ -297,3 +297,29 @@ extension CoreChecks {
         expect(checked)
     }
 }
+
+extension CoreChecks {
+    static func arenaOpeningBundle() {
+        let parser = ArenaLogParser()
+        parser.feed(["DraftManager.OnBegin - Got new draft deck with ID: 55",
+                     "DraftManager.OnChosen(): hero=HERO_11q_LichKing"])
+        func choose(_ card: String) { parser.feed("Client chooses: 测试 (" + card + ")") }
+        for card in ["TIME_619", "WW_357", "RLK_223", "TIME_619", "TIME_619", "RLK_223"] {
+            choose(card)
+            expect(parser.state.cards == [card] && parser.state.browsingBundle)
+        }
+        for card in ["WW_002", "DEEP_016", "TIME_611", "DEEP_016"] { choose(card) }
+        expect(!parser.state.browsingBundle && parser.state.openingBundlePending)
+        expect(parser.state.cards == ["RLK_223", "WW_002", "DEEP_016", "TIME_611", "DEEP_016"])
+        let preview = Deck(name: "预览", heroClass: .deathKnight,
+                           cards: parser.state.cards.map { DeckCardEntry(cardID: $0, count: 1) })
+        expect(preview.runeRequirement() == DeckRuneRequirement(blood: 1, frost: 2))
+        parser.feed(["DraftManager.OnChoicesAndContents - Draft Deck ID: 55, Hero Card = HERO_11",
+                     "DraftManager.OnChoicesAndContents - Draft deck contains card RLK_223",
+                     "DraftManager.OnChoicesAndContents - Draft deck contains card RLK_505",
+                     "SetDraftMode - DRAFTING"])
+        choose("WW_357")
+        expect(!parser.state.openingBundlePending)
+        expect(parser.state.cards == ["RLK_223", "RLK_505", "WW_357"])
+    }
+}

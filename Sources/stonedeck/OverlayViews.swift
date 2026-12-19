@@ -306,11 +306,11 @@ struct TrackerDeckPreviewContent: View {
         let overflows = bodyContentHeight > limit + 1
         VStack(spacing: 0) {
             TrackerDeckPreviewHeader(model: model, deck: deck)
-            if model.arenaDraftInProgress {
+            if let notice = model.arenaPickNotice {
                 TrackerNotice(
                     icon: "pencil.and.list.clipboard",
                     tint: TrackerTheme.gold,
-                    text: "竞技场选牌中 · 已选 \(deck.totalCards) 张，正在跟随记牌"
+                    text: notice
                 )
             } else if model.deckEditorPreviewActive {
                 TrackerNotice(
@@ -415,7 +415,8 @@ struct TrackerDeckPreviewHeader: View {
                     .lineLimit(1)
                 DeckRuneStrip(
                     requirement: deck.runeRequirement(),
-                    slots: model.deckEditorPreviewActive ? model.deckEditorRuneSlots : nil
+                    slots: model.previewDeckKind != .arena && model.deckEditorPreviewActive ? model.deckEditorRuneSlots : nil,
+                    provisional: model.arenaPreviewPending
                 )
             }
             Spacer(minLength: 2)
@@ -1670,6 +1671,7 @@ private enum ClassBadgeIconCache {
 struct DeckRuneStrip: View {
     let requirement: DeckRuneRequirement
     var slots: [RuneKind]? = nil
+    var provisional = false
     var iconSize: CGFloat = 18
 
     private var kinds: [RuneKind] {
@@ -1686,11 +1688,13 @@ struct DeckRuneStrip: View {
         let overrun = slots == nil && !requirement.isValid
         if !kinds.isEmpty || overrun {
             HStack(spacing: 2) {
-                ForEach(Array(kinds.enumerated()), id: \.offset) { _, kind in
-                    RuneSlotIcon(kind: kind, size: iconSize)
+                if !overrun || !provisional {
+                    ForEach(Array(kinds.enumerated()), id: \.offset) { _, kind in
+                        RuneSlotIcon(kind: kind, size: iconSize)
+                    }
                 }
-                if overrun {
-                    Text("符文超限")
+                if provisional || overrun {
+                    Text(provisional ? (overrun ? "符文待确认" : "已知需求") : "符文超限")
                         .font(.system(size: 8.5, weight: .bold))
                         .foregroundStyle(TrackerTheme.gold)
                 }

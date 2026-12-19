@@ -804,8 +804,8 @@ final class AppModel: ObservableObject {
         if !inProgress, state.redraftPicks.isEmpty, deck.totalCards == 30 {
             lastArenaDeck = deck
         }
-        if !state.redraftPicks.isEmpty {
-            // 重选/弃牌期间不让编辑器 OCR 的半截列表覆盖日志推导的完整套牌。
+        if inProgress || deckEditorPreviewActive {
+            // 竞技场不能沿用构筑编辑器的屏幕符文。
             if deckEditorPreviewActive { deckEditorPreviewActive = false }
             if deckEditorRuneSlots != nil { deckEditorRuneSlots = nil }
         }
@@ -825,6 +825,19 @@ final class AppModel: ObservableObject {
         cancelRecapTimer()
         cancelPreviewTimer()
         recomputeOverlayVisibility()
+    }
+
+    var arenaPreviewPending: Bool {
+        previewDeckKind == .arena && (arenaDraftInProgress || (previewDeck?.totalCards ?? 0) != 30)
+    }
+
+    var arenaPickNotice: String? {
+        guard arenaPreviewPending else { return nil }
+        if lastArenaDraftSnapshot.browsingBundle { return "首选组合预览 · 等待确认" }
+        if !lastArenaDraftSnapshot.redraftPicks.isEmpty { return "重选暂存 · 等待弃牌确认" }
+        let count = String(previewDeck?.totalCards ?? 0)
+        if lastArenaDraftSnapshot.openingBundlePending { return "已知 " + count + " 张 · 组合待补全" }
+        return "竞技场选牌 · 已知 " + count + " 张"
     }
 
     /// 竞技场重选选完 5 张、但还没完成弃牌时，预览应以日志推导的临时 35 张为准。
@@ -1145,7 +1158,7 @@ final class AppModel: ObservableObject {
     /// 套牌编辑器 OCR 跟随：右侧套牌列表实时变化时更新预览，
     /// 死亡骑士的符文需求随 DeckRuneStrip 自动更新。
     func followDeckEditorFromScreen(_ deck: Deck, runeSlots: [RuneKind]? = nil) {
-        guard !isDemoRunning else { return }
+        guard !isDemoRunning, !arenaDraftInProgress else { return }
         guard snapshot == nil || snapshot?.phase == .ended else { return }
         arenaScreenSuppression = false
         let previousName = previewDeck?.name.filter { !$0.isWhitespace }

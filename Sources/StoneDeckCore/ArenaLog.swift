@@ -13,6 +13,10 @@ public struct ArenaDraftSnapshot: Equatable, Sendable {
     public var deckID: String?
     public var heroCardID: String?
     public var cards: [String] = []
+    /// 初抓的传说组合在浏览时也会写 Client chooses，附带的三张牌不一定逐张写出。
+    public fileprivate(set) var openingBundlePending = false
+    public var browsingBundle: Bool { openingBundlePending && cards.count == 1 && phase == .drafting }
+
     /// 重选阶段新挑的 5 张牌。此时 `cards` 还没有反映它们，App 可把它叠加到上一份完整套牌上。
     public var redraftPicks: [String] = []
     /// 本轮最后一次由 Decks.log 确认的牌表，优先于缓存和局部刷新。
@@ -200,7 +204,15 @@ public final class ArenaLogParser {
             guard !picked.hasPrefix("HERO_") else { return }
             // 重选/换牌阶段由 Draft deck contains card 的完整列表决定，避免把 5 张追加到 30 张。
             if state.phase == .drafting {
-                state.cards.append(picked)
+                if line.hasPrefix("D "), !pickLines.insert(line).inserted { return }
+                // 只合并开头连续浏览的传说。进入普通选牌或收到牌表快照后，保留所有实际重复选牌。
+                if (state.cards.isEmpty || state.browsingBundle),
+                   CardDB.shared.card(id: picked)?.rarity == "LEGENDARY" {
+                    state.openingBundlePending = true
+                    state.cards = [picked]
+                } else {
+                    state.cards.append(picked)
+                }
             } else if state.phase == .redrafting {
                 // 相同时间戳的同一行仅处理一次。同名不同时间的牌仍要保留。
                 guard state.redraftPicks.count < 5 else { return }
@@ -216,6 +228,7 @@ public final class ArenaLogParser {
         readingDeck = false
         state.confirmed = nil
         state.cards = cards
+        state.openingBundlePending = false
         state.redraftPicks = []
         state.phase = .activeDeck
     }
@@ -225,6 +238,7 @@ public final class ArenaLogParser {
         readingDeck = false
         if let pending = pendingDeckCards, !pending.isEmpty, state.redraftPicks.isEmpty, state.confirmed == nil {
             state.cards = pending
+            state.openingBundlePending = false
         }
         pendingDeckCards = nil
     }
