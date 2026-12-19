@@ -5,12 +5,12 @@ let package = Package(
     name: "stonedeck",
     platforms: [.macOS(.v14)],
     products: [
-        .library(name: "StoneDeckCore", targets: ["EmberstoneCore"]),
-        .executable(name: "stonedeck", targets: ["Emberstone"]),
+        .library(name: "StoneDeckCore", targets: ["StoneDeckCore"]),
+        .executable(name: "stonedeck", targets: ["stonedeck"]),
     ],
     targets: [
         .target(
-            name: "EmberstoneCore",
+            name: "StoneDeckCore",
             resources: [
                 .copy("Resources/cards_zhCN.json"),
                 .copy("Resources/archetypes_zhCN.json"),
@@ -40,13 +40,13 @@ let package = Package(
             ]
         ),
         .executableTarget(
-            name: "Emberstone",
-            dependencies: ["EmberstoneCore"]
+            name: "stonedeck",
+            dependencies: ["StoneDeckCore"]
         ),
         .executableTarget(
-            name: "EmberstoneSelfTest",
-            dependencies: ["EmberstoneCore"],
-            path: "Tests/EmberstoneSelfTest"
+            name: "StoneDeckSelfTest",
+            dependencies: ["StoneDeckCore"],
+            path: "Tests/StoneDeckSelfTest"
         ),
     ],
     swiftLanguageModes: [.v5]

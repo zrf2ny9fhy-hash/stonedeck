@@ -3,7 +3,7 @@
 > **历史方案（v0.1，2026-12-16）**：本文件是早期任务拆分稿，已被 [Firestone对齐开发文档-v0.2.md](Firestone对齐开发文档-v0.2.md) 取代；当前实现、版本与验收状态以 v0.2 文档、README 和 GitHub Release 为准。
 
 > 版本：v0.1 · 2026-12-16
-> 适用代码：当前工作区（`Sources/EmberstoneCore` + `Sources/Emberstone`，Swift 6 语言模式 v5，macOS 14，SwiftPM）
+> 适用代码：当前工作区（`Sources/StoneDeckCore` + `Sources/stonedeck`，Swift 6 语言模式 v5，macOS 14，SwiftPM）
 > 用途：把上一轮「功能差距清单」的每一项落成可执行的开发任务，包含数据模型、解析入口、UI 落点、验收标准与风险。
 >
 > 本文只描述「怎么做」，不代表这些功能已经实现。
@@ -55,19 +55,19 @@ AppModel.handle(snapshot:) ──► applyDisplaySnapshot() ──► OverlayVie
 
 | 文件 | 职责 | 何时需要改 |
 | --- | --- | --- |
-| `EmberstoneCore/PowerLog.swift` | `Entity`（id + tags + 内部状态）、`GameLogState`（全局解析状态）、`PowerLogParser.process(_:)` 与 `handleTagChange` / `handleZoneTransition` / `handleBlockStart` / `handleChoiceLine` | 新增任何日志字段、事件、时序 |
-| `EmberstoneCore/GameSnapshot.swift` | `GameSnapshot`、`PlayerSnapshot`、`MinionInfo`、`HandCardItem`、`PlayedCardInfo`、`SecretInfo` 等展示模型 | 新字段要显示到面板上 |
-| `EmberstoneCore/DeckDetector.swift` | 卡组自动检测（多重集打分 + 中文名归一化） | 对手卡组推测复用打分逻辑 |
-| `EmberstoneCore/CardDB.swift` / `CardRelations.swift` | 卡牌查询、衍生/来源/相关池、标准合法性 | 新筛选维度、新卡牌语义 |
-| `EmberstoneCore/CardEffectSemantics.swift` | 卡牌文本语义：发现池、牌库底、整局效果、单向光环 | 新语义规则（协同、概率池） |
-| `EmberstoneCore/DeckStats.swift` | 战绩汇总，`DeckWinStats.focusing(on:)` | 新统计维度（先后手、时间窗） |
-| `Emberstone/AppModel.swift` | 状态中枢、日志管线、持久化、演示、战绩记录 | 新增开关、持久化、上传队列 |
-| `Emberstone/OverlayViews.swift` | 面板头部、标题栏、法力水晶、结算条、统计表挂载 | 新头部 widget / 计时器 |
-| `Emberstone/OverlayTabs.swift` | 分节与行（`TrackerRowModel` / `TrackerSectionData`） | 新分节或行内徽章 |
-| `Emberstone/OverlayStats.swift` | 战绩表 + 走势柱图 | 新统计行 |
-| `Emberstone/DashboardView.swift` | 控制台各卡片 | 新设置项、环境页、统计页 |
-| `Emberstone/WindowControllers.swift` | NSPanel 创建、置顶、拖动、缩放 | 新面板 |
-| `Tests/EmberstoneSelfTest/CoreChecks.swift` | 自测断言（无 XCTest） | 每个新功能都要加 |
+| `StoneDeckCore/PowerLog.swift` | `Entity`（id + tags + 内部状态）、`GameLogState`（全局解析状态）、`PowerLogParser.process(_:)` 与 `handleTagChange` / `handleZoneTransition` / `handleBlockStart` / `handleChoiceLine` | 新增任何日志字段、事件、时序 |
+| `StoneDeckCore/GameSnapshot.swift` | `GameSnapshot`、`PlayerSnapshot`、`MinionInfo`、`HandCardItem`、`PlayedCardInfo`、`SecretInfo` 等展示模型 | 新字段要显示到面板上 |
+| `StoneDeckCore/DeckDetector.swift` | 卡组自动检测（多重集打分 + 中文名归一化） | 对手卡组推测复用打分逻辑 |
+| `StoneDeckCore/CardDB.swift` / `CardRelations.swift` | 卡牌查询、衍生/来源/相关池、标准合法性 | 新筛选维度、新卡牌语义 |
+| `StoneDeckCore/CardEffectSemantics.swift` | 卡牌文本语义：发现池、牌库底、整局效果、单向光环 | 新语义规则（协同、概率池） |
+| `StoneDeckCore/DeckStats.swift` | 战绩汇总，`DeckWinStats.focusing(on:)` | 新统计维度（先后手、时间窗） |
+| `stonedeck/AppModel.swift` | 状态中枢、日志管线、持久化、演示、战绩记录 | 新增开关、持久化、上传队列 |
+| `stonedeck/OverlayViews.swift` | 面板头部、标题栏、法力水晶、结算条、统计表挂载 | 新头部 widget / 计时器 |
+| `stonedeck/OverlayTabs.swift` | 分节与行（`TrackerRowModel` / `TrackerSectionData`） | 新分节或行内徽章 |
+| `stonedeck/OverlayStats.swift` | 战绩表 + 走势柱图 | 新统计行 |
+| `stonedeck/DashboardView.swift` | 控制台各卡片 | 新设置项、环境页、统计页 |
+| `stonedeck/WindowControllers.swift` | NSPanel 创建、置顶、拖动、缩放 | 新面板 |
+| `Tests/StoneDeckSelfTest/CoreChecks.swift` | 自测断言（无 XCTest） | 每个新功能都要加 |
 
 ### 1.3 通用开发约定
 
@@ -76,7 +76,7 @@ AppModel.handle(snapshot:) ──► applyDisplaySnapshot() ──► OverlayVie
 3. **玩家身份**：本地玩家判定逻辑脆弱（现代日志双方都有 `GameAccountId`），不要用 `PlayerID=1` 硬编码；复用 `GameLogState.localPlayerEntity()` / `isLocalPlayerAmbiguous`。
 4. **测试命令**：
    ```bash
-   swift run --disable-sandbox EmberstoneSelfTest
+   swift run --disable-sandbox StoneDeckSelfTest
    swift run --disable-sandbox stonedeck --demo-smoke 20
    swift run --disable-sandbox stonedeck --snapshot /tmp/stonedeck-shots
    ```
@@ -221,7 +221,7 @@ AppModel.handle(snapshot:) ──► applyDisplaySnapshot() ──► OverlayVie
 
 ### 3.3 客户端改动
 
-- 新文件 `Sources/Emberstone/CommunityUpload.swift`：`UploadPreferences`（opt-in）、`UploadQueue`（本地 JSONL 队列，放在 `AppPaths.supportDir/uploads.jsonl`）、`UploadService`（指数退避、失败保留、最多 N 次重试）。
+- 新文件 `Sources/stonedeck/CommunityUpload.swift`：`UploadPreferences`（opt-in）、`UploadQueue`（本地 JSONL 队列，放在 `AppPaths.supportDir/uploads.jsonl`）、`UploadService`（指数退避、失败保留、最多 N 次重试）。
 - `AppModel.recordMatch(_:)` 里，若 opt-in 开启，把这局按契约序列化入队；不要阻塞 UI。
 - 设置卡片加到 `DashboardView`（仿 `CardDatabaseCard` 样式）：开关、已上传数、清除队列按钮。
 - 静态 JSON 拉取：`CommunityStatsStore`，启动时取 `latest.json`，按 ETag 缓存到 `AppPaths.supportDir/community/`；失败时用上次缓存，绝不阻断记牌器。
@@ -322,7 +322,7 @@ Cron 每小时  ──读新对象──► 按 deck_hash×mode×rank×time_wind
 
 ## 6. 每个功能的统一验收清单
 
-- [ ] 新增 Core 字段有自测断言（`CoreChecks.swift`），`swift run --disable-sandbox EmberstoneSelfTest` 全绿
+- [ ] 新增 Core 字段有自测断言（`CoreChecks.swift`），`swift run --disable-sandbox StoneDeckSelfTest` 全绿
 - [ ] DemoScript 里加了对应数据，`--demo-smoke` 通过
 - [ ] `--snapshot` 生成的 PNG 人工检查：面板不越界、文字不重叠、暗/浅色可读
 - [ ] 真实 `Power.log` 跑一局，数字与游戏内一致

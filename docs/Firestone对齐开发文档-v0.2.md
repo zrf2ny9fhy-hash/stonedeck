@@ -2,11 +2,15 @@
 
 > 本版并入：《stonedeck「学习我的打法」开发文档（v0.4，经审阅修订）》全文，见篇末「附篇：打法学习 / D5–D6」。附篇保留原 §0–§14 编号，文内 § 引用均指附篇。
 > 适用基线：stonedeck **v2.0.38**（2026-12-18 自测 **73 组 / 4606 条断言通过**）
-> 代码范围：`Sources/EmberstoneCore`（解析与快照）+ `Sources/Emberstone`（App/UI）+ `Tests/EmberstoneSelfTest` + `scripts/` + `docs/`
-> 当前版本 v2.2.14。新工作按 [2.2 开发与验收计划](stonedeck-v2.2.md) 跟踪。
+> 代码范围：`Sources/StoneDeckCore`（解析与快照）+ `Sources/stonedeck`（App/UI）+ `Tests/StoneDeckSelfTest` + `scripts/` + `docs/`
+> 当前版本 v2.2.15。新工作按 [2.2 开发与验收计划](stonedeck-v2.2.md) 跟踪。
 > 定位：面向 Firestone 功能对齐的可执行开发文档；已实现项在 §0.0、§0.3、§1.2 和各节标题中标注，未标注的 P1 及之后项目默认尚未实现。
 
 ## 当前开发计划（v2.0.38 之后）
+
+### v2.2.15 · 记牌器移动与天梯状态
+
+双方标题栏增加独立拖动区域。段位按天梯、对局和来源确认，结算与开局快照分开。模块和测试命令更新，保留旧数据及签名身份。见 [2.2 计划第 8.18 节](stonedeck-v2.2.md)。
 
 ### v2.2.14 · 局内交互与识别
 
@@ -123,7 +127,7 @@
 | 竞技场 | 仅匹配标签同行、右侧或正下方的独立分数，拒绝斜线进度。分数与本轮战绩分别处理 | 对照真实选牌页和结算页，验证胜负、门票、奖励数字不影响评分 |
 | 酒馆战棋 | 与竞技场分别保存。模式互斥且两帧一致才接受，多个冲突数值不更新 | 采集单排、双排各自的大厅与结算样本，再按队列分开保存。当前仍共用一个战棋评分 |
 
-开局连续八次失败后每隔约 20 秒再尝试两次，手动修正仍锁定本局。可用环境变量 `STONEDECK_RANK_IMAGE` 指向本地铂金 2 样本运行 EmberstoneSelfTest，截图不入库。实图回归包含原图、窗口裁剪和半尺寸窗口，三者来自同一张截图。评分测试使用模拟 OCR 文本与位置，尚待实机验证。
+开局连续八次失败后每隔约 20 秒再尝试两次，手动修正仍锁定本局。可用环境变量 `STONEDECK_RANK_IMAGE` 指向本地铂金 2 样本运行 StoneDeckSelfTest，截图不入库。实图回归包含原图、窗口裁剪和半尺寸窗口，三者来自同一张截图。评分测试使用模拟 OCR 文本与位置，尚待实机验证。
 
 后续优先记录读数来源、模式、确认时间和对局标识。切换模式或结算后未读到新值时显示“上次确认”，不推算星数或评分。结算有总分与变化量时核对前后差值，只有变化量时等大厅复核。异常跳变保留为待确认，按模式分别统计漏读和误写。
 
@@ -157,7 +161,7 @@
 - [x] 工具页开关、菜单与全局 ⌘⇧D 标记。识别异常按类型限频 20 秒，截图默认关闭。详见 [使用说明](../README.md)。
 - [x] 按本地会话重放并比对解析摘要，报告首个差异批次。手工标记、截图与界面摘要仅供人工复核。导出全部留存会话为 ZIP，无联网提交。
 - [x] 默认 7 天、500 MB。按文件组最后更新时间清理，启动、跨日、切换日志采集、达到轮转大小时拆分会话。切分后缺少 CREATE_GAME 的 Power 批次跳过，Arena 和 Decks 如缺少前文可能出现差异。
-- [x] 测试 [DiagnosticsChecks.swift](../Tests/EmberstoneSelfTest/DiagnosticsChecks.swift) 包括故意注入差异、标记、导出、容量和到期清理。执行 `swift run EmberstoneSelfTest`，可设置 `STONEDECK_TRACE_FIXTURE` 指向含三份日志的本地目录。真实样本按各文件离线分批，不还原历史跨文件到达顺序。
+- [x] 测试 [DiagnosticsChecks.swift](../Tests/StoneDeckSelfTest/DiagnosticsChecks.swift) 包括故意注入差异、标记、导出、容量和到期清理。执行 `swift run StoneDeckSelfTest`，可设置 `STONEDECK_TRACE_FIXTURE` 指向含三份日志的本地目录。真实样本按各文件离线分批，不还原历史跨文件到达顺序。
 - 2026-12-18 调试构建自测 77 组、4646 条断言通过。本机已有样本复测 103 批无差异，跳过 2 批（含测试注入的残缺片段）。原始样本不进仓库。
 - [ ] 实战验证全局快捷键、截图授权、开局及重连，补充经人工标注的真实牌表。后续增加按标记筛选导出和脱敏预览。
 
@@ -169,7 +173,7 @@
 - **A3 部分完成**。旧记录缺少游戏 ID 时加入时间信息，减少同职业、同胜负、同回合数的连续对局被合并。仍需实测结算后浮窗复位及连续开局。
 - **B1 部分完成**。竞技场与战棋文字冲突时不写分数。两个相同模式、相同分数的有效读数间隔不得超过 4 秒。尚未做页面代次校验和真实截图误识别统计。
 - **界面**。参考图库 Arena App window 第 1 张。竞技场战绩按日期展开单轮，回放按 gameID 查找。最高胜场使用跨日期排序。用模拟数据渲染 dashboard_arena_expanded，检查有回放和无回放两种状态。
-- **验证**。Swift 调试构建成功，EmberstoneSelfTest 76 组、4639 条断言通过。新增用例见 [ArenaRegression.swift](../Tests/EmberstoneSelfTest/ArenaRegression.swift)。本轮使用合成样本，未指定 EMBER_REAL_LOG。未做真实游戏实测。
+- **验证**。Swift 调试构建成功，StoneDeckSelfTest 76 组、4639 条断言通过。新增用例见 [ArenaRegression.swift](../Tests/StoneDeckSelfTest/ArenaRegression.swift)。本轮使用合成样本，未指定 STONEDECK_REAL_LOG。未做真实游戏实测。
 - **下轮优先**。补充脱敏真实多路日志，覆盖断线重连、超过 5 秒的日志延迟、连续两轮重选、结算浮窗复位；再推进 B2/B3。以下复选框按完整验收标准保留。
 
 版本号用于规划。§0、§7 和附篇保留历史记录。构筑与竞技场优先，不做对决模式。
@@ -188,8 +192,8 @@
 
 ### A · v2.1 首批任务
 
-- [ ] **A1 建立离线回放。** 在 `Tests/EmberstoneSelfTest` 增加按时间和批次输入多路日志的用例。每例包含脱敏后的 Power.log、Decks.log、Arena.log 相关片段、事件顺序和人工核对的预期快照。重复运行应得到同一结果，失败时输出首个差异事件、卡牌 ID、预期数量和实际数量。原始截图、账号、玩家 ID 和本机路径不进入公开仓库。
-- [ ] **A2 验证最终牌表。** 检查 [AppModel 的缓存选择](../Sources/Emberstone/AppModel.swift#L669)与[编辑完成处理](../Sources/Emberstone/AppModel.swift#L843)。当前接收编辑结果后会清空重选列表，随后可能重新选中同 ID 的旧 30 张缓存。另查 [ArenaLog](../Sources/EmberstoneCore/ArenaLog.swift#L77) 提前清空重选列表时，最终编辑事件是否被跳过。
+- [ ] **A1 建立离线回放。** 在 `Tests/StoneDeckSelfTest` 增加按时间和批次输入多路日志的用例。每例包含脱敏后的 Power.log、Decks.log、Arena.log 相关片段、事件顺序和人工核对的预期快照。重复运行应得到同一结果，失败时输出首个差异事件、卡牌 ID、预期数量和实际数量。原始截图、账号、玩家 ID 和本机路径不进入公开仓库。
+- [ ] **A2 验证最终牌表。** 检查 [AppModel 的缓存选择](../Sources/stonedeck/AppModel.swift#L669)与[编辑完成处理](../Sources/stonedeck/AppModel.swift#L843)。当前接收编辑结果后会清空重选列表，随后可能重新选中同 ID 的旧 30 张缓存。另查 [ArenaLog](../Sources/StoneDeckCore/ArenaLog.swift#L77) 提前清空重选列表时，最终编辑事件是否被跳过。
 - [ ] **A3 覆盖对局边界。** 同一局重复读取只产生一条战绩，连续两局使用相同套牌仍保留两条。结算后清除对方信息、临时效果和旧浮窗，恢复当前套牌预览。
 
 **A2 回放示例**　起始牌表中甲有两张、乙为零张。重选加入一张乙和另外四张牌，再弃掉一张甲及另外四张新牌。其余牌保持不变。
@@ -205,7 +209,7 @@
 
 ### B · v2.2 模式和分数
 
-- [ ] **B1 先判页面再读数。** [DeckSelectionWatcher](../Sources/Emberstone/DeckSelectionWatcher.swift#L146) 在两种模式同时命中时优先写战棋。改为模式唯一、页面有效才读取对应区域。回放竞技场 996 → 战棋 1028 → 竞技场，两个值始终独立。
+- [ ] **B1 先判页面再读数。** [DeckSelectionWatcher](../Sources/stonedeck/DeckSelectionWatcher.swift#L146) 在两种模式同时命中时优先写战棋。改为模式唯一、页面有效才读取对应区域。回放竞技场 996 → 战棋 1028 → 竞技场，两个值始终独立。
 - [ ] **B2 防止迟到和误判。** 每次切页更新页面标识，丢弃旧标识的异步结果。分别保存标准与狂野段位、星数。用铂金 7 夹杂单帧铂金 9、对局中误判青铜及切换模式的样本验证，低置信结果不得覆盖可信值。
 - [ ] **B3 验证识别策略。** 比较连续帧、页面锚点和历史值，记录接受与拒绝原因。用独立标注样本按模式报告正确、误写、未识别次数及更新耗时。纳入用户纠正的误识别样本，依据结果再决定是否训练模型。
 
@@ -217,7 +221,7 @@
 ### 每次交付需要的证据
 
 1. 先用基线运行新增样本，记录复现结果。无法复现的风险保留为待验证项。
-2. 执行 `swift build` 和 `swift run EmberstoneSelfTest`，记录实际组数、断言数与失败列表。现有自测只依赖 EmberstoneCore，涉及 AppModel、窗口和 OCR 的改动还需应用层验证。
+2. 执行 `swift build` 和 `swift run StoneDeckSelfTest`，记录实际组数、断言数与失败列表。现有自测只依赖 StoneDeckCore，涉及 AppModel、窗口和 OCR 的改动还需应用层验证。
 3. 用同一套样本核对修复前后差异，再实测受影响模式。记录构建提交、窗口尺寸、预期、实测、未测项与遗留问题。仅在有证据时勾选任务。
 
 ## 历史版本记录
@@ -298,7 +302,7 @@
 | M4.21.26 | v2.0.22 · 2026-12-18 | **Firestone 导航/交互第一轮**：`DashboardView` 改为顶栏一级导航（构筑/竞技场/酒馆战棋/对局记录/工具）+ 模式内二级 tab；Constructed 6 tab，Arena 5 tab。新增 `DashboardFirestonePages.swift`（tab 条、MetaDecksPage、MetaArchetypesPage、ArenaStatsOverviewCard、占位卡）和 `DashboardFirestoneRanking.swift`（RankingHistoryCard 简版 Canvas 折线；ArenaHighWinsCard wins≥10）。`OpponentArchetypeStore.shared` 的真实标准/狂野原型接入环境卡组/原型；点卡组开现有 DeckDetailView。新增 `DashboardView` 可指定初始 tab 的 init，SnapshotRenderer 渲染每个 tab 的预览。保留 Duels 排除。UI/UX 全清单并入 `docs/Firestone对齐开发文档-v0.2.md` 附篇（UX.0–UX.2）。自测 73/4599 过 | 用户：做全 UI/UX，参照 firestone_ui_gallery 一点点做全，指出未完成项；写 UI/UX 开发文件并入旧文档；不做对决 |
 | M4.21.25 | v2.0.22 · 2026-12-18 | **Firestone 紫金主题**：`Theme.Palette` 全面换到图库 CSS 的配色基准（bgTop #1E1024/bgBottom #0C0710、card #241629、stroke #3A2440/#55305A、accent #D9A441、text #EFE3EF/#A892AB/#7D6A82、gold #E8B552）；DashboardView 与 DeckDetailView 的蓝灰色硬编码改为同明度紫色（HSL hue→295°），`0x2F5BC9`→`0x6B2B78` 光晕、`0x62B8FF`→`0xD4B5F0` 蓝系点缀；`Palette` 全局引用同步，覆盖层 TrackerTheme 的深蓝面板不改。按钮/选中态/文字层级、职业色与绿红语义色保留。更新 docs/screenshots/rank_brackets/arena_runs/dashboard 预览（v2.0.22）。不涉及对决模式 | 用户：参考 firestone_ui_gallery 网页对齐 Firestone UI（优先构筑/竞技场，不做对决） |
 | M4.21.24 | v2.0.22 · 2026-12-18 | **UI 精简 step1（参照 firestone_ui_gallery）**：仅删除/隐藏非功能说明文字，不改任何识别/统计/筛选/按钮逻辑。处理范围：DashboardHeader 副标题；RankBracketCard 长 intro/outro/「标准/狂野胜率分开统计」/「由低到高」/未识别时的长引导；ArenaRunsCard 长说明；BattlegroundsScoreCard 长说明；PlaystyleProfileCard 副题；CollectionDecksCard、LearnedDecksCard、CardDatabaseCard 说明段；OverlayControlCard 六个开关的二级描述、按钮旁说明及底部 info 两段（保留权限/状态提示）。离屏 `--snapshot` 验证 rank_brackets 高度 1174→962、arena_runs 去掉顶部说明，功能自测 73/4599 全过。用户明确：不做对决模式 | 用户反馈：隐藏客户端不必要说明文字，UI 逐渐对齐 Firestone，优先构筑/竞技场；不考虑对决模式 |
-| M4.21.23 | v2.0.22 · 2026-12-18 | **识别置信度门 + 失败样本**：新增 `RankObservationGate`（requiredHits=2, minimumConfidence=.55, timeout=6s）；`AppModel.submitScreenRankObservation(ladder:position:stars:source:confidence:)` 统一接入选牌页 `DeckSelectionWatcher`、对局内 `RankMedalWatcher`（digit/league 置信度）、对局结束 `PostGameRankOCR`（0.80）三条线；同一「ladder|position|stars」键连续两帧才写入，低置信/键变/超时重置；已有值相同直接短路，避免单帧覆盖。新增 `OCRDiagnostics`：ladder_rank/ladder_ingame/arena_rating/battlegrounds_rating 失败时本机写 PNG+JSON 到 `~/Library/Application Support/Emberstone/ocr_diagnostics`，每种保留 8 份、20s 限一次，不上传，供自动回放/扩充样本。新增 gate 单测（73组/4599断言） | 用户确认希望自动做「扩充失败样本、增加置信度确认和多来源校验」 |
+| M4.21.23 | v2.0.22 · 2026-12-18 | **识别置信度门 + 失败样本**：新增 `RankObservationGate`（requiredHits=2, minimumConfidence=.55, timeout=6s）；`AppModel.submitScreenRankObservation(ladder:position:stars:source:confidence:)` 统一接入选牌页 `DeckSelectionWatcher`、对局内 `RankMedalWatcher`（digit/league 置信度）、对局结束 `PostGameRankOCR`（0.80）三条线；同一「ladder|position|stars」键连续两帧才写入，低置信/键变/超时重置；已有值相同直接短路，避免单帧覆盖。新增 `OCRDiagnostics`：ladder_rank/ladder_ingame/arena_rating/battlegrounds_rating 失败时本机写 PNG+JSON 到 `~/Library/Application Support/stonedeck/ocr_diagnostics`，每种保留 8 份、20s 限一次，不上传，供自动回放/扩充样本。新增 gate 单测（73组/4599断言） | 用户确认希望自动做「扩充失败样本、增加置信度确认和多来源校验」 |
 | M4.21.22 | v2.0.22 · 2026-12-17 | **修复切到竞技场把标准段位改成青铜1**：对局结束后的 `RankMedalWatcher.pollPostGame` 按上一局 `snap.gameTypeRaw/mode`（standard）在 25 秒内持续扫屏幕中央；用户切到竞技场页后，`PostGameRankOCR` 的数字 fallback 在 `after_v2014.png` 上确实返回 `DIGIT 1 STARS 3 LEAGUE bronze`（来自「胜场1」+金色装饰），于是 `selectRankPosition(bronze1,ladder:.standard)` 覆盖了铂金4。修复：数字 fallback 之前要求中心 OCR 文本含「段位/排名/星数/升星/降星/晋级/晋升」上下文；竞技场页无这些文本 → 返回 nil。`parsePosition` 的「青铜/铂金+数字」文字识别路径若有真实段位变化仍可用。另把 `lobbyLines` 并入 `lobbyArenaMode`（v2.0.17）仍保留，避免普通选牌页扫描在竞技场页触发 | 用户反馈：切到竞技场之后天梯模式分数变成青铜（截图：标准·青铜1·3★） |
 | M4.21.21 | v2.0.22 · 2026-12-17 | **修复酒馆战棋→竞技场误分流**：实测 BG 页面 23:07 截图：`top` 裁剪 (x.25-.75,y.02-.16) 只识别到窗口标题「Hearthstone」，没有「酒馆战棋」；`lobby_old` 中央 .58H 里读到「酒馆战棋」，但没有「等级 1028」（x≈.74-.79 被 .75 裁掉）；`lobby_wide` (x.25-.85) 同时读到「酒馆战棋」「等级」「1028」。因此 `DeckSelectionWatcher` 将 `lobbyLines` 归一化文本加入 `lobbyArenaMode/lobbyBattlegroundsMode` 判定，`lobbyRect.width = 0.60W`（右到 .85W）。同一「你的等级」：lobbyBattlegroundsMode→battlegroundsRating，lobbyArenaMode→arenaRating；恢复 `AppModel` 加载 arenaRating 及竞技场页面写入（v2.0.16 曾误删导致竞技场实时分数不见了）。BG 卡片/竞技场卡片分别独立显示 | 用户反馈：竞技场实时分数不见了；随后：酒馆战棋分数又识别成了竞技场分数 |
 | M4.21.20 | v2.0.22 · 2026-12-17 | **客户端段位标题补实时星数**：`RankBracketCard.rankHeaderText` 在 `activeRankLadder.title · pos.title` 后，当 `currentRankStars` 存在且非传说时追加 ` · N★`（如 `标准 · 铂金 4 · 1★`），与记牌器徽章旁同源；传说不显示。`rankStarsByLadderV1` 已由 v2.0.15 的启动加载保护持久化 | 用户反馈：这个位置要记录星数（截图：记录胜率标题 `标准 · 铂金 4`） |
@@ -436,7 +440,7 @@ v0.1 的分层和 A/B/C 拆分基本正确，A1–A12 的 80% 设计可以继续
 | 13 | 后端只给了选型和骨架 | 没有校验/防滥用/限流/重放、raw 数据保留期限、删除入口、schema 版本、样本偏差、实验/回滚 | §4.4 后端规格；§4.12 数据质量与合规 |
 | 14 | 工程验收不足 | 没有历史迁移、资源校验、真实日志回归语料、性能预算、隐私测试、发布前版本一致性检查 | §8–§10 质量与发布门禁 |
 | 15 | 法律/数据授权没有提 | archetype 快照来源、HearthstoneJSON、Firestone 商标/代码/数据不可直接复制 | §8 数据与合规；风险 R1 |
-| 16 | 当前测试命令/基线已变化 | v1.9.0 为 55 组 / 4136 条断言；`swift run --disable-sandbox EmberstoneSelfTest` 仍可用 | §1.3 更新命令和基线 |
+| 16 | 当前测试命令/基线已变化 | v1.9.0 为 55 组 / 4136 条断言；`swift run --disable-sandbox StoneDeckSelfTest` 仍可用 | §1.3 更新命令和基线 |
 
 ### 0.3 Firestone 功能覆盖矩阵
 
@@ -556,9 +560,9 @@ AppModel ──► OverlayViews / OverlayTabs / EffectsPanel / Dashboard
 
 ```bash
 swift build --disable-sandbox
-script -q /dev/null .build/debug/EmberstoneSelfTest
+script -q /dev/null .build/debug/StoneDeckSelfTest
 # 或
-swift run --disable-sandbox EmberstoneSelfTest
+swift run --disable-sandbox StoneDeckSelfTest
 swift run --disable-sandbox stonedeck --demo-smoke 20
 swift run --disable-sandbox stonedeck --snapshot /tmp/stonedeck-shots
 ```
@@ -610,7 +614,7 @@ swift run --disable-sandbox stonedeck --snapshot /tmp/stonedeck-shots
 
 ### F2 MatchContext、历史 schema 与数据迁移
 
-**现状（v1.6.0 已落地）**：`MatchRecord` 已移到 `Sources/EmberstoneCore/MatchHistory.swift`，并增加可选 `startedAt`、`endedAt`、`localIsFirst`、`gameBuild`、`gameTypeRaw`、`formatRaw`。`MatchHistoryCodec` 写入 `{ schemaVersion: 2, matches: [...] }`，读取兼容旧的裸数组；首次从旧数组升级时 `AppModel` 保留 `history.json.bak`。记录层使用 F1 的开局/结束时间而不是写入时的 `Date()`，`localIsFirst` 只有在能够确定一方先手时才记录，否则为 nil。历史行现在展示先手/后手、开局、结束时间。`rank` 当前日志没有字段，v2.0.2 起由屏幕识别段位徽章写入可选 `rankPositionRaw`（映射到 `rankBracketRaw`），读不到时保留 6 段分组（见 F5）；v1.7.0 解析并保存 F3 选择记录，v1.8.0 落盘 `choices/<gameID>.json`；`replays` 仍待 C21。
+**现状（v1.6.0 已落地）**：`MatchRecord` 已移到 `Sources/StoneDeckCore/MatchHistory.swift`，并增加可选 `startedAt`、`endedAt`、`localIsFirst`、`gameBuild`、`gameTypeRaw`、`formatRaw`。`MatchHistoryCodec` 写入 `{ schemaVersion: 2, matches: [...] }`，读取兼容旧的裸数组；首次从旧数组升级时 `AppModel` 保留 `history.json.bak`。记录层使用 F1 的开局/结束时间而不是写入时的 `Date()`，`localIsFirst` 只有在能够确定一方先手时才记录，否则为 nil。历史行现在展示先手/后手、开局、结束时间。`rank` 当前日志没有字段，v2.0.2 起由屏幕识别段位徽章写入可选 `rankPositionRaw`（映射到 `rankBracketRaw`），读不到时保留 6 段分组（见 F5）；v1.7.0 解析并保存 F3 选择记录，v1.8.0 落盘 `choices/<gameID>.json`；`replays` 仍待 C21。
 
 **建议数据模型**（先 Core 后 App）：
 
@@ -797,7 +801,7 @@ public struct ChoiceRecord: Codable, Hashable, Sendable {
 
 - **问题**：竞技场被当成“显示全部相关牌”，`泰坦锻造陷阱` 会列出旧系列的狂野猎人奥秘；同时“发现一个奥秘”没有按来源职业收窄，混入了法师奥秘。
 - **当前修复**：
-  - 新增 `ArenaRotation`（`Sources/EmberstoneCore/StandardRotation.swift`）：37.0 赛季（2026-10-13 起）系列池为 `BE`、`TIME_TRAVEL`、`TITANS`、`WILD_WEST`、`ISLAND_VACATION`、`CORE`、`EVENT`；`CORE_HIDDEN` 是核心系列储备，不属于当前 Core Set。支持 `~/Library/Application Support/Emberstone/cards/arena_sets.json` 覆盖。
+  - 新增 `ArenaRotation`（`Sources/StoneDeckCore/StandardRotation.swift`）：37.0 赛季（2026-10-13 起）系列池为 `BE`、`TIME_TRAVEL`、`TITANS`、`WILD_WEST`、`ISLAND_VACATION`、`CORE`、`EVENT`；`CORE_HIDDEN` 是核心系列储备，不属于当前 Core Set。支持 `~/Library/Application Support/stonedeck/cards/arena_sets.json` 覆盖。
   - `CardDB.relatedPool(of:standardOnly:arenaOnly:)`、`CardDB.secretCards(for:standardOnly:arenaOnly:)` 和 `SecretHelper.candidates(arenaOnly:)` 使用同一竞技场环境；`GameSnapshotBuilder` 按 `PlayMode.arena` 传入。
   - 卡牌文本“发现一张奥秘”未写职业且未写“任意职业/另一职业”时，按来源职业收窄；因此猎人的泰坦锻造陷阱只出猎人奥秘。`CardEffectSemantics` 新增 `anyClass` 以保留“任意职业”文本的宽池语义。
   - 详情浮窗在竞技场显示“相关牌按竞技场当前环境筛选”，并显示隐藏的系列外数量。
@@ -807,7 +811,7 @@ public struct ChoiceRecord: Codable, Hashable, Sendable {
 
 ### 3.3.2 标准 / 狂野 / 竞技场三套环境数据（v1.4 / v1.4.1 / v1.5 / v1.5.1）
 
-- **数据模型**：新增 `Sources/EmberstoneCore/FormatPools.swift` 的 `CardFormat`、`FormatPool`、`FormatPools`、`FormatPoolStore`。每份记录包含 `format`、`season`、`updatedAt`、`sets`；三个环境不再共用 `standardOnly` 一个布尔值。
+- **数据模型**：新增 `Sources/StoneDeckCore/FormatPools.swift` 的 `CardFormat`、`FormatPool`、`FormatPools`、`FormatPoolStore`。每份记录包含 `format`、`season`、`updatedAt`、`sets`；三个环境不再共用 `standardOnly` 一个布尔值。
 - **进入 CardDB**：`CardDB.Storage` 与 `CardDB.Info` 保存 `formatPools` / `standardSets` / `wildSets` / `arenaSets`。`CardDB.relatedPool(of:standardOnly:arenaOnly:wildOnly:)`、`secretCards`、`derivedCards(of:standardOnly:arenaOnly:wildOnly:)`、`generatorCards(...)`、`hiddenDerivedCount`、`hiddenGeneratorCount` 与 `SecretHelper.candidates` 使用当前存储中的对应池；`PlayMode.wild` 现在按狂野池筛选，标准/竞技场仍按各自池。
 - **随包资源**：`Resources/format_standard.json`、`format_wild.json`、`format_arena.json` 分别记录；用户覆盖文件为 `cards/standard_sets.json`、`wild_sets.json`、`arena_sets.json`。优先级：用户覆盖 > 随包资源 > 代码内置回退。
 - **默认内容**：标准 = 当前 2026 标准年系列；竞技场 = 37.0 赛季（2026-10-13 起）7 系列；狂野 = 当前卡牌库中的可构筑系列（不含 `CORE_HIDDEN` 核心储备和 `HERO_SKINS` 英雄皮肤，共 47 个系列）。狂野列表是客户端可用卡池，不代表官方每个补丁的禁卡表。
@@ -843,7 +847,7 @@ public struct ChoiceRecord: Codable, Hashable, Sendable {
 
 ### 3.5 A13 对手牌表手动导入（✅ v1.13.0 已实现）
 
-- **现状（v1.13.0）**：Core 新增 `OpponentDeckPlan.swift`（`OpponentDeckPlan` / `OpponentPlanProgress` / `OpponentDeckPlanResolver` / `OpponentDeckPlanStore`），`GameSnapshot` 新增可选字段 `opponentDeckPlan` 与 `opponentPlanProgress`（默认 nil，不影响旧构造点）；`AppModel` 新增 `opponentPlans` / `activeOpponentPlanID` 与 `importOpponentPlan` / `useOpponentPlan` / `clearActiveOpponentPlan` / `deleteOpponentPlan`，持久化到 `~/Library/Application Support/Emberstone/opponent_plans.json`（信封带 schemaVersion，最多保留 8 份，同名同牌更新原条目）；控制台新增「对手牌表」卡片（粘贴代码/文本、可选名称、导入反馈、生效状态、最近牌表列表）；对手面板标题旁蓝色「已导入牌表」徽章（原型「疑似」徽章降级淡化），「牌库中」按牌表剩余显示、每行「牌表」标记。扣除范围：对手已打出（含奥秘）、已揭示在手的牌、从对手牌库被爆/被撕的牌；牌表带职业时只在对手职业一致且已知时套用，否则不套用；未知手牌/未知牌库保持未知。测试 `opponentDeckPlanImport`（解析/扣除/职业门槛/清除/持久化往返/去重/上限裁剪）。**未做**：A15 自动导入、按对手名字区分多份牌表、跨设备同步（不做）、导出/分享。
+- **现状（v1.13.0）**：Core 新增 `OpponentDeckPlan.swift`（`OpponentDeckPlan` / `OpponentPlanProgress` / `OpponentDeckPlanResolver` / `OpponentDeckPlanStore`），`GameSnapshot` 新增可选字段 `opponentDeckPlan` 与 `opponentPlanProgress`（默认 nil，不影响旧构造点）；`AppModel` 新增 `opponentPlans` / `activeOpponentPlanID` 与 `importOpponentPlan` / `useOpponentPlan` / `clearActiveOpponentPlan` / `deleteOpponentPlan`，持久化到 `~/Library/Application Support/stonedeck/opponent_plans.json`（信封带 schemaVersion，最多保留 8 份，同名同牌更新原条目）；控制台新增「对手牌表」卡片（粘贴代码/文本、可选名称、导入反馈、生效状态、最近牌表列表）；对手面板标题旁蓝色「已导入牌表」徽章（原型「疑似」徽章降级淡化），「牌库中」按牌表剩余显示、每行「牌表」标记。扣除范围：对手已打出（含奥秘）、已揭示在手的牌、从对手牌库被爆/被撕的牌；牌表带职业时只在对手职业一致且已知时套用，否则不套用；未知手牌/未知牌库保持未知。测试 `opponentDeckPlanImport`（解析/扣除/职业门槛/清除/持久化往返/去重/上限裁剪）。**未做**：A15 自动导入、按对手名字区分多份牌表、跨设备同步（不做）、导出/分享。
 - **目标**：对手已知/疑似牌表可由用户手动导入，显示其牌库组成；不改变“从日志确认”的语义。
 - **数据模型**：
   - `OpponentDeckPlan { deckKey/archetypeID?, name, cards: [String:Int], source: .manual/.archetype/.log, importedAt }`
@@ -1258,10 +1262,10 @@ Firestone 的战棋能力远不止“解析英雄/对手”，应拆开；**战�
 - 测试入口：
   ```bash
   swift build --disable-sandbox
-  script -q /dev/null .build/debug/EmberstoneSelfTest
-  # 或 swift run --disable-sandbox EmberstoneSelfTest
+  script -q /dev/null .build/debug/StoneDeckSelfTest
+  # 或 swift run --disable-sandbox StoneDeckSelfTest
   ```
-- 真实日志：`EMBER_REAL_LOG=/path/to/Power.log` 运行 `CoreChecks.realLogSmoke`；真实日志含 BattleTag，不可提交到仓库。
+- 真实日志：`STONEDECK_REAL_LOG=/path/to/Power.log` 运行 `CoreChecks.realLogSmoke`；真实日志含 BattleTag，不可提交到仓库。
 
 ### 9.2 新增测试层
 
@@ -1328,7 +1332,7 @@ Firestone 的战棋能力远不止“解析英雄/对手”，应拆开；**战�
 
 ## 12. 验收清单（每个功能）
 
-- [ ] Core 字段有 `CoreChecks` 断言，`swift run --disable-sandbox EmberstoneSelfTest` 全绿；组数/断言计数更新
+- [ ] Core 字段有 `CoreChecks` 断言，`swift run --disable-sandbox StoneDeckSelfTest` 全绿；组数/断言计数更新
 - [ ] `DemoScript`/`SnapshotRenderer` 含对应样例（或明确不适用）
 - [ ] 真实 Power.log 手测，数字与游戏内一致；缺失字段显示 `—`
 - [ ] 旧日志/旧版本历史/旧资源兼容；有迁移测试
@@ -1347,7 +1351,7 @@ Firestone 的战棋能力远不止“解析英雄/对手”，应拆开；**战�
 
 | 新工作 | 预计文件 |
 | --- | --- |
-| F1 时间 | `EmberstoneCore/PowerLog.swift`、`LogMonitor.swift`、`GameSnapshot.swift`、`AppModel.swift`、`OverlayViews.swift` |
+| F1 时间 | `StoneDeckCore/PowerLog.swift`、`LogMonitor.swift`、`GameSnapshot.swift`、`AppModel.swift`、`OverlayViews.swift` |
 | F2 历史 | `AppModel.swift`（load/save/record）、`DeckStats.swift`、`GameSnapshot.swift`、新 `MatchContext.swift` |
 | F3 Choice | `PowerLog.swift`、新 `ChoiceRecord.swift`、`GameSnapshot.swift`、新 `ChoiceStore.swift` |
 | F4 资源更新 | `LogSupport.swift`/`ResourceLocator.swift`、新 `ResourceUpdater.swift`、`CardDB.swift`、`DashboardView.swift` |
@@ -1379,7 +1383,7 @@ Firestone 的战棋能力远不止“解析英雄/对手”，应拆开；**战�
 
 > 版本：v0.4 · 2026-12-17（v0.1 基础方案；v0.2 新增 **§7 自训候选打分 MLP**；v0.3 新增 §14 训练与部署演进；v0.4 审阅修订：标识符隐私、决策前采样、候选/多标签、分组评估、模型定位与服务器化门禁）
 > 原写基线：stonedeck **v1.10.0**；并入时主文档基线：**v1.12.0**（2026-12-17，62 组 / 4209 条断言通过）
-> 代码范围：`Sources/EmberstoneCore`（解析/统计/建模）+ `Sources/Emberstone`（App/UI）+ `Tests/EmberstoneSelfTest` + `docs/` + `scripts/`（本机训练脚本）
+> 代码范围：`Sources/StoneDeckCore`（解析/统计/建模）+ `Sources/stonedeck`（App/UI）+ `Tests/StoneDeckSelfTest` + `docs/` + `scripts/`（本机训练脚本）
 > 定位：回答「让软件学习我的打法，要不要调用模型、怎么做」，并给出可执行的分层实现方案。
 > 关系：本文是 v0.2 文档 **D1（个人战绩分析）的延伸**，新增编号 **D5（打法学习）** 与 **D6（教练/复盘）**；L0 数据层依赖 v0.2 的 **F1（逐事件时间戳）** 与 **F3（ChoiceRecord）**。
 > 状态约定：✅ 已实现 · ◐ 部分实现 · ❌ 未实现 · ⏳ 规划中（依赖前置 spike/决策）
@@ -1411,7 +1415,7 @@ Firestone 的战棋能力远不止“解析英雄/对手”，应拆开；**战�
 3. **L3 候选集与输出头**：固定 `K=12` 且「候选 > K 就丢」不适用于出牌/攻击；候选集需要按 context 定义并保留 mask。换牌是多标签（留/换若干张），必须用 per-card sigmoid head，不能用单标签 masked softmax；发现/抉择才用单标签候选 softmax。合法候选动作集无法可靠还原时，**停 L2，不做出牌模型**。
 4. **评估**：v0.3 训练骨架写「按 gameID 分组」但代码实际按行随机切分，会把同局泄漏到验证集；v0.4 改为按 `exportGameID` 分组 + 前向时间 holdout。用小样本必须报告按局 bootstrap 置信区间，不能只报单点；原门槛「+8 个百分点且相对 +20%」在 44%→52% 时互相矛盾（52/44≈+18%），改为以绝对百分点为主门槛。
 5. **模型定位**：MLP 只是候选之一，不是默认起点。先做「每卡保留率 / 逻辑回归 / GBDT」等简单基线，MLP 显著且稳定超过最强基线才上线；不达标就停在 L2。概率只是你过去选择的平滑估计，不能写成「推荐/最优/应该」。
-6. **工程与安全**：模型目录应为实际使用的 `~/Library/Application Support/Emberstone/models/`（不是 `stonedeck`）；`sha256` 只保完整性，不保来源，模型 manifest 需要签名校验；k-匿名是服务端发布统计的门槛，不是逐条上传样本的匿名保证；**S3 服务器化当前未启动**，前置是 L0 验证、S2 本机闭环与真实用户需求。
+6. **工程与安全**：模型目录应为实际使用的 `~/Library/Application Support/stonedeck/models/`（不是 `stonedeck`）；`sha256` 只保完整性，不保来源，模型 manifest 需要签名校验；k-匿名是服务端发布统计的门槛，不是逐条上传样本的匿名保证；**S3 服务器化当前未启动**，前置是 L0 验证、S2 本机闭环与真实用户需求。
 
 **v0.4 后真正下一步**：先做 P-A（L0 spike + `ActionEvent` + 决策前快照）；L3 最早只考虑换牌，且先过基线/样本/评估门禁。**不要先写 MLP，更不要先搭服务器。**
 
@@ -1964,7 +1968,7 @@ mlmodel.save("PlaystyleScorer.mlmodel")
 
 ### 7.13 App 内接入（Swift / Core ML）
 
-新增 `Sources/EmberstoneCore/PlaystyleModel.swift`（或 App 侧薄封装）：
+新增 `Sources/StoneDeckCore/PlaystyleModel.swift`（或 App 侧薄封装）：
 
 ```swift
 public struct PlaystylePrediction: Sendable {
@@ -1989,7 +1993,7 @@ public final class PlaystyleModel {
 - **置信度门槛**：按 context 在验证集上校准阈值并写入 manifest，不能用一个全局 `0.35` 拍脑袋；低于该 context 阈值或 top1−top2 的 margin 太小 → 不显示。分片样本量低于阈值不显示；宁可空态也不给弱结论。
 - 性能：推理 < 5 ms，放 `Task.detached`，不阻塞主线程；不预加载大模型，按需加载。
 - UI 文案：**只说「你通常会留/选这张（78%）」**；**禁止**出现「最优 / 推荐 / 应该」等措辞；必须同时显示样本量。
-- 模型文件位置：`~/Library/Application Support/Emberstone/models/playstyle-<featureVersion>-<yyyyMMdd>.mlmodelc`，**不进 git、不随包分发**（默认本机训练）。路径按实际 `AppPaths.supportDir`（`Emberstone`）而不是产品名 `stonedeck`。
+- 模型文件位置：`~/Library/Application Support/stonedeck/models/playstyle-<featureVersion>-<yyyyMMdd>.mlmodelc`，**不进 git、不随包分发**（默认本机训练）。路径按实际 `AppPaths.supportDir`（`stonedeck`）而不是产品名 `stonedeck`。
 - `PlaystyleModel` 必须校验 manifest 的签名（Ed25519/公钥固定）及 sha256、featureVersion、schemaVersion、D、context 容量 K；任一不符返回 nil 并回退 L2。**sha256 只保证完整性，不保证来源。**
 
 ### 7.14 重训与生命周期
@@ -2131,12 +2135,12 @@ Power.log ──► PowerLogParser ──► GameLogState（+ ActionEvent 追加
 
 | 新工作 | 预计文件 |
 | --- | --- |
-| L0 动作流 | `EmberstoneCore/PowerLog.swift`（BlockType/Target/攻击/英雄技能/回合结束）、新 `ActionEvent.swift`、新 `ActionStreamStore.swift`、`GameSnapshot.swift`、`AppModel.swift`（落盘/清理） |
-| L1 画像二期 | `EmberstoneCore/PlaystyleProfile.swift`（或新 `PlaystyleMetrics.swift`）、`DashboardView.swift` |
-| L2 习惯检索 | 新 `EmberstoneCore/HabitRetriever.swift`、新 `EmberstoneCore/DecisionSample.swift`、`OverlayViews.swift`（换牌提示）、`DashboardView.swift` |
-| L3 本机模型 | 新 `EmberstoneCore/PlaystyleFeatures.swift`（特征，**训练与推理共用**）、新 `EmberstoneCore/DecisionSample.swift`、新 `EmberstoneCore/PlaystyleModel.swift`（Core ML 封装 + 降级链）、`Entry.swift`（`--export-decisions`）、本机脚本 `scripts/train_playstyle.py` / `scripts/eval_playstyle.py` / `scripts/export_coreml.py`（**不进 git 产物**）、模型目录 `~/Library/Application Support/Emberstone/models/` |
-| L4 教练 | 新 `Emberstone/CoachService.swift`（或 Core）、`DashboardView.swift`、设置项与隐私说明 |
-| 测试 | `Tests/EmberstoneSelfTest/CoreChecks.swift` + `main.swift` 注册；`DemoScript`/`SnapshotRenderer` 样例 |
+| L0 动作流 | `StoneDeckCore/PowerLog.swift`（BlockType/Target/攻击/英雄技能/回合结束）、新 `ActionEvent.swift`、新 `ActionStreamStore.swift`、`GameSnapshot.swift`、`AppModel.swift`（落盘/清理） |
+| L1 画像二期 | `StoneDeckCore/PlaystyleProfile.swift`（或新 `PlaystyleMetrics.swift`）、`DashboardView.swift` |
+| L2 习惯检索 | 新 `StoneDeckCore/HabitRetriever.swift`、新 `StoneDeckCore/DecisionSample.swift`、`OverlayViews.swift`（换牌提示）、`DashboardView.swift` |
+| L3 本机模型 | 新 `StoneDeckCore/PlaystyleFeatures.swift`（特征，**训练与推理共用**）、新 `StoneDeckCore/DecisionSample.swift`、新 `StoneDeckCore/PlaystyleModel.swift`（Core ML 封装 + 降级链）、`Entry.swift`（`--export-decisions`）、本机脚本 `scripts/train_playstyle.py` / `scripts/eval_playstyle.py` / `scripts/export_coreml.py`（**不进 git 产物**）、模型目录 `~/Library/Application Support/stonedeck/models/` |
+| L4 教练 | 新 `stonedeck/CoachService.swift`（或 Core）、`DashboardView.swift`、设置项与隐私说明 |
+| 测试 | `Tests/StoneDeckSelfTest/CoreChecks.swift` + `main.swift` 注册；`DemoScript`/`SnapshotRenderer` 样例 |
 
 **约束**（沿用 v0.2 §1.3）：Core 不依赖 AppKit/SwiftUI；UI 只读快照；不硬编码 `PlayerID=1`；无数据就不显示；本地优先，联网必须 opt-in。
 
@@ -2162,7 +2166,7 @@ Power.log ──► PowerLogParser ──► GameLogState（+ ActionEvent 追加
 
 ## 12. 测试与验收清单
 
-- [ ] `swift run --disable-sandbox EmberstoneSelfTest` 全绿，组数/断言数更新并写入 README
+- [ ] `swift run --disable-sandbox StoneDeckSelfTest` 全绿，组数/断言数更新并写入 README
 - [ ] 动作流：解析单测（PLAY/ATTACK/POWER/回合结束/无目标）+ 真实日志语料回归（脱敏，不提交 PII）
 - [ ] 幂等：同一局重放两次，`actions/<hash(gameID)>.jsonl` 内容一致，不重复写入
 - [ ] 隐藏信息：断言特征中不含对手未知手牌/未知牌库的 cardID
@@ -2250,7 +2254,7 @@ Power.log ──► PowerLogParser ──► GameLogState（+ ActionEvent 追加
 导出决策样本 → 训练 → 评估（含四类基线）→ 门禁判定 → 导出 Core ML → 数值一致性校验 → 写注册表
 ```
 
-**模型注册表** `~/Library/Application Support/Emberstone/models/registry.json`
+**模型注册表** `~/Library/Application Support/stonedeck/models/registry.json`
 
 ```json
 {
@@ -2653,7 +2657,7 @@ Power.log ──► PowerLogParser ──► GameLogState（+ ActionEvent 追加
 
 ## UX.2 每轮验收与回归
 
-- 新增/改 tab：`swift build --disable-sandbox`；`swift build --product EmberstoneSelfTest --disable-sandbox`；`script -q /dev/null .build/debug/EmberstoneSelfTest` 全部通过并记录实际数量（v2.0.38 基线为 73 组 / 4606 条断言）。
+- 新增/改 tab：`swift build --disable-sandbox`；`swift build --product StoneDeckSelfTest --disable-sandbox`；`script -q /dev/null .build/debug/StoneDeckSelfTest` 全部通过并记录实际数量（v2.0.38 基线为 73 组 / 4606 条断言）。
 - `--snapshot <dir>` 必须生成所有 `dashboard_constructed_*` / `dashboard_arena_*` / `dashboard_battlegrounds|history|tools` 预览；检查无裁切、无重叠、空态文案短。
 - 每次发布写：版本、实现条目、尚未做好（对应上面 checkbox）、测试数、zip SHA-256。
 - 任何数据驱动 UI 必须能回答“数据从哪里来”；没有数据则 `[!]` 空态，不展示编造数字。

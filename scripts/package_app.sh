@@ -8,7 +8,7 @@ cd "$ROOT"
 
 PRODUCT_NAME="stonedeck"
 APP_NAME="stonedeck"
-VERSION="2.2.14"
+VERSION="2.2.15"
 mkdir -p dist
 BUILD_FLAGS=(--disable-sandbox)
 
@@ -36,12 +36,9 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/$PRODUCT_NAME" "$APP/Contents/MacOS/$APP_NAME"
 cp "$WORK/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
-RES_BUNDLE="$BIN_DIR/stonedeck_EmberstoneCore.bundle"
+RES_BUNDLE="$BIN_DIR/stonedeck_StoneDeckCore.bundle"
 if [[ ! -d "$RES_BUNDLE" ]]; then
-  RES_BUNDLE="$BIN_DIR/Emberstone_EmberstoneCore.bundle"
-fi
-if [[ ! -d "$RES_BUNDLE" ]]; then
-  echo "找不到资源包：$BIN_DIR/stonedeck_EmberstoneCore.bundle" >&2
+  echo "找不到资源包：$BIN_DIR/stonedeck_StoneDeckCore.bundle" >&2
   exit 1
 fi
 # 资源包放进标准 Contents/Resources 位置（由 BundledResource 统一查找）。

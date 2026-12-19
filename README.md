@@ -1,4 +1,10 @@
-# stonedeck v2.2.14
+# stonedeck v2.2.15
+
+## v2.2.15 标题栏拖动和天梯段位
+
+- 按住我方或对手顶部的火焰、stonedeck 字样或旁边空白处拖动。手形光标表示移动，边缘箭头表示缩放。松手后分别保存位置。
+- 大厅、局内与结算按天梯独立确认。局内同级复核保留本局星数，跨级后显示 ?★，可点击校正。结算更新控制台并保留开局记录。
+- 新版模块为 stonedeck、StoneDeckCore、StoneDeckSelfTest。全新安装的数据目录为 `~/Library/Application Support/stonedeck`，已有安装继续使用原目录 `~/Library/Application Support/Emberstone`。下文的数据路径按全新安装列出。
 
 ## v2.2.14 对战面板与模式识别
 
@@ -164,7 +170,7 @@
 3. 点击「运行回归测试」比对当前解析与记录时的结果。差异可能来自修复或回退，需结合现场标记判断。未记录开局的 Power 片段会跳过。界面显示和截图供人工核对。
 4. 「导出诊断包」保存全部留存数据到 ZIP。原始日志、识别文本和截图可能含玩家名、账号与套牌信息，未经脱敏不要公开或提交到仓库。
 
-默认保留 7 天、500 MB，按文件组清理。关闭记录不删除旧数据。「清空记录」只删除本版诊断副本，保留游戏日志、对局历史、旧版 ocr_diagnostics 及手动导出的 ZIP。数据位置为 `~/Library/Application Support/Emberstone/Diagnostics-v1`。
+默认保留 7 天、500 MB，按文件组清理。关闭记录不删除旧数据。「清空记录」只删除本版诊断副本，保留游戏日志、对局历史、旧版 ocr_diagnostics 及手动导出的 ZIP。数据位置为 `~/Library/Application Support/stonedeck/Diagnostics-v1`。
 
 ## v2.1.0 测试重点
 
@@ -175,8 +181,8 @@
 
 ## 已发布版本下载
 
-- 最新版：[GitHub Releases · stonedeck v2.2.14](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（Apple Silicon，macOS 14+，公开仓库，所有人可直接下载）
-- 直接下载：[stonedeck-v2.2.14-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v2.2.14/stonedeck-v2.2.14-macOS.zip)
+- 最新版：[GitHub Releases · stonedeck v2.2.15](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/latest)（Apple Silicon，macOS 14+，公开仓库，所有人可直接下载）
+- 直接下载：[stonedeck-v2.2.15-macOS.zip](https://github.com/zrf2ny9fhy-hash/stonedeck/releases/download/v2.2.15/stonedeck-v2.2.15-macOS.zip)
 - 解压后双击 `安装或更新.command`，自动替换并打开 `/Applications/stonedeck.app`。成功后会将解压目录中的应用移入废纸篓。保留 ZIP 即可。
 
 ![双面板悬浮记牌器](docs/screenshots/overlay_duo.png)
@@ -205,9 +211,9 @@ Firestone 是 Windows 上（Overwolf 平台）非常流行的炉石伴侣，核�
 - **选择记录（F3 / A10）**：独立解析 `DebugPrintEntityChoices`、`SendChoices`、`DebugPrintEntitiesChosen`，记录换牌保留、发现/其他选择的来源、选项、最终选择与时间；隐藏选项保持未知不猜。只有本地玩家、来源文本可信为发现、且确实做出选择的记录进入 `discoverRecords`（超时/纯 GENERAL 不混入）
 - **动态关联牌（A14 部分）**：悬停「宠物鹦鹉」会高亮并标注上一张自己使用的 **1 费牌**；通用规则同时覆盖其他「你/你对手使用的上一张…牌」：费用、随从/法术/武器/地标、亡语、另一职业、对手来源和「紧邻上一张」条件
 - **关键牌回顾（A8）**：对局结束后，在结算条下方增加可折叠的「关键牌」节；资源 `Resources/key_cards_zhCN.json` 记录理由/优先级，双方打出都会显示，同一侧同牌合并次数；全局影响和对战开始时效果会自动补充并标明来源。无关键牌时不占高度。控制台「更新关键牌」可从项目仓库下载并热替换该表（用户手工覆盖优先，校验失败保留旧表）
-- **choices 本地落盘（F3）**：对局结束把本地玩家选择写入 `~/Library/Application Support/Emberstone/choices/<gameID>.json`（schemaVersion 1），默认只存本地、不上传；`choices` 目录不存在会自动创建
+- **choices 本地落盘（F3）**：对局结束把本地玩家选择写入 `~/Library/Application Support/stonedeck/choices/<gameID>.json`（schemaVersion 1），默认只存本地、不上传；`choices` 目录不存在会自动创建
 - **本局发现展示（A10）**：结算后的我方面板显示「本局发现」节，列出可信 discover 的已选牌与来源回合；隐藏发现显示为「未知发现」，不猜名称
-- **逐回合回放（C21 MVP）**：完成对战后自动把可见对局快照写到本地 `~/Library/Application Support/Emberstone/replays/<hash>.jsonl`；控制台「对局回放」列表可打开时间轴查看器，支持上一/下一节点、上一/下一回合、0.5/1/2× 自动播放。回放只含双方可见信息，不写未知对手手牌；清空历史同步删除回放
+- **逐回合回放（C21 MVP）**：完成对战后自动把可见对局快照写到本地 `~/Library/Application Support/stonedeck/replays/<hash>.jsonl`；控制台「对局回放」列表可打开时间轴查看器，支持上一/下一节点、上一/下一回合、0.5/1/2× 自动播放。回放只含双方可见信息，不写未知对手手牌；清空历史同步删除回放
 - **打法画像（D1 MVP）**：控制台根据本机历史与 `choices` 归档学习你的职业偏好、总胜率/先后手胜率、平均回合与对局时长、换牌保留率与最常保留牌；全部本地统计，不上传、不伪造低样本结论
 - **自动隐藏 / 直播模式 / 重新打开 / 退出**：切到其它应用、系统桌面概览（Mission Control / 显示桌面）时悬浮面板自动隐藏；打开**直播模式**后切到 B站直播姬等直播软件时仍保留悬浮窗，方便显示器捕获一起直播；关闭主界面后再次点击 Dock/App 图标会重新打开；Dock 图标右键菜单里的应用级退出已合并为单个**强制退出**（macOS 自带的系统级“退出”项由系统追加，无法移除）；stonedeck 处于前台时按 ⌘Q 也会强制退出
 - **只运行一个 stonedeck**：新版本启动时会自动关闭同 bundle id 的旧副本，避免复制出来的多个 App 各自弹出一套悬浮窗
@@ -258,14 +264,14 @@ Firestone 是 Windows 上（Overwolf 平台）非常流行的炉石伴侣，核�
   - 第一行「套牌胜率」：当前卡组的总胜率与胜负场次（只按分出胜负的场次计算，平局不计入分母）
   - 第二行「对阵 本局对手职业」（带「本局」标记与职业徽标）：只统计与该职业的历史交手，显示对应胜率（一位小数）、胜负场次及最近最多 10 场的走势小柱图（胜 = 高绿柱、负 = 矮红柱、平 = 中灰柱）；从未交手过时显示 `—` 与 `0 / 0`，对手职业未知时只显示总胜率一行
   - 数据来自本机 `history.json` 里该卡组的战绩（优先按卡组身份过滤，旧记录按卡组名兜底）；演示对局用内置示例战绩展示表格样式
-- **卡牌配图（Firestone 同款行内卡图）**：牌库中 / 手牌中 / 场面 / 其他里的每张已知卡牌，行右侧绘制 256×59 的宽幅卡图（从右往左渐隐融入行背景，已阵亡/已移出的行卡图减淡），左侧费用/攻击方块与名称文字加描边阴影保证可读；卡图按 CardID 从 HearthstoneJSON 卡图服务下载（约 5KB/张）并缓存到 `~/Library/Application Support/Emberstone/art/`，第二局起离线秒开；离线或个别卡无图时自动退回原来的色条样式
+- **卡牌配图（Firestone 同款行内卡图）**：牌库中 / 手牌中 / 场面 / 其他里的每张已知卡牌，行右侧绘制 256×59 的宽幅卡图（从右往左渐隐融入行背景，已阵亡/已移出的行卡图减淡），左侧费用/攻击方块与名称文字加描边阴影保证可读；卡图按 CardID 从 HearthstoneJSON 卡图服务下载（约 5KB/张）并缓存到 `~/Library/Application Support/stonedeck/art/`，第二局起离线秒开；离线或个别卡无图时自动退回原来的色条样式
 - **卡牌详情 + 相关卡牌提示（Firestone 同款悬浮卡片）**：鼠标悬停任意卡牌行，弹出完整卡牌——大图、类型/稀有度/职业、费用、攻击/生命、完整中文描述、所属系列，以及它生成的**衍生牌**（含未收藏的令牌牌）、**相关卡牌**与「能被谁生成」的来源卡列表。相关卡牌会根据卡牌文本里的发现/随机获取/抽取条件自动筛选，例如“发现一张自然法术牌”会列出所有自然法术；支持类型、法术派系、种族、费用、机制、职业与“另一职业”等条件。**衍生牌、相关卡牌与生成来源都按当前模式使用独立环境数据：标准=标准系列池；狂野=狂野系列池；竞技场=37.0 赛季系列池（`BE`、`TIME_TRAVEL`、`TITANS`、`WILD_WEST`、`ISLAND_VACATION`、`CORE`、`EVENT`，不含核心系列储备 `CORE_HIDDEN`）；乱斗等无环境池的模式显示全部。** 标准/狂野/竞技场会标出隐藏的系列外数量。例如竞技场猎人的「泰坦锻造陷阱」只关联当前环境的 6 张猎人奥秘。发现奥秘时还会按来源职业收窄（猎人只显示猎人奥秘，不会混入法师奥秘）。环境数据更新并热替换后，这三个列表会自动按新池重算，不需要手工修改关系图。详情浮窗可交互：鼠标移到列表行上会下钻显示该牌自己的详情与卡图，顶部可「返回」原卡；内容切换后需要先移动鼠标才会触发下一次下钻，避免来回跳
 - **对手卡组原型推测**：根据对手已经亮出的牌（已打出 + 已确认的手牌/牌库），在内置的主流原型卡表里打分；证据足够（≥ 4 张）且分数达标、领先第二名时，在对手标题旁显示紫色「疑似 xxx」徽章（悬停可看证据张数、吻合度与分差；**点击徽章可展开完整证据列表**，分别列出吻合与不在该原型中的牌及张数）。只做推测、不是确定卡组；竞技场/乱斗等没有稳定原型池的模式不显示。主控制台「卡牌数据库」卡片新增「**更新对手原型**」，从项目仓库 main 下载 `archetypes_zhCN.json`，下载后热替换；用户的 `cards/archetypes_zhCN.json` 覆盖仍然优先，更新失败保留当前表
 - **对手手牌元数据**：对手已知手牌行右侧显示 `T3 · +2/+1 · 锻造` 这类元数据（第几回合抽到、手牌增益、是否已锻造），悬停详情同步说明
 - **奥秘助手**：对手有尚未揭晓的奥秘时，对手面板新增「奥秘候选」分节：按对手职业 + 当前模式列出所有可能的奥秘（**标准/竞技场都使用各自当前系列池，竞技场不会混入新核心储备或狂野旧奥秘**），本局触发过的标为「排除」并压暗；已打出牌若限定了「火焰奥秘」等派系会自动收窄候选（候选仅作参考，不是确切答案）。**点击「可能」候选行可手动标记为已排除，再点恢复**；手动标记只影响本局显示，不写日志、不改变真实候选集合，新一局清空
 - **紧凑计数器条**：悬浮窗头部统计条下方新增可收起的计数器条：法力峰值 / 生命峰值，以及疲劳（下抽伤害）、尸体、法强、挖宝、墓地、**场攻、法术派系数量、任务进度**；没有内容的项不显示。可在控制台关闭「显示计数器条」；关闭时只是隐藏显示，Core 仍继续计算，A8/A10 等后续功能可复用
 - **随从入场顺序**：场面里**所有进入战场的随从/地标**（手牌打出、召唤、衍生、从牌库/墓地拉出等）都会在名字后显示连续入场序号；悬停可看「从手牌打出」或「召唤/衍生」来源；按玩家各自计数，回手再入场计为新一次入场
-- **对手手牌元数据 / 奥秘候选 / 原型推测** 的数据全部来自本机日志解析；原型卡表随包内置（快照来自 Firestone 公开的 constructed meta 统计，只作参考，可用 `~/Library/Application Support/Emberstone/cards/archetypes_zhCN.json` 覆盖），也可在主控制台点「更新对手原型」从项目仓库更新
+- **对手手牌元数据 / 奥秘候选 / 原型推测** 的数据全部来自本机日志解析；原型卡表随包内置（快照来自 Firestone 公开的 constructed meta 统计，只作参考，可用 `~/Library/Application Support/stonedeck/cards/archetypes_zhCN.json` 覆盖），也可在主控制台点「更新对手原型」从项目仓库更新
 - **牌库补全（未导入卡组也能识别）**：新版炉石日志对未抽到的牌库卡牌不输出卡牌 ID（只有 30 个隐藏卡位）。有可用卡组时按卡组内容减去已知的牌补全这些隐藏卡位；**没导入卡组也能识别**——对局中自动记住你初始牌库揭示出的牌（不含幸运币/衍生牌），累计成「自动学习卡组」：没学满时先补已知的牌，学满 30 张后整副牌库直接显示，同一副牌下次开局起生效，也可在控制台点「存为卡组」转成正式卡组。手牌/场面越打越多时，牌库列表随之减少且始终与卡组合计 30 张一致
 - 左右面板顶部是标题栏：**左上角有关闭键 ×**（悬停变红，点一下同时收起左右两块对局面板；只在本局生效，下一局自动恢复，也可从菜单栏「显示记牌器悬浮窗」或主控制台开关立即重新打开，不会改动你的偏好设置）、火焰徽标、`stonedeck | 对手` / `stonedeck | 我方`、阶段或回合数；分节标题「名称 (数量)」可点击折叠/展开；内容超过屏幕高度时面板高度封顶，分节区在面板内滚动并在底部显示「下方还有内容 · 滚动查看全部」
 - 左右面板各自可拖动、各自记住位置与大小；默认高度随内容自适应，拖动四边/四角之后按用户尺寸显示并记住；始终完整收在屏幕可见区域内（换分辨率或旧位置越界时自动收回）。「全局效果」小面板同样可拖动四边/四角调整宽高，并记住位置与尺寸。拖动缩放时内容直接填满窗口、滚动视口按实测窗口高度实时收放，**不再每帧回写尺寸重排，消除拖动手柄时的抖动**
@@ -293,7 +299,7 @@ Firestone 是 Windows 上（Overwolf 平台）非常流行的炉石伴侣，核�
 - **撕牌 / 爆牌**：牌库中的牌被效果直接移除（`DECK → GRAVEYARD / REMOVEDFROMGAME`，且没有 `BURNED_CARD` 标记）记为「撕牌」；`META_DATA - Meta=BURNED_CARD`（手牌已满时抽牌）记为「爆牌」。面板分别列出双方、被撕/被爆的牌和触发效果来源，并避免同一张爆牌重复出现在撕牌里；目前只跟踪牌库中的牌
 - **独立可调面板**：全局效果小面板可单独开关（控制台开关 / 菜单栏），可拖动并用四边、四角调整宽高，位置与尺寸持久化；右上角有最小化按钮，可折叠到标题栏、再次点击展开；关闭后可在控制台或菜单栏重新打开
 
-**解析与追踪（EmberstoneCore）**
+**解析与追踪（StoneDeckCore）**
 - 同时增量读取 `/Applications/Hearthstone/Logs/` 下最新会话的 `Power.log` 与 `Decks.log`：前者跟踪对局，后者读取收藏卡组与开始匹配时本次使用的卡组；炉石重启生成新会话目录时自动切换
 - 解析 `CREATE_GAME`、`FULL_ENTITY`、`SHOW_ENTITY`、`CHANGE_ENTITY`、`HIDE_ENTITY`、`TAG_CHANGE`、`META_DATA`、`DebugPrintEntityChoices`、`SendChoices`、`DebugPrintGame` 等日志
 - 兼容现代（`GameState.DebugPrintPower`，命名 tag）与旧式日志：`[name=…]` / `[entityName=…]`、数字 tag、数字实体 ID、`Player=名字` 纯文本、含空格的玩家名；同一文件同时出现 `GameState` 与 `PowerTaskList` 两套输出时自动只采信实时的 `GameState` 输出（`PowerTaskList` 的滞后重放不会重置/污染当前对局）
@@ -339,7 +345,7 @@ Firestone 是 Windows 上（Overwolf 平台）非常流行的炉石伴侣，核�
 - **Firestone 导航 / UX 第一轮（v2.0.38）**：客户端从「所有卡片堆一页」改为 Firestone 式顶栏一级导航（构筑模式 / 竞技场 / 酒馆战棋 / 对局记录 / 工具）+ 模式内二级 tab。构筑提供 我的套牌 / 环境卡组 / 环境原型 / 统计 / 排名 / 组牌；竞技场提供 我的轮次 / 我的统计 / 职业强度 / 卡牌统计 / 高胜套牌。新增真实原型库驱动的环境卡组搜索/职业筛选，排名折线和本机高胜 runs 简版；缺数据页明确空态。完整 UX 分析/清单/未完成项并入 `docs/Firestone对齐开发文档-v0.2.md`。不做对决模式。
 - **Firestone 紫金主题对齐（v2.0.38）**：按参考图库 `firestone_ui_gallery` 的取色（背景 `#120b16`、卡片 `#1d1220/#241629`、描边 `#3a2440`、金色 `#e8b552`、正文 `#efe3ef`），将客户端主窗口/卡组详情从深蓝橙改为深茄紫 + 紫色描边 + 金色强调；保留段位徽章、职业色、胜负绿红等语义色。离屏预览更新到 docs/screenshots。不做对决模式（Duels）。
 - **UI 精简第一步（v2.0.38）**：参考 Firestone 图库，先处理构筑模式与竞技场模式的客户端说明文字：隐藏「记录胜率」卡片顶部和底部的大段说明、模式行尾注、段位升降提示、竞技场战绩长说明、酒馆战棋卡片说明、打法画像/炉石卡组/自动学习卡组/卡牌数据库说明段；同时隐藏设置区每个开关的二级描述与底部说明，只保留开关标题、状态、权限提示与按钮。所有识别、筛选、点击和持久化逻辑不变。按用户要求不开展任何对决模式（Duels）相关工作。
-- **段位置信度确认 + 失败样本收集（v2.0.38）**：新增 `RankObservationGate`，来自选牌页（含星数）、对局内左下角、对局结束中央段位变化的同一候选必须连续两帧一致且置信度≥0.55 才写入，低置信/换候选/超时都会重置待确认；保留选牌页优先、对局内不覆盖已有星数、竞技场/棋分数独立这些多来源规则。识别失败时自动在本机 `~/Library/Application Support/Emberstone/ocr_diagnostics/` 保存当次裁剪截图、OCR 文本和 JSON 证据（每种最多 8 份，20 秒限一次，不上传）；可在该目录取失败样本加入回归。
+- **段位置信度确认 + 失败样本收集（v2.0.38）**：新增 `RankObservationGate`，来自选牌页（含星数）、对局内左下角、对局结束中央段位变化的同一候选必须连续两帧一致且置信度≥0.55 才写入，低置信/换候选/超时都会重置待确认；保留选牌页优先、对局内不覆盖已有星数、竞技场/棋分数独立这些多来源规则。识别失败时自动在本机 `~/Library/Application Support/stonedeck/ocr_diagnostics/` 保存当次裁剪截图、OCR 文本和 JSON 证据（每种最多 8 份，20 秒限一次，不上传）；可在该目录取失败样本加入回归。
 - **切换竞技场后标准段位变青铜的修复（v2.0.38）**：根因是对局结束后的「中央段位变化」扫描仍会在 25 秒内运行；切到竞技场页面后，它的数字 fallback 把页面上的「胜场1」和金色装饰误识别成「青铜1 · 3★」，按上一局的标准模式写回了段位簿。现在 `PostGameRankOCR` 的图形数字 fallback 必须同时读到「段位/排名/星数/升星/降星/晋级/晋升」文字上下文，否则不做数字匹配；竞技场页面没有这些文字，不再污染标准/狂野段位。
 - **竞技场等级恢复，酒馆战棋页面正确分流（v2.0.38）**：恢复竞技场页面的 `arenaRating` 读取/保存/竞技场战绩标题后的显示；酒馆战棋页面「等级 1028」写 `battlegroundsRating` 显示在独立「酒馆战棋」卡片。根因是顶部小裁剪只 OCR 到窗口标题 Hearthstone，读不到页面标题「酒馆战棋」，导致 `lobbyBattlegroundsMode=false` 而误走竞技场分支；现将中央 0.70H 的 OCR 行也并入模式判断，且中央裁剪宽度从 0.50W 扩到 0.60W（酒馆战棋的分数 x≈.73–.78 原来会被裁掉）。两个页面/两个字段互不覆盖。
 - **客户端段位标题显示实时星数（v2.0.38）**：主控制台「记录胜率」卡片右上角的 `标准 · 铂金 4` 标题后追加当前星数，显示为 `标准 · 铂金 4 · 1★`；传说不显示星数。星数来自已经按选牌页/对战页多重参考识别并持久化的 `rankStarsByLadder`，与记牌器我方徽章旁的数字同源。
@@ -356,12 +362,12 @@ Firestone 是 Windows 上（Overwolf 平台）非常流行的炉石伴侣，核�
 - 炉石版本更新（新扩展、平衡改动、退环境）后，在主控制台「卡牌数据库」卡片点「**更新卡牌库**」：从 HearthstoneJSON 拉取最新中文卡牌，重建卡牌库和衍生关系图，下次启动自动使用新库；离线时继续用内置库
 - 同一卡片提供「**更新环境数据**」：分别下载并校验 `format_standard.json` / `format_wild.json` / `format_arena.json`，三套标准/狂野/竞技场环境各自独立记录、可单独覆盖；**启动时和每 6 小时自动检查更新**，也可手动点击；有变化时立即热替换 CardDB 并重算当前界面，不需要重启 App
 - 竞技场环境同时记录 **37.2.2 单卡平衡**：全局禁选 36 张、按职业例外保留 16 条、降低出现率 2 张；相关牌与奥秘候选会排除该职业不可用的牌
-- 同一卡片提供「**更新对手原型**」：从项目仓库 `main` 的 `Sources/EmberstoneCore/Resources/archetypes_zhCN.json` 下载并校验原型表，成功后热替换并重算当前对局的原型推测；不覆盖用户手工覆盖文件，网络失败保留当前原型表
-- 高级用户可在 `~/Library/Application Support/Emberstone/cards/` 放 `cards.json`（覆盖卡牌库）、`card_relations.json`（覆盖/补充衍生关系）、`standard_sets.json` / `wild_sets.json` / `arena_sets.json`（分别覆盖标准/狂野/竞技场系列池），格式见项目 `Sources/EmberstoneCore/` 内的结构体或源码注释；更新失败会保留旧库并提示
+- 同一卡片提供「**更新对手原型**」：从项目仓库 `main` 的 `Sources/StoneDeckCore/Resources/archetypes_zhCN.json` 下载并校验原型表，成功后热替换并重算当前对局的原型推测；不覆盖用户手工覆盖文件，网络失败保留当前原型表
+- 高级用户可在 `~/Library/Application Support/stonedeck/cards/` 放 `cards.json`（覆盖卡牌库）、`card_relations.json`（覆盖/补充衍生关系）、`standard_sets.json` / `wild_sets.json` / `arena_sets.json`（分别覆盖标准/狂野/竞技场系列池），格式见项目 `Sources/StoneDeckCore/` 内的结构体或源码注释；更新失败会保留旧库并提示
 
 **日志配置**
-- 一键写入 `~/Library/Preferences/Blizzard/Hearthstone/log.config` 的 `[Power]` 与 `[Decks]` 段（`LogLevel=1 / FilePrinting=true / ConsolePrinting=false / ScreenPrinting=false / Verbose=true`），保留原文件里的其他段与键，并自动备份原文件为 `log.config.emberstone-backup`；`Power.log` 用于局内追踪，`Decks.log` 用于读取收藏卡组与「开始匹配」时本次使用的卡组
-- 自动在炉石安装目录的 `client.config` 写入 `[Log] FileSizeLimit.Int=-1`，解除炉石单个日志文件 10MB 的上限（保留其它配置，备份为 `client.config.emberstone-backup`）；不解除时长时间连续对局会让 `Power.log` 在某局中途停止写入、插件失去内容。该配置同样只在炉石启动时读取，修改后需要完全退出并重开炉石
+- 一键写入 `~/Library/Preferences/Blizzard/Hearthstone/log.config` 的 `[Power]` 与 `[Decks]` 段（`LogLevel=1 / FilePrinting=true / ConsolePrinting=false / ScreenPrinting=false / Verbose=true`），保留原文件里的其他段与键，并自动备份原文件为 `log.config.stonedeck-backup`；`Power.log` 用于局内追踪，`Decks.log` 用于读取收藏卡组与「开始匹配」时本次使用的卡组
+- 自动在炉石安装目录的 `client.config` 写入 `[Log] FileSizeLimit.Int=-1`，解除炉石单个日志文件 10MB 的上限（保留其它配置，备份为 `client.config.stonedeck-backup`）；不解除时长时间连续对局会让 `Power.log` 在某局中途停止写入、插件失去内容。该配置同样只在炉石启动时读取，修改后需要完全退出并重开炉石
 - 自动检测日志路径；找不到时可在主控制台手动选择炉石的 `Logs` 目录（或安装目录）
 - 附带「重新检测」与定时刷新配置状态
 
@@ -406,7 +412,7 @@ stonedeck 的左右面板和全局效果面板是**独立于炉石的悬浮窗�
 - 权限不会自动弹：只有在控制台点击「授权屏幕录制」按钮时才会调用系统授权；未授权时控制台显示提示。打包脚本固定优先使用本机同一张 Apple Development 证书（SHA-1 可固定），没有证书时拒绝静默退回 ad-hoc。**同一签名下第一次授权一次即可，之后覆盖安装同一路径不需要再次授权**；请只保留并运行一个 `stonedeck.app`，不要复制多份。如果系统设置里的开关显示已开启、本 App 却仍提示未授权，通常是旧版 ad-hoc 签名留下的 cdhash 授权记录：用 `scripts/install_local_app.sh --reset-screen-permission` 清除一次并重新授权，之后同签名更新即可保留。
 - 不联网上传：卡牌数据库已随包内置；无任何遥测或统计上报。唯一的联网访问是按 CardID 从 HearthstoneJSON 的公开卡图服务（`art.hearthstonejson.com/v1/tiles/`）下载卡牌缩略图并缓存在本机，不发送任何账号、对局或个人信息；离线时自动退回无图样式。
 - 只修改炉石的日志配置：启用日志后会写入 `~/Library/Preferences/Blizzard/Hearthstone/log.config` 以及炉石安装目录的 `client.config`（解除 10MB 日志大小上限），两者都会保留其他配置并备份；不读写游戏内存、不注入、不自动操作游戏。
-- 本机数据：卡组、战绩保存在 `~/Library/Application Support/Emberstone/`（内部目录名沿用旧版，以保留升级前的卡组和战绩；对外产品名为 stonedeck）。
+- 本机数据：卡组、战绩保存在 `~/Library/Application Support/stonedeck/`（已有安装继续读取旧目录，以保留升级前的卡组和战绩；对外产品名为 stonedeck）。
 - 非官方项目，与 Blizzard、Overwolf、Firestone（Zero-to-Heroes）均无关联；Hearthstone / 炉石传说是暴雪娱乐的商标。仅供个人学习与辅助记牌使用。职业徽记图标来自 Hearthstone Wiki 的 Class 条目（Death_Knight_icon.png 等 12 个职业图标，统一重采样为 128×128 随包资源）。
 
 ## 与 Firestone 的差距（当前版本范围）
@@ -431,7 +437,7 @@ stonedeck 的左右面板和全局效果面板是**独立于炉石的悬浮窗�
 
 ```bash
 # 运行核心自测（卡组解析、自动检测与牌库补全、未导入卡组的自动学习、衍生关系与标准/狂野/竞技场筛选、发现/获取池与牌库底文本、牌库底跟踪、单向费用光环/共享词条语义联动、完整回合换算、胜率统计汇总、对战开始时/复制/全局效果/莫格莱尼与灵魂献祭整局效果、撕牌/爆牌、选牌页 OCR 名称匹配、日志解析、模式识别、演示对局端到端、日志定位与配置合并、真实日志格式兼容性、完整卡牌库解码、对手原型推测与 P0 局内追踪细节、回合计时、新版克苏恩关联修正、P0.1 证据/手动排除/计数/入场顺序、竞技场环境相关牌、三套环境数据与衍生/来源筛选、37.2.2 禁选与降频、随机释放全局法术、F1 绝对时间与跨午夜、F1 逐事件时间戳、F2 历史 v2 迁移、F3/A10 选择记录、C19.1 竞技场轮次、动态上一张牌关联、A8 关键牌回顾、D1 打法画像、Arena.log 实时选牌、套牌编辑器 OCR、死亡骑士符文、C21 逐回合回放、对手牌表导入、记录胜率（段位/职业/卡组/全职业对阵）、天梯段位判定、卡组版本合并、对手名字绑定、职业徽记图标、洗入牌库追踪、段位数字 OCR 修正、标准/狂野独立段位簿、51 张段位原版徽记与竞技场翅膀面板等 73 组 / 4606 条断言）
-swift run --disable-sandbox EmberstoneSelfTest
+swift run --disable-sandbox StoneDeckSelfTest
 
 # 开发时直接运行 App（可加 --demo 自动开始演示，--no-dashboard 只显示悬浮窗）
 swift run --disable-sandbox stonedeck --demo
@@ -458,18 +464,18 @@ scripts/package_app.sh
 自测里内置了一局完整的合成演示日志，并用真实的旧版 `Power.log` 样本（Hearthstone 2016 风格：数字实体 ID、`Player=名字` 纯文本、含空格的 AI 名字、`GameState` 与 `PowerTaskList` 双份输出、`SHOW_ENTITY` 逐步揭示牌库）与当前版本（2026 / Build 258741 标准天梯：双方都带账号、本地为 controller 2、起手牌在 CREATE_GAME 块内揭示、`PowerTaskList` 完整重放）验证过解析与卡组自动检测（`REAL LOG DETECTION: deck=恶魔猎手卡组 matched=30 excess=0 confident=true`）：
 
 ```bash
-EMBER_REAL_LOG=/path/to/Power.log swift run --disable-sandbox EmberstoneSelfTest
+STONEDECK_REAL_LOG=/path/to/Power.log swift run --disable-sandbox StoneDeckSelfTest
 # 会输出每个检查点的阶段、回合、英雄、手牌/牌库/场面统计，并执行基本断言
 ```
 
 ## 项目结构
 
-> 对外产品名、App、可执行产品和版本为 stonedeck v2.0.38；内部 Swift target 和数据目录仍沿用 `Emberstone` / `EmberstoneCore`，用于兼容已有用户数据、偏好与旧版本升级。
+> Swift 模块使用 stonedeck 和 StoneDeckCore。全新安装使用 stonedeck 数据目录，升级时继续使用已有数据目录和原签名标识。
 
 ```
 Package.swift
 Sources/
-  EmberstoneCore/                 # 纯 Swift 核心库（可单测、无 UI 依赖）
+  StoneDeckCore/                 # 纯 Swift 核心库（可单测、无 UI 依赖）
     CardDB.swift                  # 卡牌数据库（按 CardID / dbfId / 名称查询，职业与奥秘判定，衍生/来源/标准筛选，内置与已下载库切换）
     CardRelations.swift           # 衍生关系图：父卡→衍生牌、令牌→生成来源、同名令牌变体归并、按标准/狂野筛选
     StandardRotation.swift        # 标准系列表（按系列代码判定标准合法性）
@@ -490,7 +496,7 @@ Sources/
     Resources/archetypes_zhCN.json # 内置主流原型卡表快照（对手卡组推测用；可被 cards/archetypes_zhCN.json 覆盖）
     FormatPools.swift             # 标准 / 狂野 / 竞技场三套环境数据模型、读取与覆盖
     Resources/format_standard.json / format_wild.json / format_arena.json # 三套随包环境数据
-  Emberstone/                     # macOS App（AppKit 壳 + SwiftUI 界面）
+  stonedeck/                     # macOS App（AppKit 壳 + SwiftUI 界面）
     Entry.swift / AppDelegate.swift  # 入口、菜单栏、CLI 参数
     AppModel.swift                # 应用状态、日志管线、演示控制、卡组/战绩持久化
     LogMonitor.swift              # Power.log 增量轮询与文件切换/截断处理
@@ -509,7 +515,7 @@ Sources/
     CardHoverWatcher.swift        # 对局中鼠标悬停手牌/场面的屏幕 OCR 联动
     ScreenAccess.swift            # 选牌跟随/悬停联动共用的屏幕录制权限提示文案
     TrackerLinkSource.swift       # 悬停来源（游戏手牌/场面或记牌器某行）与所在区域
-Tests/EmberstoneSelfTest/         # 核心自测可执行目标（Check.swift / CoreChecks.swift / main.swift）
+Tests/StoneDeckSelfTest/         # 核心自测可执行目标（Check.swift / CoreChecks.swift / main.swift）
 scripts/package_app.sh            # 打包脚本（固定 Apple Development 签名并校验 designated requirement）
 scripts/install_local_app.sh      # 安装/更新到固定路径；旧 ad-hoc 授权可一次性 --reset-screen-permission
 docs/screenshots/                 # 界面预览图
@@ -533,7 +539,7 @@ dist/                             # 发布 ZIP，内含 stonedeck.app 和安装�
 
 ## 开发与同步约定
 
-每次修改都按同一套流程交付：先本地 `swift build --product EmberstoneSelfTest` 并运行自测，再 `scripts/package_app.sh` 打包，随后 `git commit` 到本地仓库并 `git push` 到 GitHub（`main` 分支）；版本号/构建产物与源码保持同步。本地安装/更新推荐用 `scripts/install_local_app.sh` 覆盖固定路径（`/Applications/stonedeck.app`）。
+每次修改都按同一套流程交付：先本地 `swift build --product StoneDeckSelfTest` 并运行自测，再 `scripts/package_app.sh` 打包，随后 `git commit` 到本地仓库并 `git push` 到 GitHub（`main` 分支）；版本号/构建产物与源码保持同步。本地安装/更新推荐用 `scripts/install_local_app.sh` 覆盖固定路径（`/Applications/stonedeck.app`）。
 
 ## 已知限制
 
