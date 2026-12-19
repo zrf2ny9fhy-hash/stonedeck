@@ -192,7 +192,18 @@ final class AppModel: ObservableObject {
     @Published var snapshot: GameSnapshot?
     @Published var poolPanelOpen = false
     @Published private(set) var battlegroundsActive = false
+    /// 当前/最近一局酒馆战棋从日志确认的大厅、轮次与上次交手阵容。
+    @Published private(set) var battlegroundsSession: BGSessionState?
+    /// 鼠标悬停的排行榜名次（1…8）；移出为 nil。
+    @Published var battlegroundsHoverPlace: Int?
+    @Published var showBGHoverTooltip: Bool = (UserDefaults.standard.object(forKey: "showBGHoverTooltip") as? Bool) ?? true {
+        didSet {
+            guard oldValue != showBGHoverTooltip else { return }
+            if !isPreview { UserDefaults.standard.set(showBGHoverTooltip, forKey: "showBGHoverTooltip") }
+        }
+    }
     private var battlegroundsToken: String?
+    private let battlegroundsTracker = BattlegroundsLogTracker()
     @Published var autoShowPool = true {
         didSet {
             if !isPreview { UserDefaults.standard.set(autoShowPool, forKey: "autoShowBGPool") }
@@ -862,6 +873,9 @@ final class AppModel: ObservableObject {
 
     private func resetSession(showLastDeckPreview: Bool = true) {
         leaveBattlegrounds()
+        battlegroundsTracker.reset()
+        if battlegroundsSession != nil { battlegroundsSession = nil }
+        if battlegroundsHoverPlace != nil { battlegroundsHoverPlace = nil }
         // 炉石 Power.log 达到 10MB 可能在原路径截断重写，日志监听会触发重置。
         // 这时通常已经回到选牌页/结束画面；保留最后一副卡组，避免停留在上一局结束画面。
         let fallbackDeck = previewDeck ?? lastGameDeck ?? selectedCollectionDeck?.asDeck()
@@ -902,6 +916,12 @@ final class AppModel: ObservableObject {
         recomputeOverlayVisibility()
     }
 
+    /// 离屏快照预览用：写入战棋状态与悬停名次（仅 preview 实例调用）。
+    func setBattlegroundsPreview(_ session: BGSessionState?, hoverPlace: Int?) {
+        battlegroundsSession = session
+        battlegroundsHoverPlace = hoverPlace
+    }
+
     func diagnosticState() -> [String:String] {
         var values = snapshot.map(TraceEvent.summary) ?? [:]
         values["浮窗"] = String(overlayShouldShow)
@@ -929,6 +949,9 @@ final class AppModel: ObservableObject {
         if deckTitle == "酒馆战棋" { deckTitle = "等待对局" }
         battlegroundsActive = false
         poolPanelOpen = false
+        battlegroundsTracker.reset()
+        if battlegroundsSession != nil { battlegroundsSession = nil }
+        if battlegroundsHoverPlace != nil { battlegroundsHoverPlace = nil }
         recomputeOverlayVisibility()
     }
 
@@ -944,6 +967,7 @@ final class AppModel: ObservableObject {
         let ended = game.gameEndedAt != nil || game.gameEntity?.tag("STATE") == "COMPLETE"
         if token != battlegroundsToken {
             battlegroundsToken = token
+            if battlegroundsHoverPlace != nil { battlegroundsHoverPlace = nil }
             pageRevision += 1
             cancelRecapTimer()
             cancelPreviewTimer()
@@ -985,7 +1009,15 @@ final class AppModel: ObservableObject {
         event.accountLo = localAccountLo
         defer { trace(event) }
         parser.feed(lines)
-        if routeBattlegrounds() { return }
+        if routeBattlegrounds() {
+            let trackerState = battlegroundsTracker.feed(lines)
+            if battlegroundsSession != trackerState { battlegroundsSession = trackerState }
+            if let hover = battlegroundsHoverPlace, let s = trackerState,
+               s.inCombat || s.ended || s.player(atPlace: hover) == nil {
+                battlegroundsHoverPlace = nil
+            }
+            return
+        }
         learnLocalAccountIfReliable()
         guard let raw = parser.snapshot() else { return }
         event.expected = TraceEvent.summary(raw)

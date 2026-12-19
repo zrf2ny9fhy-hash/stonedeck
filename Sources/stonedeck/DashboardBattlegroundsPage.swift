@@ -82,6 +82,7 @@ struct BattlegroundsPage: View {
             VStack(spacing: 8) {
                 HStack {
                     Toggle("战棋开局自动显示卡池", isOn: $model.autoShowPool)
+                    Toggle("悬停排行榜头像显示上次交手阵容", isOn: $model.showBGHoverTooltip)
                     Spacer()
                     Button(model.poolPanelOpen ? "收起悬浮卡池" : "打开悬浮卡池") { model.poolPanelOpen.toggle() }
                 }

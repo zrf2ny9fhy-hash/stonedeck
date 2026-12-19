@@ -370,3 +370,16 @@ v2.2.17 接入本地卡库的随从与法术池。v2.2.18 增加可独立打开�
 - 核心自测 85 组、4946 条断言通过。新增基础池过滤、双打、标记及金色牌关联检查。
 - `scripts/check_panel_interaction.sh` 现覆盖五个展开面板的拖动和位置恢复。战棋用合成日志检查开局、手动收起、下一局、结算、自动显示偏好及切回天梯。
 - 独立进程向真实 AppKit 窗口发送点击事件，验证一星随从、展开金色详情、切换一星法术以及收起窗口。尚缺真实战棋对局日志，未验证实战窗口出现时机。
+
+### 8.21 v2.2.19 · 048 排行榜悬停与战棋日志会话
+
+首个接入实战日志的战棋功能：从 `GameState.DebugPrintPower` 重建 8 人大厅和每场交手的战前阵容，悬停左侧排行榜头像时显示横向对手条。
+
+- 新 Core 文件 `BattlegroundsSession.swift`：`BGUnit` / `BGBoardSnapshot` / `BGLobbyPlayer` / `BGSessionState` / `BattlegroundsLogTracker` / `BattlegroundsLeaderboardHitTest`。追踪器只吃 GameState Power 行，状态在每次 feed 后重建；`CREATE_GAME` 清空。
+- 事实来源：`PLAYER_ID` 是 8 名大厅玩家的主键（不是名次），`PLAYER_LEADERBOARD_PLACE` 是当前名次；血量用 `HEALTH − DAMAGE`，`ARMOR` 另存；`PLAYER_TECH_LEVEL` 上升时记「升本轮次」；`NEXT_OPPONENT_PLAYER_ID` 在开战时即当前对手。
+- 开战快照：`BACON_IN_COMBAT_PHASE=1` 后新建的随从是本场战斗体（旧商店随从仍在 PLAY，不能用 PLAY 区直接当对手）；首条 ATTACK 前冻结，之后战斗中的召唤和增益不写回。本地阵容取 PLAY 区随从并排除 `TB_BaconShop*` 助手。记录攻、血、星级、金色、嘲讽、圣盾、复生、风怒。
+- AppModel 在 `routeBattlegrounds()` 为真时把同一批 lines 交给追踪器，暴露 `battlegroundsSession`、`battlegroundsHoverPlace`、`showBGHoverTooltip`（偏好 `showBGHoverTooltip`，酒馆战棋 → 卡池页可关）。战斗中/结算清理悬停名次，离开战棋 reset。
+- 新 `BattlegroundsHoverController`：50ms 定时器，`CGWindowList` 取炉石窗口，`BattlegroundsLeaderboardHitTest` 把左侧 20% 宽、纵向 13%–92% 的 8 等分映射成名次 1…8；上方 `BattlegroundsOpponentTooltipView`（664×112，顶部居中，`ignoresMouseEvents`）。空态：从未交手 / 交手时空场；三连与任务奖励显示「—」。选将阶段（候选 PLACE 都是 1）用 `lobbyReady` 挡住。
+- `SnapshotRenderer` 新增 `bg_hover_tooltip.png` 合成预览（第 3 名，7 轮时见过的 6 个随从，10 轮时 3 轮前）；只验证界面，不是实战验收。
+- 回归：88 组自检 / 4984 条断言（无真实日志；加上 `STONEDECK_BG_REAL_LOG` 为 4988 条）；`check_panel_interaction.sh` 新增战棋接线检查，并在 `STONEDECK_BG_REAL_LOG` 下用 15 场真实日志走一遍 AppModel：15 次交手、8 人大厅、7 名对手阵容、STATE=COMPLETE 结束。
+- 已知缺口：排行榜热区比例来自 Firestone 局内覆盖层近似，没有逐像素校准（窗口标题栏、黑边、非 16:9 都可能偏移）；三连/任务奖励尚无日志来源；英雄名依赖本地卡库。

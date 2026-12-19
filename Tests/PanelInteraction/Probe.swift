@@ -9,6 +9,8 @@ struct PanelInteractionProbe {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         checkBattlegrounds()
+        checkBattlegroundsSession()
+        checkRealBattlegroundsLog()
         let model = AppModel(preview: true)
         for collapsed in [false, true] {
             model.globalEffectsPanelMinimized = collapsed
@@ -59,6 +61,76 @@ struct PanelInteractionProbe {
         feed(15, "CREATE_GAME", "GameType=GT_RANKED")
         precondition(!model.battlegroundsActive && !model.poolPanelOpen)
         print("PASS battlegrounds start, dismiss, next game, completion, preferences and mode switch")
+    }
+
+    /// 048 接线：AppModel 的 process(lines:) 把战棋日志传给会话追踪器，
+    /// 并在战斗中清掉悬停名次（排行榜在战斗时隐藏）。
+    static func checkBattlegroundsSession() {
+        let model = AppModel(preview: true)
+        func feed(_ seconds: Int, _ lines: String...) {
+            model.process(lines: lines.map { "D 10:00:\(seconds).0000000 GameState.DebugPrintPower() - " + $0 })
+        }
+        feed(20, "CREATE_GAME", "GameType=GT_BATTLEGROUNDS", "GameEntity EntityID=1",
+             "Player EntityID=2 PlayerID=8 GameAccountId=[hi=1 lo=2]",
+             "Player EntityID=3 PlayerID=16 GameAccountId=[hi=0 lo=0]")
+        for seat in 1...8 {
+            feed(20, "FULL_ENTITY - Creating ID=\(100 + seat) CardID=HERO_\(seat)",
+                 "tag=CONTROLLER value=\(seat == 8 ? 8 : 16)",
+                 "tag=CARDTYPE value=HERO", "tag=PLAYER_ID value=\(seat)",
+                 "tag=PLAYER_LEADERBOARD_PLACE value=\(seat)", "tag=HEALTH value=30")
+        }
+        feed(20, "TAG_CHANGE Entity=GameEntity tag=TURN value=1")
+        feed(20, "TAG_CHANGE Entity=[entityName=h8 id=108 zone=PLAY zonePos=0 cardId=HERO_8 player=8] tag=NEXT_OPPONENT_PLAYER_ID value=4")
+        precondition(model.battlegroundsSession?.lobbyReady == true)
+        precondition(model.battlegroundsSession?.player(atPlace: 4)?.lastBoard == nil)
+        feed(21, "FULL_ENTITY - Creating ID=200 CardID=BG37_238", "tag=CONTROLLER value=8",
+             "tag=CARDTYPE value=MINION", "tag=ZONE value=PLAY", "tag=ZONE_POSITION value=1",
+             "tag=ATK value=2", "tag=HEALTH value=2")
+        feed(22, "TAG_CHANGE Entity=GameEntity tag=BACON_IN_COMBAT_PHASE value=1")
+        feed(22, "TAG_CHANGE Entity=GameEntity tag=TURN value=2")
+        feed(22, "FULL_ENTITY - Creating ID=300 CardID=BG26_800", "tag=CONTROLLER value=16",
+             "tag=CARDTYPE value=MINION", "tag=ZONE value=PLAY", "tag=ZONE_POSITION value=1",
+             "tag=ATK value=4", "tag=HEALTH value=2")
+        feed(22, "BLOCK_START BlockType=ATTACK Entity=[entityName=x id=300 zone=PLAY zonePos=1 cardId=BG26_800 player=16] EffectCardId=x")
+        precondition(model.battlegroundsSession?.inCombat == true)
+        let board = model.battlegroundsSession?.player(atPlace: 4)?.lastBoard
+        precondition(board?.round == 1 && board?.units.count == 1 && board?.units.first?.cardID == "BG26_800")
+        precondition(model.battlegroundsSession?.localBoard?.units.first?.cardID == "BG37_238")
+        // 战斗中悬停名次被清空
+        model.battlegroundsHoverPlace = 4
+        feed(23, "TAG_CHANGE Entity=GameEntity tag=TURN value=2")
+        precondition(model.battlegroundsHoverPlace == nil)
+        feed(23, "TAG_CHANGE Entity=GameEntity tag=BACON_IN_COMBAT_PHASE value=0")
+        precondition(model.battlegroundsSession?.inCombat == false)
+        // 下一局清空
+        feed(24, "CREATE_GAME", "GameType=GT_RANKED")
+        precondition(model.battlegroundsSession == nil && !model.battlegroundsActive)
+        print("PASS battlegrounds session wiring and hover reset")
+    }
+
+    /// 仅本机验证：用真实战棋日志跑 AppModel 的完整分流（日志不入库）。
+    static func checkRealBattlegroundsLog() {
+        guard let path = ProcessInfo.processInfo.environment["STONEDECK_BG_REAL_LOG"], !path.isEmpty,
+              let text = try? String(contentsOfFile: path, encoding: .utf8) else { return }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: true)
+            .map(String.init)
+            .filter { $0.contains("GameState.") && ($0.contains("DebugPrintPower()") || $0.contains("DebugPrintGame()")) }
+        let model = AppModel(preview: true)
+        var index = 0
+        while index < lines.count {
+            let end = min(lines.count, index + 500)
+            model.process(lines: Array(lines[index..<end]))
+            index = end
+        }
+        guard let session = model.battlegroundsSession else {
+            preconditionFailure("真实战棋日志没有产出会话")
+        }
+        precondition(session.combatCount == 15)
+        precondition(session.players.count == 8 && session.lobbyReady)
+        precondition(session.players.contains { $0.lastBoard != nil })
+        precondition(session.localPlayerID == 8)
+        precondition(session.ended)
+        print("PASS real battlegrounds log through AppModel: combats \(session.combatCount), round \(session.round), boards \(session.players.filter { $0.lastBoard != nil }.count)")
     }
 
     static func windows(_ controllers: [AnyObject]) -> [TrackerPanel] {

@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var overlayController: OverlayWindowController?
     private var effectsController: GlobalEffectsPanelController?
     private var poolController: BattlegroundsPoolController?
+    private var battlegroundsHoverController: BattlegroundsHoverController?
     private var combatStatsController: CombatStatsPanelController?
     private var boardHandOverlayController: BoardHandOverlayController?
     private var deckSelectionWatcher: DeckSelectionWatcher?
@@ -28,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         effectsController = GlobalEffectsPanelController(model: model)
         combatStatsController = CombatStatsPanelController(model: model)
         poolController = BattlegroundsPoolController(model: model)
+        battlegroundsHoverController = BattlegroundsHoverController(model: model)
         boardHandOverlayController = BoardHandOverlayController(model: model)
         dashboardController = DashboardWindowController(model: model)
         setupStatusItem()

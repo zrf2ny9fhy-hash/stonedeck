@@ -42,7 +42,17 @@
 | 卡池与目标 | [筛选逻辑](../Sources/StoneDeckCore/BattlegroundsPool.swift)供[主窗及浮窗](../Sources/stonedeck/BattlegroundsPoolView.swift)共用。星级取并集，种族、机制、搜索、标记条件取交集。双种族只列一次，可分别命中。法术页忽略随从种族和机制。金色牌按 battlegroundsPremiumDbfId 关联，不推算数值。图钉按卡牌 ID 存在本机，重置不删除 |
 | 验收 | 已用本地卡库、合成日志、AppKit 窗口事件验证。基础池包含卡库标记的七星牌，未取得本局规则时不推断可用种族、回合数或商店剩余量。标记仅供查牌，不在商店绘制。尚未完成逐像素比对或真实战棋对局验收 |
 
-下一项为 048。先从一局单排核实玩家 ID、交手边界和站位，确认能按玩家区分首次与再次交手后再接悬停。缺失阵容时保留未知状态。验收同时检查本版开局、退出和切换构筑时的窗口行为。
+### v2.2.19 · 048 排行榜悬停与战棋日志会话
+
+| 范围 | 当前行为与验收边界 |
+| --- | --- |
+| 会话追踪 | [BattlegroundsSession.swift](../Sources/StoneDeckCore/BattlegroundsSession.swift) 只读 GameState.DebugPrintPower：`PLAYER_ID` 为大厅玩家主键（1…8），`PLAYER_LEADERBOARD_PLACE` 为名次；血量 = HEALTH − DAMAGE，另有 ARMOR、PLAYER_TECH_LEVEL、NEXT_OPPONENT_PLAYER_ID。选将时候选英雄的 PLACE 全是 1，8 个名次不齐时不显示悬停条 |
+| 开战冻结 | `BACON_IN_COMBAT_PHASE=1` 之后创建的新随从记入本场；首条 `BLOCK_START BlockType=ATTACK` 之前冻结。对手 = controller 非本地、本场新建、ZONE=PLAY 的随从；本地 = PLAY 区随从（排除 TB_BaconShop 助手）。按 ZONE_POSITION/实体顺序记录 cardID、ATK、HEALTH−DAMAGE、TECH_LEVEL、PREMIUM、TAUNT、DIVINE_SHIELD、REBORN、WINDFURY。战斗中的召唤与增益不回写 |
+| 悬停交互 | [BattlegroundsHoverController.swift](../Sources/stonedeck/BattlegroundsHoverController.swift) 每 50 ms 用鼠标位置 + 炉石窗口矩形做命中：左侧 20% 宽、纵 13%–92%，8 等分行对应名次 1…8。命中后顶部显示横向条（[BattlegroundsHoverView.swift](../Sources/stonedeck/BattlegroundsHoverView.swift)）；移出、进入战斗、结算、前台切走或关闭开关时收起。`ignoresMouseEvents` 鼠标穿透。设置入口：酒馆战棋 → 卡池 |
+| 内容与空态 | 英雄名/血量/护甲/名次、上次交手轮次与「N 轮前」、当时阵容。从未交手显示「尚未交手」，交手时空场显示「交手时对方没有随从」。升本轮次来自 PLAYER_TECH_LEVEL 首次上升的轮次；三连/任务奖励尚无日志来源，显示「—」 |
+| 验收 | 合成日志 + AppModel 接线 + AppKit 窗口事件；另用本机 2026-12-19 单排日志（15 次交手、8 人大厅、7 名对手阵容、第 15 轮、STATE=COMPLETE）验证。热区比例为对齐 Firestone 覆盖层的近似值，尚未逐像素校准，也不覆盖窗口标题栏/黑边；没有真实对局悬停画面验收 |
+
+下一项：从已确认的本局可用种族与英雄技能生成本局卡池（动态卡池，BG-2 的 046/050 数据侧），随后补手动拔线（BG-2R）与同局重连；悬停热区需要一局带截图的实战校准。
 
 ### 设计基线
 

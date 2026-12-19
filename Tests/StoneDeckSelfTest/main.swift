@@ -86,6 +86,9 @@ let checks: [(String, () throws -> Void)] = [
     ("formatPoolsAreIndependent", CoreChecks.formatPoolsAreIndependent),
     ("rankPositionModel", CoreChecks.rankPositionModel),
     ("realLogSmoke", CoreChecks.realLogSmoke),
+    ("battlegroundsSessionTracker", BattlegroundsChecks.sessionTracker),
+    ("battlegroundsLeaderboardHoverGeometry", BattlegroundsChecks.hoverGeometry),
+    ("battlegroundsRealLog", BattlegroundsChecks.realLogCheck),
 ]
 var failedChecks: [String] = []
 for (name, body) in checks {

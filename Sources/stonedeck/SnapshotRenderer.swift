@@ -527,7 +527,56 @@ enum SnapshotRenderer {
             render(view, size: CGSize(width: TrackerTheme.width, height: height), name: "overlay_deck_inserted", dir: dir)
         }
 
+        // 048 · 排行榜悬停的对手阵容条（合成数据，仅用于界面/验收预览）
+        let bgHoverModel = AppModel(preview: true)
+        let bgHoverState = makeBattlegroundsHoverPreviewState()
+        bgHoverModel.setBattlegroundsPreview(bgHoverState, hoverPlace: 3)
+        var bgHoverArt = bgHoverState.players.map(\.heroCardID)
+        bgHoverArt += bgHoverState.players.flatMap { ($0.lastBoard?.units ?? []).map(\.cardID) }
+        CardArtStore.shared.prefetchAndWait(bgHoverArt)
+        render(BattlegroundsOpponentTooltipView(model: bgHoverModel),
+               size: CGSize(width: 664, height: 112), name: "bg_hover_tooltip", dir: dir)
+
         print("渲染完成：\(dir.path)")
+    }
+
+    /// 预览用的战棋大厅：悬停第 3 名（3 轮前交手见过 6 名随从），第 5 名尚未交手。
+    private static func makeBattlegroundsHoverPreviewState() -> BGSessionState {
+        let units = [
+            BGUnit(entityID: 9001, cardID: "BG37_238", attack: 12, health: 14, tier: 3, taunt: true),
+            BGUnit(entityID: 9002, cardID: "BGS_119", attack: 21, health: 9, tier: 4, divineShield: true, windfury: true),
+            BGUnit(entityID: 9003, cardID: "BG29_611", attack: 8, health: 6, tier: 2, divineShield: true),
+            BGUnit(entityID: 9004, cardID: "BG26_800", attack: 9, health: 7, tier: 2, golden: true),
+            BGUnit(entityID: 9005, cardID: "BG26_146", attack: 6, health: 11, tier: 3, taunt: true),
+            BGUnit(entityID: 9006, cardID: "BG20_100", attack: 5, health: 5, tier: 2, reborn: true)
+        ]
+        let heroes = ["BG34_HERO_002", "BG31_HERO_006", "BG24_HERO_100", "BG22_HERO_201",
+                      "TB_BaconShop_HERO_16", "BG26_HERO_102", "BG28_HERO_400_SKIN_B", "BG34_HERO_002"]
+        var players: [BGLobbyPlayer] = []
+        for i in 0..<8 {
+            let place = i + 1
+            var player = BGLobbyPlayer(playerID: place, heroCardID: heroes[i], place: place,
+                                       health: place == 1 ? 34 : (place == 3 ? 22 : 11 + place),
+                                       armor: place == 3 ? 5 : 0,
+                                       tavernTier: place == 3 ? 4 : 3,
+                                       isLocal: place == 8,
+                                       lastBoard: nil,
+                                       latestUpgradeRound: place == 3 ? 6 : nil)
+            if place == 3 {
+                player.lastBoard = BGBoardSnapshot(playerID: 3, round: 7, units: units)
+                player.latestUpgradeRound = 6
+            }
+            if place == 5 {
+                player.lastBoard = BGBoardSnapshot(playerID: 5, round: 4, units: [])
+            }
+            if place == 8 {
+                player.lastBoard = BGBoardSnapshot(playerID: 8, round: 9, units: units.prefix(2).map { $0 })
+            }
+            players.append(player)
+        }
+        return BGSessionState(token: "preview-bg-hover", round: 10, inCombat: false, ended: false,
+                              localPlayerID: 8, nextOpponentID: 3, lastOpponentID: 3,
+                              players: players, localBoard: nil, combatCount: 9)
     }
 
     // MARK: - Layout / render helpers
